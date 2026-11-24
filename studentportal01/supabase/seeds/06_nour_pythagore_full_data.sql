@@ -313,441 +313,459 @@ BEGIN
   DELETE FROM public.absence_records WHERE enrollment_id = v_enrollment_id OR student_id = v_user_id;
   DELETE FROM public.suggestions WHERE student_id = v_user_id;
   DELETE FROM public.documents WHERE school_id = v_school_id AND (description LIKE '%[Student:%' OR uploaded_by = v_admin_id);
-  DELETE FROM public.announcements_global WHERE school_id = v_school_id AND title LIKE '[Demo]%';
-  DELETE FROM public.announcements_class WHERE class_id = v_class_id AND title LIKE '[Demo]%';
+  DELETE FROM public.announcements_global WHERE school_id = v_school_id;
+  DELETE FROM public.announcements_class WHERE school_id = v_school_id OR class_id = v_class_id;
+  DELETE FROM public.announcement_attachments WHERE announcement_id NOT IN (
+    SELECT id FROM public.announcements_global UNION SELECT id FROM public.announcements_class
+  );
 
   -- ============================================================================
   -- 8. INSERT 10 GLOBAL NOTIFICATIONS (announcements_global)
   -- ============================================================================
-  -- Notification 1 (Pinned with Picture)
+  -- 1: Cérémonie d'Excellence (Party / Celebration - Picture Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Cérémonie d''Excellence & Remise des Prix du 1er Trimestre',
-    'La direction du Lycée Pilote Pythagore a l''immense plaisir de convier l''ensemble des élèves distingués et leurs parents à la Grande Cérémonie d''Excellence qui se tiendra à l''amphithéâtre central le samedi 14 mars à 10h00.',
-    TRUE, TRUE, 'event',
-    'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800', 'ceremonie_excellence_affiche.jpg',
+    'Cérémonie d''Excellence',
+    'La direction a le plaisir de convier les élèves distingués et leurs familles à la Cérémonie d''Excellence ce samedi 14 mars à 10h00.',
+    TRUE, TRUE, 'party',
+    TRUE, 'https://images.unsplash.com/photo-1523240795612-9a054b0db644.jpg', 'ceremonie_affiche.jpg',
     NOW() - INTERVAL '2 hours', v_admin_id, NOW() - INTERVAL '2 hours'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'ceremonie_excellence_affiche.jpg', 'Affiche officielle de l''événement', 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800', 'image/jpeg', 1450000);
+  VALUES (v_ann_id, 'global', 'ceremonie_affiche.jpg', 'Affiche officielle de l''événement.jpg', 'https://images.unsplash.com/photo-1523240795612-9a054b0db644.jpg', 'image/jpeg', 1450000);
 
-  -- Notification 2 (Important with PDF document)
+  -- 2: Bac Blanc 2026 (Exam - PDF Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Calendrier Officiel des Épreuves de Synthèse — Semestre 1',
-    'Veuillez trouver ci-joint le calendrier complet des examens de synthèse pour toutes les sections. Nous rappelons que la présence avec carte d''élève est strictement obligatoire dès 07h45.',
+    'Bac Blanc 2026',
+    'Consultez le calendrier complet des épreuves du Bac Blanc session Mars. Présentation de la carte d''élève obligatoire.',
     TRUE, FALSE, 'exam',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'calendrier_synthese_s1.pdf',
-    NOW() - INTERVAL '8 hours', v_admin_id, NOW() - INTERVAL '8 hours'
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'calendrier_bac_blanc.pdf',
+    NOW() - INTERVAL '6 hours', v_admin_id, NOW() - INTERVAL '6 hours'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'calendrier_synthese_s1.pdf', 'Planning officiel des examens S1.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 850000);
+  VALUES (v_ann_id, 'global', 'calendrier_bac_blanc.pdf', 'Planning officiel des examens.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 850000);
 
-  -- Notification 3 (Picture)
+  -- 3: Nouveau Labo IA (General - Picture Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Inauguration du Nouveau Laboratoire d''Intelligence Artificielle',
-    'Dans le cadre de son plan de modernisation, le lycée met à la disposition des élèves de terminale 24 stations de travail ultra-performantes dédiées à l''algorithmie avancée et au club de robotique.',
-    FALSE, FALSE, 'facility',
-    'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800', 'nouveau_labo_informatique.jpg',
+    'Nouveau Labo IA',
+    'Ouverture du laboratoire dédié à l''algorithmique avancée et à l''intelligence artificielle avec 24 postes de travail haute performance.',
+    FALSE, FALSE, 'general',
+    TRUE, 'https://images.unsplash.com/photo-1581092160607-ee22621dd758.jpg', 'nouveau_labo_ia.jpg',
     NOW() - INTERVAL '1 day', v_admin_id, NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'nouveau_labo_informatique.jpg', 'Photos du laboratoire high-tech', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800', 'image/jpeg', 2100000);
+  VALUES (v_ann_id, 'global', 'nouveau_labo_ia.jpg', 'Photos du laboratoire high-tech.jpg', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758.jpg', 'image/jpeg', 2100000);
 
-  -- Notification 4 (Text only)
+  -- 4: Horaires Médiathèque (Reminder - Text only)
   INSERT INTO public.announcements_global (
     school_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
   ) VALUES (
     v_school_id,
-    'Horaires Aménagés de la Médiathèque & Espaces Coworking',
-    'Pour accompagner les élèves durant la période des révisions, la médiathèque restera ouverte jusqu''à 19h30 tous les soirs du lundi au vendredi, et le samedi matin de 08h30 à 13h00.',
-    FALSE, FALSE, 'general', NOW() - INTERVAL '2 days', v_admin_id, NOW() - INTERVAL '2 days'
+    'Horaires Médiathèque',
+    'Durant les révisions, la médiathèque est ouverte jusqu''à 19h30 en semaine et le samedi de 08h30 à 13h00.',
+    FALSE, FALSE, 'reminder', NOW() - INTERVAL '2 days', v_admin_id, NOW() - INTERVAL '2 days'
   );
 
-  -- Notification 5 (With PDF Guide)
+  -- 5: Olympiades 2026 (Exam - PDF Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Olympiades Nationales des Sciences : Inscriptions Ouvertes',
-    'Les épreuves de sélection pour les Olympiades de Mathématiques et de Physique se tiendront le 28 mars. Consultez le guide d''inscription ci-joint pour découvrir les critères d''éligibilité et le programme des épreuves.',
-    TRUE, FALSE, 'academic',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'guide_olympiades_sciences_2026.pdf',
+    'Olympiades 2026',
+    'Inscriptions ouvertes pour les Olympiades régionales de Mathématiques et de Sciences. Téléchargez le dossier de participation.',
+    TRUE, FALSE, 'exam',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'guide_olympiades.pdf',
     NOW() - INTERVAL '3 days', v_admin_id, NOW() - INTERVAL '3 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'guide_olympiades_sciences_2026.pdf', 'Dossier de candidature & Modalités', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 1200000);
+  VALUES (v_ann_id, 'global', 'guide_olympiades.pdf', 'Dossier de candidature & Modalités.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 1200000);
 
-  -- Notification 6 (With Picture)
+  -- 6: Forum Orientation (Party - Picture Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Journée Portes Ouvertes & Orientation Universitaire 2026',
-    'Venez échanger avec les représentants des facultés de médecine, écoles d''ingénieurs (INSAT, ENIT, Polytech) et universités internationales partenaires. Stands d''orientation et conférences thématiques tout au long de la journée.',
-    FALSE, FALSE, 'event',
-    'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800', 'journee_orientation_campus.jpg',
+    'Forum Orientation',
+    'Rencontrez les représentants des universités, classes prépas et facultés lors de la journée portes ouvertes sur le campus.',
+    FALSE, FALSE, 'party',
+    TRUE, 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f.jpg', 'forum_orientation.jpg',
     NOW() - INTERVAL '4 days', v_admin_id, NOW() - INTERVAL '4 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'journee_orientation_campus.jpg', 'Flyer officiel Forum Orientation', 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800', 'image/jpeg', 1850000);
+  VALUES (v_ann_id, 'global', 'forum_orientation.jpg', 'Affiche du forum orientation.jpg', 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f.jpg', 'image/jpeg', 1850000);
 
-  -- Notification 7 (Text only)
-  INSERT INTO public.announcements_global (
-    school_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
-  ) VALUES (
-    v_school_id,
-    'Mise en Place du Dispositif de Tutorat Entre Pairs',
-    'Le comité pédagogique lance le programme de soutien par les élèves majors pour les matières scientifiques fondamentales. Les inscriptions pour devenir tuteur ou bénéficier du tutorat sont ouvertes au bureau de la vie scolaire.',
-    FALSE, FALSE, 'academic', NOW() - INTERVAL '5 days', v_admin_id, NOW() - INTERVAL '5 days'
-  );
-
-  -- Notification 8 (Text only)
-  INSERT INTO public.announcements_global (
-    school_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
-  ) VALUES (
-    v_school_id,
-    'Rappel Déontologique : Port du Badge Scolaire Numérique',
-    'Pour des impératifs stricts de sécurité sur l''ensemble du campus, chaque élève doit impérativement porter son badge visible ou présenter son QR code d''accès sur l''application mobile à chaque entrée.',
-    TRUE, FALSE, 'urgent', NOW() - INTERVAL '6 days', v_admin_id, NOW() - INTERVAL '6 days'
-  );
-
-  -- Notification 9 (With Document)
+  -- 7: Sortie Club Robotique (Trip - Picture Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_global (
     id, school_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
     v_ann_id, v_school_id,
-    'Conférence Thématique : Transition Énergétique & Développement Durable',
-    'Une table ronde animée par des experts de l''ANME et des chercheurs universitaires se tiendra vendredi prochain. Retrouvez le programme détaillé des interventions en pièce jointe.',
-    FALSE, FALSE, 'event',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'programme_table_ronde_climat.pdf',
-    NOW() - INTERVAL '7 days', v_admin_id, NOW() - INTERVAL '7 days'
+    'Sortie Club Robotique',
+    'Excursion scientifique à la Cité des Sciences pour la compétition nationale de robotique lycéenne. Départ à 08h00 en bus.',
+    FALSE, FALSE, 'trip',
+    TRUE, 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1.jpg', 'excursion_robotique.jpg',
+    NOW() - INTERVAL '5 days', v_admin_id, NOW() - INTERVAL '5 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'programme_table_ronde_climat.pdf', 'Programme des interventions', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 640000);
+  VALUES (v_ann_id, 'global', 'excursion_robotique.jpg', 'Planning de la journée découverte.jpg', 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1.jpg', 'image/jpeg', 1300000);
 
-  -- Notification 10 (Text only)
+  -- 8: Badge Numérique (Reminder - Text only)
   INSERT INTO public.announcements_global (
     school_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
   ) VALUES (
     v_school_id,
-    'Calendrier des Vacances Scolaires de Mi-Trimestre',
-    'Nous informons les élèves que les cours s''interrompront le samedi à 13h et reprendront le lundi suivant à 08h00. Bon repos studieux à toutes et à tous !',
-    FALSE, FALSE, 'holiday', NOW() - INTERVAL '9 days', v_admin_id, NOW() - INTERVAL '9 days'
+    'Badge Numérique',
+    'Rappel : Le port du badge ou la présentation du QR code d''accès sur l''application est obligatoire à chaque entrée du campus.',
+    TRUE, FALSE, 'reminder', NOW() - INTERVAL '6 days', v_admin_id, NOW() - INTERVAL '6 days'
+  );
+
+  -- 9: Frais de Scolarité T2 (Payment - PDF Attached)
+  v_ann_id := gen_random_uuid();
+  INSERT INTO public.announcements_global (
+    id, school_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
+  ) VALUES (
+    v_ann_id, v_school_id,
+    'Frais de Scolarité T2',
+    'L''échéancier des frais de scolarité et de demi-pension pour le 2ème trimestre est téléchargeable ci-joint.',
+    FALSE, FALSE, 'payment',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'bordereau_paiement_t2.pdf',
+    NOW() - INTERVAL '7 days', v_admin_id, NOW() - INTERVAL '7 days'
+  );
+  INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
+  VALUES (v_ann_id, 'global', 'bordereau_paiement_t2.pdf', 'Bordereau de paiement 2e trimestre.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 640000);
+
+  -- 10: Vacances de Printemps (Closure - Text only)
+  INSERT INTO public.announcements_global (
+    school_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
+  ) VALUES (
+    v_school_id,
+    'Vacances de Printemps',
+    'Interruption des cours le samedi à 13h00 et reprise le lundi suivant à 08h00. Bon repos studieux !',
+    FALSE, FALSE, 'closure', NOW() - INTERVAL '9 days', v_admin_id, NOW() - INTERVAL '9 days'
   );
 
   -- ============================================================================
   -- 9. INSERT 5 CLASS MESSAGES (announcements_class - Whole Class)
   -- ============================================================================
-  -- Class Message 1 (Pinned with PDF)
+  -- Class Message 1: Devoir de Synthèse Maths (Exam - Pinned with PDF)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    id, class_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
-    v_ann_id, v_class_id,
-    'Devoir Surveillé de Mathématiques : Nombres Complexes & Fonctions',
-    'Chers élèves, le prochain DS portera sur l''ensemble des notions abordées au chapitre 3. Vous trouverez en pièce jointe la fiche de synthèse et trois exercices types à préparer impérativement pour mardi.',
-    TRUE, TRUE, 'homework',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'devoir_mathematiques_complexes.pdf',
+    v_ann_id, v_school_id, v_class_id,
+    'Devoir de Synthèse Maths',
+    'Le DS N°2 portera sur les Nombres Complexes et Suites. Préparez la fiche d''exercices types ci-jointe pour mardi.',
+    TRUE, TRUE, 'exam',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'sujet_revision_maths.pdf',
     NOW() - INTERVAL '3 hours', v_admin_id, NOW() - INTERVAL '3 hours'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'devoir_mathematiques_complexes.pdf', 'Fiche d''exercices types & corrigé', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 1100000);
+  VALUES (v_ann_id, 'class', 'sujet_revision_maths.pdf', 'Fiche d''exercices de synthèse.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 1100000);
 
-  -- Class Message 2 (Text only)
+  -- Class Message 2: Rappels TP Chimie (Reminder - Text only)
   INSERT INTO public.announcements_class (
-    class_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
+    school_id, class_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
   ) VALUES (
-    v_class_id,
-    'Rappel : Remise des Comptes-Rendus de TP Physique-Chimie',
-    'Le dépôt des rapports sur l''étude du pendule élastique et les titrages pH-métriques est fixé à vendredi avant 12h00 précises. Tout retard entraînera une pénalité de notation.',
-    TRUE, FALSE, 'homework', NOW() - INTERVAL '12 hours', v_admin_id, NOW() - INTERVAL '12 hours'
+    v_school_id, v_class_id,
+    'Rappels TP Chimie',
+    'Port de la blouse blanche obligatoire ce jeudi en laboratoire 14 pour la séance de titrage pH-métrique.',
+    TRUE, FALSE, 'reminder', NOW() - INTERVAL '12 hours', v_admin_id, NOW() - INTERVAL '12 hours'
   );
 
-  -- Class Message 3 (Picture)
+  -- Class Message 3: Schéma Bilan SVT (General - Picture Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    id, class_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
-    v_ann_id, v_class_id,
-    'Schéma Bilan SVT : Mécanismes de la Traduction et Transcription',
-    'Voici le schéma récapitulatif projeté en cours pour réviser la synthèse des protéines. Prenez soin d''annoter les différents codons et complexes enzymatiques.',
-    FALSE, FALSE, 'course',
-    'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800', 'schema_svt_genetique.jpg',
+    v_ann_id, v_school_id, v_class_id,
+    'Schéma Bilan SVT',
+    'Retrouvez le schéma synthétique projeté en cours sur la transcription génétique et la synthèse des protéines.',
+    FALSE, FALSE, 'general',
+    TRUE, 'https://images.unsplash.com/photo-1532094349884-543bc11b234d.jpg', 'schema_genetique_svt.jpg',
     NOW() - INTERVAL '1 day', v_admin_id, NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'schema_svt_genetique.jpg', 'Schéma bilan cellulaire haute résolution', 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800', 'image/jpeg', 1600000);
+  VALUES (v_ann_id, 'class', 'schema_genetique_svt.jpg', 'Schéma haute résolution SVT.jpg', 'https://images.unsplash.com/photo-1532094349884-543bc11b234d.jpg', 'image/jpeg', 1600000);
 
-  -- Class Message 4 (Text only)
+  -- Class Message 4: Changement de Salle (Room Change - Text only)
   INSERT INTO public.announcements_class (
-    class_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
+    school_id, class_id, title, body, is_important, is_pinned, announcement_type, published_at, created_by, created_at
   ) VALUES (
-    v_class_id,
-    'Changement Exceptionnel de Salle — Cours de Philosophie',
-    'La séance de Philosophie de jeudi de 10h à 12h aura lieu en Salle B-204 (aile est) au lieu de la salle habituelle.',
-    FALSE, FALSE, 'general', NOW() - INTERVAL '2 days', v_admin_id, NOW() - INTERVAL '2 days'
+    v_school_id, v_class_id,
+    'Changement de Salle',
+    'Le cours de Philosophie de jeudi 10h-12h est déplacé en Salle B-204 (aile est).',
+    FALSE, FALSE, 'room_change', NOW() - INTERVAL '2 days', v_admin_id, NOW() - INTERVAL '2 days'
   );
 
-  -- Class Message 5 (With Document)
+  -- Class Message 5: Mini-Projet Python (Reminder - PDF Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    id, class_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, published_at, created_by, created_at
   ) VALUES (
-    v_ann_id, v_class_id,
-    'Projet Informatique : Cahier des Charges & Sujets d''Algorithmique',
-    'Le cahier des charges du mini-projet Python (arbres binaires et graphes) est disponible. Les binômes doivent être validés avant la fin de semaine.',
-    FALSE, FALSE, 'course',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'cahier_charges_projet_algo.pdf',
+    v_ann_id, v_school_id, v_class_id,
+    'Mini-Projet Python',
+    'Cahier des charges du projet d''algorithmique disponible en pièce jointe. Remise des binômes avant vendredi.',
+    FALSE, FALSE, 'reminder',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'cahier_charges_python.pdf',
     NOW() - INTERVAL '4 days', v_admin_id, NOW() - INTERVAL '4 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'cahier_charges_projet_algo.pdf', 'Spécifications techniques du projet', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 920000);
+  VALUES (v_ann_id, 'class', 'cahier_charges_python.pdf', 'Cahier des charges Python.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 920000);
 
   -- ============================================================================
-  -- 10. INSERT 5 DIRECT STUDENT MESSAGES (announcements_class targeted to Nour)
+  -- 10. INSERT 5 DIRECT STUDENT MESSAGES (Targeted to Nour)
   -- ============================================================================
-  -- Student Message 1: Félicitations & Encouragements (Pinned)
+  -- Direct 1: Félicitations du Conseil (Reminder - Pinned)
   INSERT INTO public.announcements_class (
-    class_id, title, body, is_important, is_pinned, announcement_type,
+    school_id, class_id, title, body, is_important, is_pinned, announcement_type,
     payload, published_at, created_by, created_at
   ) VALUES (
-    v_class_id,
-    'Félicitations du Conseil Pédagogique pour vos Résultats',
-    'Chère Nour, le corps enseignant tient à saluer votre remarquable investissement et l''excellence de votre devoir de synthèse en Mathématiques (18.75/20). Continuez avec cette rigueur exemplaire !',
-    TRUE, TRUE, 'appreciation',
+    v_school_id, v_class_id,
+    'Félicitations du Conseil',
+    'Chère Nour, le corps professoral salue votre investissement exemplaire et votre 18.75/20 au devoir de Mathématiques. Bravo !',
+    TRUE, TRUE, 'reminder',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '4 hours', v_admin_id, NOW() - INTERVAL '4 hours'
   );
 
-  -- Student Message 2: Convocation Olympiades avec Document
+  -- Direct 2: Sélection Olympiades (Exam - PDF Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    id, class_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, payload, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, payload, published_at, created_by, created_at
   ) VALUES (
-    v_ann_id, v_class_id,
-    'Convocation Officielle : Sélection aux Olympiades de Sciences',
-    'Nour, vous avez été pré-sélectionnée par votre professeur pour représenter le lycée à la phase régionale des Olympiades de Mathématiques. Veuillez trouver votre convocation individuelle ci-jointe.',
-    TRUE, FALSE, 'convocation',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'convocation_olympiades_nour_khalil.pdf',
+    v_ann_id, v_school_id, v_class_id,
+    'Sélection Olympiades',
+    'Nour, vous êtes sélectionnée pour représenter le lycée à la phase régionale des Olympiades. Votre convocation nominative est ci-jointe.',
+    TRUE, FALSE, 'exam',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'convocation_olympiades.pdf',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '1 day', v_admin_id, NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'convocation_olympiades_nour_khalil.pdf', 'Convocation nominative officielle.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 480000);
+  VALUES (v_ann_id, 'class', 'convocation_olympiades.pdf', 'Convocation nominative officielle.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 480000);
 
-  -- Student Message 3: Validation d'absence
+  -- Direct 3: Certificat Validé (Reminder - Text only)
   INSERT INTO public.announcements_class (
-    class_id, title, body, is_important, is_pinned, announcement_type,
+    school_id, class_id, title, body, is_important, is_pinned, announcement_type,
     payload, published_at, created_by, created_at
   ) VALUES (
-    v_class_id,
-    'Validation Administrative : Justificatif Médical Enregistré',
-    'Nous vous confirmons la bonne réception et validation par la direction de votre certificat médical du 12 février. Votre dossier d''assiduité a été mis à jour en statut Justifié.',
-    FALSE, FALSE, 'attendance',
+    v_school_id, v_class_id,
+    'Certificat Validé',
+    'Votre justificatif médical pour la séance du 12 février a été enregistré et validé par la vie scolaire.',
+    FALSE, FALSE, 'reminder',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '2 days', v_admin_id, NOW() - INTERVAL '2 days'
   );
 
-  -- Student Message 4: Entretien d'orientation individualisé
+  -- Direct 4: Entretien Orientation (Convocation - PDF Attached)
   v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    id, class_id, title, body, is_important, is_pinned, announcement_type,
-    attachment_url, attachment_name, payload, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, payload, published_at, created_by, created_at
   ) VALUES (
-    v_ann_id, v_class_id,
-    'Entretien Individuel d''Orientation Post-Baccalauréat',
-    'Nour, votre rendez-vous personnalisé avec la conseillère d''orientation est programmé ce mardi à 14h30 au bureau 12. Vous pouvez consulter en pièce jointe la fiche préparatoire des filières médicales et prépas.',
-    FALSE, FALSE, 'orientation',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'fiche_preparatoire_orientation.pdf',
+    v_ann_id, v_school_id, v_class_id,
+    'Entretien Orientation',
+    'Nour, votre entretien d''orientation individualisé est fixé ce mardi à 14h30 au bureau 12. Guide préparatoire ci-joint.',
+    FALSE, FALSE, 'convocation_parents',
+    TRUE, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'dossier_orientation.pdf',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '4 days', v_admin_id, NOW() - INTERVAL '4 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'fiche_preparatoire_orientation.pdf', 'Guide des filières post-bac', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 720000);
+  VALUES (v_ann_id, 'class', 'dossier_orientation.pdf', 'Guide préparatoire filières prépas.pdf', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'application/pdf', 720000);
 
-  -- Student Message 5: Photo d'identité carte scolaire
+  -- Direct 5: Régularisation Badge (Avertissement - Picture Attached)
+  v_ann_id := gen_random_uuid();
   INSERT INTO public.announcements_class (
-    class_id, title, body, is_important, is_pinned, announcement_type,
-    payload, published_at, created_by, created_at
+    id, school_id, class_id, title, body, is_important, is_pinned, announcement_type,
+    has_attachment, attachment_url, attachment_name, payload, published_at, created_by, created_at
   ) VALUES (
-    v_class_id,
-    'Régularisation Administrative : Mise à Jour Badge Scolaire',
-    'Bonjour Nour, nous vous invitons à transmettre une photo d''identité numérique récente au secrétariat des élèves pour la réédition de votre carte d''accès sécurisée.',
-    FALSE, FALSE, 'administrative',
+    v_ann_id, v_school_id, v_class_id,
+    'Régularisation Badge',
+    'Merci de transmettre votre photo d''identité numérique pour rééditer votre badge d''accès à la cantine et médiathèque.',
+    FALSE, FALSE, 'avertissement',
+    TRUE, 'https://images.unsplash.com/photo-1544717305-2782549b5136.jpg', 'modele_photo_badge.jpg',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '6 days', v_admin_id, NOW() - INTERVAL '6 days'
   );
+  INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
+  VALUES (v_ann_id, 'class', 'modele_photo_badge.jpg', 'Exemple cadrage photo d''identité.jpg', 'https://images.unsplash.com/photo-1544717305-2782549b5136.jpg', 'image/jpeg', 520000);
 
   -- ============================================================================
   -- 11. INSERT 10 SUGGESTIONS WRITTEN BY NOUR (with Replies & Attachments)
   -- ============================================================================
-  -- Suggestion 1 (Replied + Photo Attachment)
+  -- Suggestion 1: Bornes de Recharge PC (Replied + Photo)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment,
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
     attachment_url, attachment_name, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Installation de bornes de recharge pour PC à la bibliothèque',
-    'Bonjour, avec l''usage intensif des ordinateurs pour la programmation et les devoirs de sciences, les prises actuelles à la bibliothèque sont insuffisantes. Serait-il possible d''ajouter des multiprises sécurisées sur les grandes tables centrales ?',
+    v_sugg_id, v_school_id, v_user_id,
+    'Bornes de Recharge PC',
+    'Bonjour, les prises actuelles à la bibliothèque sont insuffisantes pour nos ordinateurs portables de codage. Serait-il possible d''ajouter des multiprises sur les tables centrales ?',
     'replied', 'facility', TRUE,
-    'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=800', 'photo_tables_bibliotheque.jpg',
+    'https://images.unsplash.com/photo-1521587760476-6c12a4b040da.jpg', 'photo_tables_bibliotheque.jpg',
     NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=800', 'photo_tables_bibliotheque.jpg', 'image/jpeg', 1200000);
-  INSERT INTO public.suggestion_replies (suggestion_id, admin_id, message, created_at)
-  VALUES (v_sugg_id, v_admin_id, 'Bonjour Nour. Excellente proposition ! Le service technique a validé l''achat de 6 goulottes électriques équipées de ports USB-C et prises 220V qui seront installées dès les prochaines vacances. Merci pour votre initiative.', NOW() - INTERVAL '18 hours');
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da.jpg', 'photo_tables_bibliotheque.jpg', 'image/jpeg', 1200000);
+  INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
+  VALUES (v_school_id, v_sugg_id, v_admin_id, 'Bonjour Nour. Proposition validée ! L''équipe technique installera 6 goulottes électriques avec ports USB et prises la semaine prochaine.', NOW() - INTERVAL '18 hours');
 
-  -- Suggestion 2 (Replied + PDF Attachment)
+  -- Suggestion 2: Club Débats & Éloquence (Replied + PDF)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment,
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
     attachment_url, attachment_name, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Création d''un Club de Débats en Langues Étrangères (Anglais / Français)',
-    'Je propose la fondation d''un club hebdomadaire de rhétorique et débat d''idées (Model UN / Débat parlementaire) pour aider les élèves à développer leur éloquence en vue des épreuves orales du baccalauréat.',
+    v_sugg_id, v_school_id, v_user_id,
+    'Club Débats & Éloquence',
+    'Je propose la création d''un atelier hebdomadaire de rhétorique et débat d''idées pour préparer les épreuves orales du baccalauréat.',
     'replied', 'academic', TRUE,
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'proposition_statuts_club_debat.pdf',
+    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'statuts_club_debat.pdf',
     NOW() - INTERVAL '3 days', NOW() - INTERVAL '2 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'proposition_statuts_club_debat.pdf', 'application/pdf', 650000);
-  INSERT INTO public.suggestion_replies (suggestion_id, admin_id, message, created_at)
-  VALUES (v_sugg_id, v_admin_id, 'Nous saluons vivement ce projet structuré ! Mme Ben Amor (professeure d''anglais) a accepté d''en être la marraine pédagogique. Vous pouvez vous réunir en salle Polyvalente chaque mercredi à 15h30.', NOW() - INTERVAL '2 days');
+  VALUES (v_sugg_id, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'statuts_club_debat.pdf', 'application/pdf', 650000);
+  INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
+  VALUES (v_school_id, v_sugg_id, v_admin_id, 'Excellente initiative ! La salle Polyvalente vous sera réservée chaque mercredi à 15h30 sous le parrainage de Mme Ben Amor.', NOW() - INTERVAL '2 days');
 
-  -- Suggestion 3 (Replied)
+  -- Suggestion 3: Horaires Salle d'Étude (Replied)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Prolongation des horaires d''ouverture de la salle de révision',
-    'Serait-il possible de laisser la salle d''étude ouverte jusqu''à 18h le samedi durant le mois de préparation aux épreuves de synthèse ? Cela offrirait un cadre calme aux élèves.',
+    v_sugg_id, v_school_id, v_user_id,
+    'Horaires Salle d''Étude',
+    'Serait-il possible de laisser la salle de révision ouverte jusqu''à 18h le samedi durant la période des examens ?',
     'replied', 'schedule', FALSE,
     NOW() - INTERVAL '5 days', NOW() - INTERVAL '4 days'
   );
-  INSERT INTO public.suggestion_replies (suggestion_id, admin_id, message, created_at)
-  VALUES (v_sugg_id, v_admin_id, 'Proposition acceptée. Un agent de surveillance sera détaché pour assurer l''accueil des élèves jusqu''à 17h30 tous les samedis jusqu''à la fin des épreuves.', NOW() - INTERVAL '4 days');
+  INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
+  VALUES (v_school_id, v_sugg_id, v_admin_id, 'Accordé ! Un surveillant assurera l''accueil des élèves jusqu''à 17h30 chaque samedi.', NOW() - INTERVAL '4 days');
 
-  -- Suggestion 4 (Replied + Photo Attachment)
+  -- Suggestion 4: Bancs dans la Cour (Replied + Photo)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment,
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
     attachment_url, attachment_name, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Aménagement d''un espace vert ombragé dans la cour centrale',
-    'Nous constatons un manque de bancs ombragés dans la grande cour pendant la pause de midi. Installer 3 bancs sous les eucalyptus permettrait d''avoir un espace de repos plus agréable.',
+    v_sugg_id, v_school_id, v_user_id,
+    'Bancs dans la Cour',
+    'Installer des bancs en bois sous les eucalyptus dans la grande cour permettrait aux élèves de se reposer à l''ombre.',
     'replied', 'facility', TRUE,
-    'https://images.unsplash.com/photo-1519331379826-f10be5486c6f?w=800', 'photo_cour_lycee.jpg',
+    'https://images.unsplash.com/photo-1519331379826-f10be5486c6f.jpg', 'photo_cour_lycee.jpg',
     NOW() - INTERVAL '7 days', NOW() - INTERVAL '6 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1519331379826-f10be5486c6f?w=800', 'photo_cour_lycee.jpg', 'image/jpeg', 1800000);
-  INSERT INTO public.suggestion_replies (suggestion_id, admin_id, message, created_at)
-  VALUES (v_sugg_id, v_admin_id, 'Le conseil d''établissement a inscrit l''aménagement paysager au budget d''embellissement. Les travaux de pose de bancs en bois débuteront le mois prochain.', NOW() - INTERVAL '6 days');
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1519331379826-f10be5486c6f.jpg', 'photo_cour_lycee.jpg', 'image/jpeg', 1800000);
+  INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
+  VALUES (v_school_id, v_sugg_id, v_admin_id, 'Le projet a été voté au conseil d''établissement. La pose des bancs débutera début avril.', NOW() - INTERVAL '6 days');
 
-  -- Suggestion 5 (Replied)
+  -- Suggestion 5: Gestion du Stress Bac (Replied)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Mise à disposition des annales corrigées du Baccalauréat sur le portail',
-    'Pourrait-on intégrer directement dans l''onglet Documents une rubrique dédiée aux sujets des sessions précédentes (2020-2025) avec barèmes officiels ?',
+    v_sugg_id, v_school_id, v_user_id,
+    'Gestion du Stress Bac',
+    'Pourrait-on organiser un atelier de relaxation et de préparation mentale avec la psychologue scolaire ?',
     'replied', 'academic', FALSE,
     NOW() - INTERVAL '9 days', NOW() - INTERVAL '8 days'
   );
-  INSERT INTO public.suggestion_replies (suggestion_id, admin_id, message, created_at)
-  VALUES (v_sugg_id, v_admin_id, 'C''est fait ! Les coordinateurs de matières ont téléversé plus de 50 sujets corrigés dans la section Examens de l''application mobile.', NOW() - INTERVAL '8 days');
+  INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
+  VALUES (v_school_id, v_sugg_id, v_admin_id, 'Très bonne idée Nour. Deux séances ont été planifiées les mardis 24 et 31 mars à 16h.', NOW() - INTERVAL '8 days');
 
-  -- Suggestion 6 (Read)
+  -- Suggestion 6: Tablettes Graphiques (Read)
   INSERT INTO public.suggestions (
-    student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
+    school_id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
   ) VALUES (
-    v_user_id,
-    'Ajout d''options de fruits frais et encas sains à la cafétéria',
-    'Beaucoup d''élèves souhaitent avoir un choix de pommes, bananes et fruits secs à la cafétéria en alternative aux viennoiseries industrielles.',
-    'read', 'facility', FALSE,
+    v_school_id, v_user_id,
+    'Tablettes Graphiques',
+    'Avoir des tablettes graphiques en libre service pour la géométrie dans l''espace et les schémas SVT.',
+    'read', 'equipment', FALSE,
     NOW() - INTERVAL '11 days', NOW() - INTERVAL '10 days'
   );
 
-  -- Suggestion 7 (Read + Attachment)
+  -- Suggestion 7: Fruits Frais Cafétéria (Read + Photo)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment,
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
     attachment_url, attachment_name, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Organisation d''un tournoi d''échecs inter-classes au foyer',
-    'Nous sommes plus de 25 élèves intéressés par un tournoi d''échecs rapide (blitz 10 min) sur deux mercredis après-midi. Nous avons rédigé les règles proposées.',
-    'read', 'general', TRUE,
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'reglement_tournoi_echecs.pdf',
-    NOW() - INTERVAL '13 days', NOW() - INTERVAL '12 days'
+    v_sugg_id, v_school_id, v_user_id,
+    'Fruits Frais Cafétéria',
+    'Proposer des pommes, bananes et fruits secs à la cafétéria en alternative aux viennoiseries.',
+    'read', 'catering', TRUE,
+    'https://images.unsplash.com/photo-1498837167922-ddd27525d352.jpg', 'fruits_cafeteria.jpg',
+    NOW() - INTERVAL '14 days', NOW() - INTERVAL '12 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'reglement_tournoi_echecs.pdf', 'application/pdf', 430000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1498837167922-ddd27525d352.jpg', 'fruits_cafeteria.jpg', 'image/jpeg', 1350000);
 
-  -- Suggestion 8 (Read)
-  INSERT INTO public.suggestions (
-    student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
-  ) VALUES (
-    v_user_id,
-    'Optimisation du signal Wi-Fi dans le laboratoire de SVT',
-    'La connexion réseau est parfois faible au fond de la salle SVT-02 lors du chargement des animations interactives 3D.',
-    'read', 'facility', FALSE,
-    NOW() - INTERVAL '16 days', NOW() - INTERVAL '15 days'
-  );
-
-  -- Suggestion 9 (Sent + Photo Attachment)
+  -- Suggestion 8: Journal Scientifique (Sent + PDF)
   v_sugg_id := gen_random_uuid();
   INSERT INTO public.suggestions (
-    id, student_id, subject, message, status, suggestion_type, has_attachment,
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
     attachment_url, attachment_name, created_at, updated_at
   ) VALUES (
-    v_sugg_id, v_user_id,
-    'Sensibilisation au tri sélectif : Installation de bacs dédiés',
-    'Afin de rendre notre lycée éco-responsable, nous suggérons d''installer des bacs de collecte séparés pour le papier et les bouteilles plastique dans chaque couloir.',
-    'sent', 'general', TRUE,
-    'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=800', 'bacs_tri_selectif.jpg',
+    v_sugg_id, v_school_id, v_user_id,
+    'Journal Scientifique',
+    'Nous aimerions publier une gazette scientifique mensuelle rédigée par les lycéens (IA, physique, médecine).',
+    'sent', 'academic', TRUE,
+    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'sommaire_gazette.pdf',
+    NOW() - INTERVAL '16 days', NOW() - INTERVAL '16 days'
+  );
+  INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
+  VALUES (v_sugg_id, 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf', 'sommaire_gazette.pdf', 'application/pdf', 540000);
+
+  -- Suggestion 9: Tri Sélectif Lycée (Sent + Photo)
+  v_sugg_id := gen_random_uuid();
+  INSERT INTO public.suggestions (
+    id, school_id, student_id, subject, message, status, suggestion_type, has_attachment,
+    attachment_url, attachment_name, created_at, updated_at
+  ) VALUES (
+    v_sugg_id, v_school_id, v_user_id,
+    'Tri Sélectif Lycée',
+    'Installation de bacs de collecte séparés pour le papier et les bouteilles plastique dans chaque couloir.',
+    'sent', 'environment', TRUE,
+    'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b.jpg', 'bacs_tri_selectif.jpg',
     NOW() - INTERVAL '18 days', NOW() - INTERVAL '18 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=800', 'bacs_tri_selectif.jpg', 'image/jpeg', 1100000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b.jpg', 'bacs_tri_selectif.jpg', 'image/jpeg', 1100000);
 
-  -- Suggestion 10 (Sent)
+  -- Suggestion 10: Permanence Révisions (Sent)
   INSERT INTO public.suggestions (
-    student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
+    school_id, student_id, subject, message, status, suggestion_type, has_attachment, created_at, updated_at
   ) VALUES (
-    v_user_id,
-    'Séance hebdomadaire de questions-réponses en direct avant le Bac blanc',
-    'Une permanence d''une heure avec nos enseignants de sciences la semaine précédant les examens permettrait d''éclaircir les derniers points difficiles du cours.',
+    v_school_id, v_user_id,
+    'Permanence Révisions',
+    'Une permanence d''une heure avec nos enseignants de sciences la semaine avant les examens pour éclaircir les points difficiles.',
     'sent', 'academic', FALSE,
     NOW() - INTERVAL '21 days', NOW() - INTERVAL '21 days'
   );
@@ -757,9 +775,9 @@ BEGIN
   -- ============================================================================
   -- Record 1: Maths - 2h - CI - Justified (Certificat médical)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_math,
+    v_school_id, v_enrollment_id, v_user_id, v_so_math,
     CURRENT_DATE - INTERVAL '10 days',
     2.0, 'CI',
     'Certificat médical Dr. Trabelsi - Repos prescrit (grippe saisonnière)',
@@ -768,9 +786,9 @@ BEGIN
 
   -- Record 2: Physique - 1.5h - TP - Justified (Dentiste)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_phys,
+    v_school_id, v_enrollment_id, v_user_id, v_so_phys,
     CURRENT_DATE - INTERVAL '18 days',
     1.5, 'TP',
     'Rendez-vous médical dentaire urgent - Justificatif visé par l''administration',
@@ -779,9 +797,9 @@ BEGIN
 
   -- Record 3: Informatique - 2h - CI - NOT Justified (Transport)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_info,
+    v_school_id, v_enrollment_id, v_user_id, v_so_info,
     CURRENT_DATE - INTERVAL '26 days',
     2.0, 'CI',
     'Absence non justifiée (retard de bus / panne de transport urbain)',
@@ -790,9 +808,9 @@ BEGIN
 
   -- Record 4: Philosophie - 2h - CI - Justified (Convocation)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_philo,
+    v_school_id, v_enrollment_id, v_user_id, v_so_philo,
     CURRENT_DATE - INTERVAL '34 days',
     2.0, 'CI',
     'Convocation administrative officielle pour démarche de passeport',
@@ -801,9 +819,9 @@ BEGIN
 
   -- Record 5: SVT - 1.5h - TP - NOT Justified (Absence constatée)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_svt,
+    v_school_id, v_enrollment_id, v_user_id, v_so_svt,
     CURRENT_DATE - INTERVAL '44 days',
     1.5, 'TP',
     'Absence non justifiée à la première heure de travaux pratiques',
@@ -812,9 +830,9 @@ BEGIN
 
   -- Record 6: Français - 2h - CI - Justified (Concours)
   INSERT INTO public.absence_records (
-    enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
+    school_id, enrollment_id, student_id, subject_offering_id, date, hours_absent, session_type, reason, justified, created_at
   ) VALUES (
-    v_enrollment_id, v_user_id, v_so_fr,
+    v_school_id, v_enrollment_id, v_user_id, v_so_fr,
     CURRENT_DATE - INTERVAL '58 days',
     2.0, 'CI',
     'Représentation du lycée au Concours Régional d''Éloquence et Poésie',

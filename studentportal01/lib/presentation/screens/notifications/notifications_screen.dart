@@ -1525,12 +1525,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   }
 
   bool _isImageFile(String url) {
-    final lower = url.toLowerCase();
-    return lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.gif') ||
-        lower.endsWith('.webp');
+    final clean = url.split('?').first.split('#').first.toLowerCase();
+    return clean.endsWith('.jpg') ||
+        clean.endsWith('.jpeg') ||
+        clean.endsWith('.png') ||
+        clean.endsWith('.gif') ||
+        clean.endsWith('.webp') ||
+        clean.endsWith('.bmp');
   }
 
   Widget _buildDetailAttachment(String url, String? name) {
@@ -1886,7 +1887,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   }
 
   IconData _getAttachmentIcon(String url) {
-    final lower = url.toLowerCase();
+    final lower = url.split('?').first.split('#').first.toLowerCase();
     if (lower.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
     if (lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg') ||
