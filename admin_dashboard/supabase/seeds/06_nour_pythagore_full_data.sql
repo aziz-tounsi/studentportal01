@@ -50,9 +50,13 @@ ALTER TABLE public.announcements_class ADD COLUMN IF NOT EXISTS payload JSONB DE
 ALTER TABLE public.announcements_class ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 ALTER TABLE public.absence_records ADD COLUMN IF NOT EXISTS student_id UUID;
-
--- Temporarily bypass privilege escalation trigger for database administration seed
-ALTER TABLE public.users DISABLE TRIGGER trg_prevent_user_privilege_escalation;
+-- Ensure privilege escalation trigger is active in case a previous aborted run left it off
+DO $$
+BEGIN
+  ALTER TABLE public.users ENABLE TRIGGER trg_prevent_user_privilege_escalation;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
 
 -- Step B: Populate Data
 DO $$
@@ -132,10 +136,19 @@ BEGIN
     WHERE id = v_user_id;
   END IF;
 
-  -- 4. Identify an Admin
-  SELECT id INTO v_admin_id FROM public.users WHERE school_id = v_school_id AND role IN ('admin', 'staff') LIMIT 1;
+  -- 4. Identify an Admin (using role::text to avoid enum cast errors)
+  SELECT id INTO v_admin_id 
+  FROM public.users 
+  WHERE school_id = v_school_id AND role::text IN ('admin', 'super_admin', 'owner', 'staff') 
+  ORDER BY created_at ASC 
+  LIMIT 1;
+
   IF v_admin_id IS NULL THEN
-    SELECT id INTO v_admin_id FROM public.users WHERE role IN ('admin', 'staff') LIMIT 1;
+    SELECT id INTO v_admin_id 
+    FROM public.users 
+    WHERE role::text IN ('admin', 'super_admin', 'owner', 'staff') 
+    ORDER BY created_at ASC 
+    LIMIT 1;
   END IF;
   IF v_admin_id IS NULL THEN
     v_admin_id := v_user_id;
@@ -179,53 +192,119 @@ BEGIN
     RETURNING id INTO v_enrollment_id;
   END IF;
 
-  -- 6. Ensure Subjects & Offerings for Absences
+  -- 6. Ensure Subjects & Offerings for Absences (Robust against existing subjects)
   -- Maths
-  SELECT so.id INTO v_so_math FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND LOWER(s.name) LIKE '%math%' LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'MATH' OR LOWER(name) LIKE '%math%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Mathématiques', 'MATH')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_math FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_math IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Mathématiques', 'MATH') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 4.0, 56, 4.0, 0) RETURNING id INTO v_so_math;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 4.0, 56, 4.0, 0)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_math;
+    IF v_so_math IS NULL THEN
+      SELECT id INTO v_so_math FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- Physique
-  SELECT so.id INTO v_so_phys FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND LOWER(s.name) LIKE '%phys%' LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'PHYS' OR LOWER(name) LIKE '%phys%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Sciences Physiques', 'PHYS')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_phys FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_phys IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Sciences Physiques', 'PHYS') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 4.0, 56, 3.0, 1.5) RETURNING id INTO v_so_phys;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 4.0, 56, 3.0, 1.5)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_phys;
+    IF v_so_phys IS NULL THEN
+      SELECT id INTO v_so_phys FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- SVT
-  SELECT so.id INTO v_so_svt FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND (LOWER(s.name) LIKE '%svt%' OR LOWER(s.name) LIKE '%vie%') LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'SVT' OR LOWER(name) LIKE '%svt%' OR LOWER(name) LIKE '%vie%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Sciences de la Vie et de la Terre', 'SVT')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_svt FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_svt IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Sciences de la Vie et de la Terre', 'SVT') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 3.0, 42, 2.0, 1.5) RETURNING id INTO v_so_svt;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 3.0, 42, 2.0, 1.5)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_svt;
+    IF v_so_svt IS NULL THEN
+      SELECT id INTO v_so_svt FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- Informatique
-  SELECT so.id INTO v_so_info FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND LOWER(s.name) LIKE '%info%' LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'INFO' OR LOWER(name) LIKE '%info%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Informatique & Algorithmique', 'INFO')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_info FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_info IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Informatique & Algorithmique', 'INFO') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 2.0, 28, 1.0, 1.5) RETURNING id INTO v_so_info;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 2.0, 28, 1.0, 1.5)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_info;
+    IF v_so_info IS NULL THEN
+      SELECT id INTO v_so_info FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- Philosophie
-  SELECT so.id INTO v_so_philo FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND LOWER(s.name) LIKE '%philo%' LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'PHILO' OR LOWER(name) LIKE '%philo%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Philosophie', 'PHILO')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_philo FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_philo IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Philosophie', 'PHILO') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 2.0, 28, 2.0, 0) RETURNING id INTO v_so_philo;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 2.0, 28, 2.0, 0)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_philo;
+    IF v_so_philo IS NULL THEN
+      SELECT id INTO v_so_philo FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- Français
-  SELECT so.id INTO v_so_fr FROM public.subject_offerings so JOIN public.subjects s ON s.id = so.subject_id WHERE so.class_id = v_class_id AND LOWER(s.name) LIKE '%fran%' LIMIT 1;
+  SELECT id INTO v_subj_id FROM public.subjects WHERE school_id = v_school_id AND (code = 'FR' OR LOWER(name) LIKE '%fran%') LIMIT 1;
+  IF v_subj_id IS NULL THEN
+    INSERT INTO public.subjects (school_id, name, code)
+    VALUES (v_school_id, 'Français', 'FR')
+    ON CONFLICT (school_id, code) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id INTO v_subj_id;
+  END IF;
+  SELECT id INTO v_so_fr FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
   IF v_so_fr IS NULL THEN
-    INSERT INTO public.subjects (school_id, name, code) VALUES (v_school_id, 'Français', 'FR') RETURNING id INTO v_subj_id;
-    INSERT INTO public.subject_offerings (semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
-    VALUES (v_semester_id, v_class_id, v_subj_id, 2.0, 28, 2.0, 0) RETURNING id INTO v_so_fr;
+    INSERT INTO public.subject_offerings (school_id, semester_id, class_id, subject_id, coefficient, total_hours, weekly_ci_hours, weekly_tp_hours)
+    VALUES (v_school_id, v_semester_id, v_class_id, v_subj_id, 2.0, 28, 2.0, 0)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_so_fr;
+    IF v_so_fr IS NULL THEN
+      SELECT id INTO v_so_fr FROM public.subject_offerings WHERE class_id = v_class_id AND subject_id = v_subj_id LIMIT 1;
+    END IF;
   END IF;
 
   -- ============================================================================
