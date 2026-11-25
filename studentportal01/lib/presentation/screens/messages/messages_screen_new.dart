@@ -648,17 +648,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
             ),
 
             // Messages List
-            // Show loading if auth is still loading
-            if (isAuthLoading)
-              const SliverToBoxAdapter(
-                child: Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(40),
-                    child: IosLoader(),
-                  ),
-                ),
-              )
-            else if (isRefreshing)
+            if (isAuthLoading || isRefreshing)
               const MessagesCardsSkeleton()
             else
             messagesAsync.when(

@@ -1850,38 +1850,6 @@ class _GlassyCategoryCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (isPaid)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(
-                                0xFF10B981,
-                              ).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 12,
-                                  color: Color(0xFF10B981),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  l10n.statusPaid,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF10B981),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -1907,7 +1875,17 @@ class _GlassyCategoryCard extends StatelessWidget {
                             color: Colors.grey.shade500,
                           ),
                         ),
-                        if (!isPaid && category.amount > 0)
+                        if (isPaid)
+                          Text(
+                            l10n.statusPaid,
+                            style: ArabicTypography.bodyStyle(
+                              context,
+                              fontSize: 11,
+                              color: const Color(0xFF10B981),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          )
+                        else if (category.amount > 0)
                           Text(
                             '${l10n.translate('remaining_short')}: ${_formatCurrency(category.remaining)} $currency',
                             style: ArabicTypography.bodyStyle(
@@ -2029,7 +2007,7 @@ class _GlassyCategoryCard extends StatelessWidget {
                         l10n.paymentDateLabel,
                         dateFormat.format(paidDate),
                         Icons.event_available_rounded,
-                        statusColor,
+                        effectiveColor,
                       ),
                     _buildDetailRow(
                       l10n.translate('progress'),

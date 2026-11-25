@@ -689,17 +689,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
               ),
 
             // Notifications List
-            // Show loading if auth is still loading
-            if (isAuthLoading)
-              const SliverToBoxAdapter(
-                child: Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(40),
-                    child: IosLoader(),
-                  ),
-                ),
-              )
-            else if (isRefreshing)
+            if (isAuthLoading || isRefreshing)
               const NotificationsCardsSkeleton()
             else
             announcementsAsync.when(

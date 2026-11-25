@@ -713,6 +713,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                             _buildBadge(
                               l10n.attachment,
                               Colors.purple,
+                              Icons.attach_file,
                             ),
                         ],
                       ),
@@ -1097,20 +1098,29 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
     );
   }
 
-  Widget _buildBadge(String label, Color color) {
+  Widget _buildBadge(String label, Color color, [IconData? icon]) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
