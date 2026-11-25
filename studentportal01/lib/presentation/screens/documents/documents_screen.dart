@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/l10n/app_localizations.dart';
@@ -710,7 +711,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
       case 'carte_etudiant':
         return Icons.badge_rounded;
       case 'attestation':
-        return Icons.verified_rounded;
+        return Icons.school_rounded;
       case 'planning':
         return Icons.calendar_month_rounded;
       case 'certificat':
@@ -731,13 +732,13 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
   static Color getCategoryColor(String category) {
     switch (category) {
       case 'releve_notes':
-        return const Color(0xFF8B5CF6);
+        return const Color(0xFFF97316);
       case 'exams':
         return const Color(0xFFF43F5E);
       case 'carte_etudiant':
         return const Color(0xFF3B82F6);
       case 'attestation':
-        return const Color(0xFF6B5CE7);
+        return const Color(0xFF0D9488);
       case 'planning':
         return const Color(0xFF10B981);
       case 'certificat':
@@ -747,7 +748,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
       case 'reglement':
         return const Color(0xFF64748B);
       case 'administrative':
-        return const Color(0xFF6366F1);
+        return const Color(0xFFE11D48);
       case 'courses':
         return const Color(0xFF4ECDC4);
       default:
@@ -1140,6 +1141,18 @@ class _DocumentCard extends ConsumerWidget {
                     Image.network(
                       doc.fileUrl,
                       fit: BoxFit.cover,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Shimmer.fromColors(
+                          baseColor: const Color(0xFFE2E8F0),
+                          highlightColor: const Color(0xFFF8FAFC),
+                          child: Container(
+                            width: double.infinity,
+                            height: double.infinity,
+                            color: Colors.white,
+                          ),
+                        );
+                      },
                       errorBuilder: (context, error, stackTrace) => Container(
                         color: Colors.grey[200],
                         child: const Icon(Icons.broken_image, size: 22, color: Colors.grey),

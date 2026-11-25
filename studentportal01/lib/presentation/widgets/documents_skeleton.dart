@@ -23,7 +23,9 @@ class DocumentsCardsSkeleton extends StatelessWidget {
     final isAr = ArabicTypography.isArabic(context);
 
     return SingleChildScrollView(
-      physics: const NeverScrollableScrollPhysics(),
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

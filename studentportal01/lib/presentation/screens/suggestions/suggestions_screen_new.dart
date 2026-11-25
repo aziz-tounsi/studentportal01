@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:file_picker/file_picker.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/l10n/app_localizations.dart';
@@ -571,8 +572,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
   }
 
   Widget _buildSuggestionCard(Suggestion suggestion, AppLocalizations l10n) {
-    final color = _getTypeColor(suggestion.suggestionType);
-    final icon = _getTypeIcon(suggestion.suggestionType);
+    final color = _getTypeColor(suggestion.suggestionType, suggestion.title, l10n);
+    final icon = _getTypeIcon(suggestion.suggestionType, suggestion.title, l10n);
     final typeLabel = _getTypeLabel(suggestion.suggestionType, l10n, suggestion.title);
     final isRepliedUnread = suggestion.replies.isNotEmpty &&
         !ref.watch(readRepliedSuggestionsProvider).contains(suggestion.id);
@@ -648,26 +649,46 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                            crossAxisAlignment: CrossAxisAlignment.start,
                            children: [
                              Text(
-                               typeLabel,
+                               suggestion.title.isNotEmpty ? suggestion.title : typeLabel,
                                style: TextStyle(
                                  fontSize: 16,
                                  fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w700,
                                  color: isRepliedUnread ? const Color(0xFF111827) : const Color(0xFF1F2937),
                                  letterSpacing: -0.3,
-                                 height: 1.0,
+                                 height: 1.1,
                                ),
                                maxLines: 1,
                                overflow: TextOverflow.ellipsis,
                              ),
                              const SizedBox(height: 6),
-                             Text(
-                               _formatDate(suggestion.createdAt, l10n.locale.languageCode),
-                               style: TextStyle(
-                                 fontSize: 12,
-                                 fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w600,
-                                 color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[600],
-                                 height: 1.0,
-                               ),
+                             Row(
+                               children: [
+                                 Container(
+                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                   decoration: BoxDecoration(
+                                     color: color.withValues(alpha: 0.12),
+                                     borderRadius: BorderRadius.circular(6),
+                                   ),
+                                   child: Text(
+                                     typeLabel,
+                                     style: TextStyle(
+                                       fontSize: 10.5,
+                                       fontWeight: FontWeight.w700,
+                                       color: color,
+                                     ),
+                                   ),
+                                 ),
+                                 const SizedBox(width: 6),
+                                 Text(
+                                   _formatDate(suggestion.createdAt, l10n.locale.languageCode),
+                                   style: TextStyle(
+                                     fontSize: 12,
+                                     fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w600,
+                                     color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[600],
+                                     height: 1.0,
+                                   ),
+                                 ),
+                               ],
                              ),
                            ],
                          ),
@@ -928,8 +949,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
       ref.read(readRepliedSuggestionsProvider.notifier).markAsRead(suggestion.id);
     }
     final l10n = AppLocalizations.of(context);
-    final typeColor = _getTypeColor(suggestion.suggestionType);
-    final typeIcon = _getTypeIcon(suggestion.suggestionType);
+    final typeColor = _getTypeColor(suggestion.suggestionType, suggestion.title, l10n);
+    final typeIcon = _getTypeIcon(suggestion.suggestionType, suggestion.title, l10n);
     final typeLabel = _getTypeLabel(suggestion.suggestionType, l10n, suggestion.title);
 
     DetailModalSheet.show(
@@ -1164,10 +1185,13 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                 ),
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
-                  return Container(
-                    color: Colors.grey[100],
-                    child: const Center(
-                      child: IosLoader(size: 14),
+                  return Shimmer.fromColors(
+                    baseColor: const Color(0xFFE2E8F0),
+                    highlightColor: const Color(0xFFF8FAFC),
+                    child: Container(
+                      width: double.infinity,
+                      height: double.infinity,
+                      color: Colors.white,
                     ),
                   );
                 },
@@ -1221,17 +1245,13 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
             width: double.infinity,
             loadingBuilder: (context, child, loadingProgress) {
               if (loadingProgress == null) return child;
-              return Container(
-                height: 200,
-                color: Colors.grey[100],
-                child: Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                              loadingProgress.expectedTotalBytes!
-                        : null,
-                  ),
+              return Shimmer.fromColors(
+                baseColor: const Color(0xFFE2E8F0),
+                highlightColor: const Color(0xFFF8FAFC),
+                child: Container(
+                  height: 200,
+                  width: double.infinity,
+                  color: Colors.white,
                 ),
               );
             },
@@ -1479,75 +1499,157 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
     }
   }
 
-  IconData _getTypeIcon(String type) {
-    switch (type) {
+  IconData _getTypeIcon(String type, [String? fallbackTitle, AppLocalizations? l10n]) {
+    final lower = type.trim().toLowerCase();
+    final norm = l10n?.normalizeSuggestionType(lower.isNotEmpty && lower != 'general' ? lower : (fallbackTitle ?? '')) ??
+        lower;
+    switch (norm) {
       case 'reclamation_note':
+      case 'note':
         return Icons.grading_rounded;
       case 'absence':
         return Icons.event_busy_rounded;
+      case 'schedule':
       case 'emploi_temps':
         return Icons.calendar_month_rounded;
+      case 'academic':
+      case 'pedagogie':
+      case 'cours':
+        return Icons.school_rounded;
+      case 'equipment':
+      case 'materiel':
+        return Icons.devices_other_rounded;
       case 'inscription':
         return Icons.app_registration_rounded;
       case 'paiement':
+      case 'payment':
         return Icons.payment_rounded;
       case 'orientation':
         return Icons.explore_rounded;
       case 'bourse':
-        return Icons.school_rounded;
+        return Icons.savings_rounded;
       case 'transport':
         return Icons.directions_bus_rounded;
+      case 'cafeteria':
       case 'restauration':
+      case 'resto':
         return Icons.restaurant_rounded;
       case 'bibliotheque':
+      case 'library':
         return Icons.local_library_rounded;
       case 'vie_universitaire':
+      case 'club':
+      case 'campus':
         return Icons.groups_rounded;
       case 'infrastructure':
+      case 'infra':
         return Icons.apartment_rounded;
+      case 'ecology':
+      case 'environnement':
+        return Icons.eco_rounded;
       case 'securite':
+      case 'security':
         return Icons.security_rounded;
+      case 'stage':
+      case 'pfe':
+        return Icons.work_rounded;
+      case 'administrative':
+      case 'admin':
+        return Icons.description_rounded;
       case 'autre':
         return Icons.more_horiz_rounded;
       default:
+        if (fallbackTitle != null && fallbackTitle.isNotEmpty) {
+          final titleLower = fallbackTitle.toLowerCase();
+          if (titleLower.contains('note') || titleLower.contains('reclamation')) return Icons.grading_rounded;
+          if (titleLower.contains('absence') || titleLower.contains('retard')) return Icons.event_busy_rounded;
+          if (titleLower.contains('horaire') || titleLower.contains('heure') || titleLower.contains('salle') || titleLower.contains('planning')) return Icons.calendar_month_rounded;
+          if (titleLower.contains('bac') || titleLower.contains('examen') || titleLower.contains('cours') || titleLower.contains('révision') || titleLower.contains('scientifique') || titleLower.contains('stress')) return Icons.school_rounded;
+          if (titleLower.contains('tablette') || titleLower.contains('ordinateur') || titleLower.contains('prise') || titleLower.contains('wifi') || titleLower.contains('matériel')) return Icons.devices_other_rounded;
+          if (titleLower.contains('fruit') || titleLower.contains('cafétéria') || titleLower.contains('cantine') || titleLower.contains('repas')) return Icons.restaurant_rounded;
+          if (titleLower.contains('club') || titleLower.contains('débat') || titleLower.contains('journal') || titleLower.contains('atelier')) return Icons.groups_rounded;
+          if (titleLower.contains('banc') || titleLower.contains('cour') || titleLower.contains('tri') || titleLower.contains('poubelle') || titleLower.contains('bâtiment')) return Icons.apartment_rounded;
+          if (titleLower.contains('bus') || titleLower.contains('transport')) return Icons.directions_bus_rounded;
+          if (titleLower.contains('bourse') || titleLower.contains('aide')) return Icons.savings_rounded;
+        }
         return Icons.lightbulb_rounded;
     }
   }
 
-  Color _getTypeColor(String type) {
-    switch (type) {
+  Color _getTypeColor(String type, [String? fallbackTitle, AppLocalizations? l10n]) {
+    final lower = type.trim().toLowerCase();
+    final norm = l10n?.normalizeSuggestionType(lower.isNotEmpty && lower != 'general' ? lower : (fallbackTitle ?? '')) ??
+        lower;
+    switch (norm) {
       case 'reclamation_note':
+      case 'note':
         return const Color(0xFFEF4444);
       case 'absence':
         return const Color(0xFFF59E0B);
+      case 'schedule':
       case 'emploi_temps':
+        return const Color(0xFF0284C7);
+      case 'academic':
+      case 'pedagogie':
+      case 'cours':
         return const Color(0xFF3B82F6);
+      case 'equipment':
+      case 'materiel':
+        return const Color(0xFF0D9488);
       case 'inscription':
         return const Color(0xFF8B5CF6);
       case 'paiement':
+      case 'payment':
         return const Color(0xFF10B981);
-      case 'stage':
-        return const Color(0xFF6366F1);
       case 'orientation':
         return const Color(0xFFEC4899);
       case 'bourse':
         return const Color(0xFF14B8A6);
       case 'transport':
         return const Color(0xFF78716C);
+      case 'cafeteria':
       case 'restauration':
+      case 'resto':
         return const Color(0xFFEAB308);
       case 'bibliotheque':
+      case 'library':
         return const Color(0xFF0EA5E9);
       case 'vie_universitaire':
+      case 'club':
+      case 'campus':
         return const Color(0xFFA855F7);
       case 'infrastructure':
+      case 'infra':
         return const Color(0xFF64748B);
+      case 'ecology':
+      case 'environnement':
+        return const Color(0xFF10B981);
       case 'securite':
+      case 'security':
         return const Color(0xFFDC2626);
+      case 'stage':
+      case 'pfe':
+        return const Color(0xFF6366F1);
+      case 'administrative':
+      case 'admin':
+        return const Color(0xFFE11D48);
       case 'autre':
         return const Color(0xFF6B7280);
       default:
-        return const Color(0xFF9CA3AF);
+        if (fallbackTitle != null && fallbackTitle.isNotEmpty) {
+          final titleLower = fallbackTitle.toLowerCase();
+          if (titleLower.contains('note') || titleLower.contains('reclamation')) return const Color(0xFFEF4444);
+          if (titleLower.contains('absence') || titleLower.contains('retard')) return const Color(0xFFF59E0B);
+          if (titleLower.contains('horaire') || titleLower.contains('heure') || titleLower.contains('salle') || titleLower.contains('planning')) return const Color(0xFF0284C7);
+          if (titleLower.contains('bac') || titleLower.contains('examen') || titleLower.contains('cours') || titleLower.contains('révision') || titleLower.contains('scientifique') || titleLower.contains('stress')) return const Color(0xFF3B82F6);
+          if (titleLower.contains('tablette') || titleLower.contains('ordinateur') || titleLower.contains('prise') || titleLower.contains('wifi') || titleLower.contains('matériel')) return const Color(0xFF0D9488);
+          if (titleLower.contains('fruit') || titleLower.contains('cafétéria') || titleLower.contains('cantine') || titleLower.contains('repas')) return const Color(0xFFEAB308);
+          if (titleLower.contains('club') || titleLower.contains('débat') || titleLower.contains('journal') || titleLower.contains('atelier')) return const Color(0xFFA855F7);
+          if (titleLower.contains('banc') || titleLower.contains('cour') || titleLower.contains('tri') || titleLower.contains('poubelle') || titleLower.contains('bâtiment')) return const Color(0xFF64748B);
+          if (titleLower.contains('bus') || titleLower.contains('transport')) return const Color(0xFF78716C);
+          if (titleLower.contains('bourse') || titleLower.contains('aide')) return const Color(0xFF14B8A6);
+        }
+        return const Color(0xFF0284C7);
     }
   }
 

@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:shimmer/shimmer.dart';
 import '../../../core/utils/file_download_helper.dart';
 import 'bouncing_wrapper.dart';
 import 'ios_bounce_zoom_transition.dart';
@@ -322,12 +323,17 @@ class _IosPhotoGalleryViewerState extends State<IosPhotoGalleryViewer>
                           loadingBuilder: (context, child, loadingProgress) {
                             if (loadingProgress == null) return child;
                             return Center(
-                              child: CircularProgressIndicator(
-                                value: loadingProgress.expectedTotalBytes != null
-                                    ? loadingProgress.cumulativeBytesLoaded /
-                                        loadingProgress.expectedTotalBytes!
-                                    : null,
-                                color: Colors.white,
+                              child: Shimmer.fromColors(
+                                baseColor: Colors.white.withValues(alpha: 0.08),
+                                highlightColor: Colors.white.withValues(alpha: 0.22),
+                                child: Container(
+                                  width: 260,
+                                  height: 260,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
                               ),
                             );
                           },

@@ -7,13 +7,13 @@ import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:shimmer/shimmer.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../providers/announcements_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/detail_modal_sheet.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../providers/nav_bar_provider.dart';
-import '../../widgets/ios_loader.dart';
 import '../../widgets/notifications_screen_skeleton.dart';
 import '../../widgets/ios_photo_gallery_viewer.dart';
 import '../../../core/utils/file_download_helper.dart';
@@ -1006,9 +1006,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                 ),
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
-                  return Container(
-                    color: Colors.grey[100],
-                    child: const Center(child: IosLoader(size: 24)),
+                  return Shimmer.fromColors(
+                    baseColor: const Color(0xFFE2E8F0),
+                    highlightColor: const Color(0xFFF8FAFC),
+                    child: Container(
+                      width: double.infinity,
+                      height: 180,
+                      color: Colors.white,
+                    ),
                   );
                 },
               ),
@@ -1392,17 +1397,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                       width: double.infinity,
                       loadingBuilder: (context, child, loadingProgress) {
                         if (loadingProgress == null) return child;
-                        return Container(
-                          height: 80,
-                          color: Colors.grey[100],
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              value: loadingProgress.expectedTotalBytes != null
-                                  ? loadingProgress.cumulativeBytesLoaded /
-                                        loadingProgress.expectedTotalBytes!
-                                  : null,
-                            ),
+                        return Shimmer.fromColors(
+                          baseColor: const Color(0xFFE2E8F0),
+                          highlightColor: const Color(0xFFF8FAFC),
+                          child: Container(
+                            height: 80,
+                            width: double.infinity,
+                            color: Colors.white,
                           ),
                         );
                       },
@@ -1544,17 +1545,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
             width: double.infinity,
             loadingBuilder: (context, child, loadingProgress) {
               if (loadingProgress == null) return child;
-              return Container(
-                height: 200,
-                color: Colors.grey[100],
-                child: Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                              loadingProgress.expectedTotalBytes!
-                        : null,
-                  ),
+              return Shimmer.fromColors(
+                baseColor: const Color(0xFFE2E8F0),
+                highlightColor: const Color(0xFFF8FAFC),
+                child: Container(
+                  height: 200,
+                  width: double.infinity,
+                  color: Colors.white,
                 ),
               );
             },
