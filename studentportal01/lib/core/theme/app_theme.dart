@@ -53,7 +53,7 @@ class AppColors {
   static const Color tileResultats = Color(0xFF8B5CF6);     // Violet - Rich purple
   static const Color tileEmploi = Color(0xFF14B8A6);        // Teal - Professional teal
   static const Color tileCourses = Color(0xFF6366F1);       // Indigo - Modern indigo
-  static const Color tileMonSolde = Color(0xFF06B6D4);      // Cyan - Bright cyan
+  static const Color tileMonSolde = Color(0xFFEAB308);      // Cyber Gold
   static const Color tileDocuments = Color(0xFFEC4899);     // Pink - Vibrant pink
   static const Color tileMonGroupe = Color(0xFF6366F1);     // Indigo - Group purple
 }

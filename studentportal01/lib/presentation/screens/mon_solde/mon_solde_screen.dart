@@ -26,13 +26,13 @@ final soldeRefreshingProvider = StateProvider<bool>((ref) => false);
 
 // Payment categories for Tunisia
 enum PaymentCategory {
-  scolarite('Scolarité', Icons.school_rounded, Color(0xFF8B5CF6)),
-  transport('Transport/Bus', Icons.directions_bus_rounded, Color(0xFF8B5CF6)),
-  inscription('Inscription', Icons.app_registration_rounded, Color(0xFF6366F1)),
-  uniforme('Uniforme', Icons.checkroom_rounded, Color(0xFF3B82F6)),
-  cantine('Cantine', Icons.restaurant_rounded, Color(0xFF06B6D4)),
-  activites('Activités', Icons.sports_soccer_rounded, Color(0xFF10B981)),
-  autres('Autres', Icons.more_horiz_rounded, Color(0xFFF59E0B));
+  scolarite('Scolarité', Icons.school_rounded, Color(0xFFEAB308)),
+  transport('Transport/Bus', Icons.directions_bus_rounded, Color(0xFFFF6B9D)),
+  inscription('Inscription', Icons.app_registration_rounded, Color(0xFFF59E0B)),
+  uniforme('Uniforme', Icons.checkroom_rounded, Color(0xFFEC4899)),
+  cantine('Cantine', Icons.restaurant_rounded, Color(0xFFD97706)),
+  activites('Activités', Icons.sports_soccer_rounded, Color(0xFFF43F5E)),
+  autres('Autres', Icons.more_horiz_rounded, Color(0xFFFACC15));
 
   final String label;
   final IconData icon;
@@ -373,7 +373,7 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
         child: SafeArea(
           bottom: false,
           child: RefreshIndicator(
-            color: const Color(0xFF8B5CF6),
+            color: const Color(0xFFEAB308),
             backgroundColor: Colors.white,
             onRefresh: () async {
               ref.read(soldeRefreshingProvider.notifier).state = true;
@@ -480,11 +480,11 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+              colors: [Color(0xFFFACC15), Color(0xFFEAB308)],
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
+                color: const Color(0xFFEAB308).withValues(alpha: 0.4),
                 blurRadius: 20,
                 offset: const Offset(0, 8),
               ),
@@ -638,7 +638,7 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
         hasScrollBody: false,
         child: EmptyStateGlassCard(
           icon: Icons.account_balance_wallet_rounded,
-          gradientColors: const [Color(0xFF8B5CF6), Color(0xFF6D4CF6)],
+          gradientColors: const [Color(0xFFFACC15), Color(0xFFEAB308)],
           title: l10n.noPayments,
           subtitle: l10n.translate('no_payments_desc'),
         ),
@@ -686,13 +686,13 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
             ...nonScolariteCategories.mapIndexed(
               (index, cat) {
                 const palette = [
-                  Color(0xFF8B5CF6), // Purple - Mon Solde icon
-                  Color(0xFF6366F1), // Indigo
-                  Color(0xFF3B82F6), // Royal Blue
-                  Color(0xFF06B6D4), // Cyan
-                  Color(0xFF10B981), // Emerald Green
-                  Color(0xFFF59E0B), // Amber
-                  Color(0xFFEC4899), // Pink
+                  Color(0xFFEAB308), // Cyber Gold
+                  Color(0xFFFF6B9D), // Page Pink
+                  Color(0xFFF59E0B), // Warm Amber Gold
+                  Color(0xFFEC4899), // Rose Pink
+                  Color(0xFFD97706), // Deep Bronze Gold
+                  Color(0xFFF43F5E), // Coral Pink
+                  Color(0xFFFACC15), // Sun Gold
                 ];
                 final cardColor = palette[index % palette.length];
                 return Padding(
@@ -735,7 +735,7 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
           EmptyStateGlassCard(
             horizontalMargin: 0,
             icon: Icons.event_available_rounded,
-            gradientColors: const [Color(0xFF8B5CF6), Color(0xFF6D4CF6)],
+            gradientColors: const [Color(0xFFFACC15), Color(0xFFEAB308)],
             title: l10n.noPayments,
             subtitle: l10n.translate('no_payments_desc'),
           )
@@ -1170,12 +1170,12 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+            colors: [Color(0xFFFACC15), Color(0xFFD97706)],
           ),
           borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.5),
+              color: const Color(0xFFD97706).withValues(alpha: 0.4),
               blurRadius: 30,
               offset: const Offset(0, 14),
             ),
@@ -1881,7 +1881,7 @@ class _GlassyCategoryCard extends StatelessWidget {
                             style: ArabicTypography.bodyStyle(
                               context,
                               fontSize: 11,
-                              color: const Color(0xFF10B981),
+                              color: color,
                               fontWeight: FontWeight.w700,
                             ),
                           )
@@ -1913,7 +1913,7 @@ class _GlassyCategoryCard extends StatelessWidget {
     final dateFormat = DateFormat('dd/MM/yyyy');
     final cat = catData.category;
     final isPaid = catData.amount > 0 && catData.remaining <= 0;
-    final statusColor = isPaid ? const Color(0xFF10B981) : effectiveColor;
+    final statusColor = effectiveColor;
     final statusText = isPaid
         ? l10n.statusPaid
         : (catData.paid > 0

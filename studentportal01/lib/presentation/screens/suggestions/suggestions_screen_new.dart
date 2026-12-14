@@ -648,47 +648,26 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                          child: Column(
                            crossAxisAlignment: CrossAxisAlignment.start,
                            children: [
+                             // Type label as plain colored text — like announcement cards
                              Text(
-                               suggestion.title.isNotEmpty ? suggestion.title : typeLabel,
+                               typeLabel,
                                style: TextStyle(
-                                 fontSize: 16,
+                                 fontSize: 13,
                                  fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w700,
-                                 color: isRepliedUnread ? const Color(0xFF111827) : const Color(0xFF1F2937),
-                                 letterSpacing: -0.3,
-                                 height: 1.1,
+                                 color: color,
+                               ),
+                             ),
+                             const SizedBox(height: 3),
+                             // Date sent as the prominent info line
+                             Text(
+                               l10n.formatAnnouncementDateTime(suggestion.createdAt),
+                               style: TextStyle(
+                                 fontSize: 11.5,
+                                 fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w500,
+                                 color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[500],
                                ),
                                maxLines: 1,
                                overflow: TextOverflow.ellipsis,
-                             ),
-                             const SizedBox(height: 6),
-                             Row(
-                               children: [
-                                 Container(
-                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                   decoration: BoxDecoration(
-                                     color: color.withValues(alpha: 0.12),
-                                     borderRadius: BorderRadius.circular(6),
-                                   ),
-                                   child: Text(
-                                     typeLabel,
-                                     style: TextStyle(
-                                       fontSize: 10.5,
-                                       fontWeight: FontWeight.w700,
-                                       color: color,
-                                     ),
-                                   ),
-                                 ),
-                                 const SizedBox(width: 6),
-                                 Text(
-                                   _formatDate(suggestion.createdAt, l10n.locale.languageCode),
-                                   style: TextStyle(
-                                     fontSize: 12,
-                                     fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w600,
-                                     color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[600],
-                                     height: 1.0,
-                                   ),
-                                 ),
-                               ],
                              ),
                            ],
                          ),
@@ -737,6 +716,21 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                               Icons.attach_file,
                             ),
                         ],
+                      ),
+                    ],
+                    if (suggestion.title.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        suggestion.title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w800,
+                          color: isRepliedUnread ? const Color(0xFF111827) : const Color(0xFF1F2937),
+                          letterSpacing: -0.3,
+                          height: 1.2,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                     const SizedBox(height: 12),

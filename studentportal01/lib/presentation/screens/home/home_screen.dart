@@ -632,7 +632,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         label: l10n.monSolde,
         subtitle: l10n.homeSubtitleSolde,
         route: '/mon-solde',
-        gradientColors: const [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+        gradientColors: const [Color(0xFFFACC15), Color(0xFFEAB308)],
         iconAlignment: Alignment.topLeft,
       ),
       _CardData(

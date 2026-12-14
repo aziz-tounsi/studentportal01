@@ -200,8 +200,10 @@ String buildSystemPrompt({
 }) {
   final studentData = buildAISystemContext(snapshot);
   final now = DateTime.now();
-  final dateStr = '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
-  final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  final dateStr =
+      '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+  final timeStr =
+      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
   return '''You are NOVA — a brilliant, caring, deeply knowledgeable AI academic assistant embedded inside this student's school portal app.
 
@@ -273,7 +275,10 @@ class FileTextExtractor {
         doc.dispose();
         if (extracted.isNotEmpty) {
           final content = _capLength(extracted);
-          return (name, '=== DOCUMENT ATTACHÉ: $name (PDF) ===\n$content\n=== FIN DU DOCUMENT ===');
+          return (
+            name,
+            '=== DOCUMENT ATTACHÉ: $name (PDF) ===\n$content\n=== FIN DU DOCUMENT ===',
+          );
         }
       } catch (e) {
         debugPrint('Syncfusion PDF extract error: $e');
@@ -284,7 +289,10 @@ class FileTextExtractor {
         final extracted = _extractPdfTextFallback(raw);
         if (extracted.isNotEmpty) {
           final content = _capLength(extracted);
-          return (name, '=== DOCUMENT ATTACHÉ: $name (PDF) ===\n$content\n=== FIN DU DOCUMENT ===');
+          return (
+            name,
+            '=== DOCUMENT ATTACHÉ: $name (PDF) ===\n$content\n=== FIN DU DOCUMENT ===',
+          );
         }
       } catch (_) {}
       return (name, '[Fichier PDF: $name — Document scanné ou protégé]');
@@ -297,7 +305,10 @@ class FileTextExtractor {
         final sb = StringBuffer();
         for (final entry in archive) {
           if (entry.name == 'word/document.xml') {
-            final xmlStr = utf8.decode(entry.content as List<int>, allowMalformed: true);
+            final xmlStr = utf8.decode(
+              entry.content as List<int>,
+              allowMalformed: true,
+            );
             final matches = RegExp(r'<w:t[^>]*>(.*?)</w:t>').allMatches(xmlStr);
             for (final m in matches) {
               final t = m.group(1);
@@ -308,7 +319,10 @@ class FileTextExtractor {
         final extracted = sb.toString().trim();
         if (extracted.isNotEmpty) {
           final content = _capLength(extracted);
-          return (name, '=== DOCUMENT ATTACHÉ: $name (Word) ===\n$content\n=== FIN DU DOCUMENT ===');
+          return (
+            name,
+            '=== DOCUMENT ATTACHÉ: $name (Word) ===\n$content\n=== FIN DU DOCUMENT ===',
+          );
         }
       } catch (e) {
         debugPrint('Docx extract error: $e');
@@ -321,8 +335,12 @@ class FileTextExtractor {
         final archive = ZipDecoder().decodeBytes(bytes);
         final sb = StringBuffer();
         for (final entry in archive) {
-          if (entry.name.startsWith('ppt/slides/slide') && entry.name.endsWith('.xml')) {
-            final xmlStr = utf8.decode(entry.content as List<int>, allowMalformed: true);
+          if (entry.name.startsWith('ppt/slides/slide') &&
+              entry.name.endsWith('.xml')) {
+            final xmlStr = utf8.decode(
+              entry.content as List<int>,
+              allowMalformed: true,
+            );
             final matches = RegExp(r'<a:t[^>]*>(.*?)</a:t>').allMatches(xmlStr);
             for (final m in matches) {
               final t = m.group(1);
@@ -334,7 +352,10 @@ class FileTextExtractor {
         final extracted = sb.toString().trim();
         if (extracted.isNotEmpty) {
           final content = _capLength(extracted);
-          return (name, '=== PRÉSENTATION ATTACHÉE: $name (PowerPoint) ===\n$content\n=== FIN DU DOCUMENT ===');
+          return (
+            name,
+            '=== PRÉSENTATION ATTACHÉE: $name (PowerPoint) ===\n$content\n=== FIN DU DOCUMENT ===',
+          );
         }
       } catch (_) {}
     }
@@ -346,7 +367,10 @@ class FileTextExtractor {
         final sb = StringBuffer();
         for (final entry in archive) {
           if (entry.name == 'xl/sharedStrings.xml') {
-            final xmlStr = utf8.decode(entry.content as List<int>, allowMalformed: true);
+            final xmlStr = utf8.decode(
+              entry.content as List<int>,
+              allowMalformed: true,
+            );
             final matches = RegExp(r'<t[^>]*>(.*?)</t>').allMatches(xmlStr);
             for (final m in matches) {
               final t = m.group(1);
@@ -357,18 +381,47 @@ class FileTextExtractor {
         final extracted = sb.toString().trim();
         if (extracted.isNotEmpty) {
           final content = _capLength(extracted);
-          return (name, '=== TABLEUR ATTACHÉ: $name (Excel) ===\n$content\n=== FIN DU DOCUMENT ===');
+          return (
+            name,
+            '=== TABLEUR ATTACHÉ: $name (Excel) ===\n$content\n=== FIN DU DOCUMENT ===',
+          );
         }
       } catch (_) {}
     }
 
     // 5. Text / Code / Data files
-    if (['txt', 'csv', 'tsv', 'md', 'json', 'xml', 'html', 'dart', 'py', 'java', 'c', 'cpp', 'h', 'js', 'ts', 'css', 'sql', 'sh', 'yaml', 'yml', 'rtf'].contains(ext) || ext.isEmpty) {
+    if ([
+          'txt',
+          'csv',
+          'tsv',
+          'md',
+          'json',
+          'xml',
+          'html',
+          'dart',
+          'py',
+          'java',
+          'c',
+          'cpp',
+          'h',
+          'js',
+          'ts',
+          'css',
+          'sql',
+          'sh',
+          'yaml',
+          'yml',
+          'rtf',
+        ].contains(ext) ||
+        ext.isEmpty) {
       try {
         final text = utf8.decode(bytes, allowMalformed: true).trim();
         if (text.isNotEmpty) {
           final content = _capLength(text);
-          return (name, '=== FICHIER TEXTE ATTACHÉ: $name ===\n$content\n=== FIN DU FICHIER ===');
+          return (
+            name,
+            '=== FICHIER TEXTE ATTACHÉ: $name ===\n$content\n=== FIN DU FICHIER ===',
+          );
         }
       } catch (_) {}
     }
@@ -378,7 +431,10 @@ class FileTextExtractor {
       final text = utf8.decode(bytes, allowMalformed: true).trim();
       if (text.length > 20 && _isPrintable(text)) {
         final content = _capLength(text);
-        return (name, '=== FICHIER ATTACHÉ: $name ===\n$content\n=== FIN DU FICHIER ===');
+        return (
+          name,
+          '=== FICHIER ATTACHÉ: $name ===\n$content\n=== FIN DU FICHIER ===',
+        );
       }
     } catch (_) {}
 
@@ -410,7 +466,9 @@ class FileTextExtractor {
 
   static bool _isPrintable(String s) {
     if (s.isEmpty) return false;
-    final printable = s.runes.where((r) => r >= 32 || r == 10 || r == 13 || r == 9).length;
+    final printable = s.runes
+        .where((r) => r >= 32 || r == 10 || r == 13 || r == 9)
+        .length;
     return printable > s.length * 0.7;
   }
 }
@@ -437,15 +495,9 @@ Map<String, dynamic> formatMessageForAPI({
   String? fileText,
 }) {
   if (fileText != null && fileText.isNotEmpty) {
-    return {
-      'role': role,
-      'content': '$content\n\n$fileText',
-    };
+    return {'role': role, 'content': '$content\n\n$fileText'};
   }
-  return {
-    'role': role,
-    'content': content,
-  };
+  return {'role': role, 'content': content};
 }
 
 /// Candidate free models to try on OpenRouter in order of priority (tested and verified)
@@ -458,6 +510,37 @@ const List<String> _freeModels = [
   'liquid/lfm-3-1.7b:free',
   'particle-ai/particle-1:free',
 ];
+
+String _cleanStudentReply(String? value) {
+  if (value == null) return '';
+  final cleaned = value
+      .replaceAll(RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false), '')
+      .replaceAll(
+        RegExp(r'<\|think\|>[\s\S]*?<\|/think\|>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'\[THINK\][\s\S]*?\[/THINK\]', caseSensitive: false),
+        '',
+      )
+      .trim();
+  if (cleaned.isEmpty) return '';
+
+  final lower = cleaned.toLowerCase();
+  const internalMarkers = [
+    'the user is asking',
+    'the user said',
+    'looking at the timetable',
+    'i need to format this',
+    "let's draft",
+    'bold rules:',
+    'example format from rules',
+    'i should use',
+    "i'll bold",
+  ];
+  if (internalMarkers.any(lower.contains)) return '';
+  return cleaned;
+}
 
 /// Call OpenRouter API with multi-model fallback.
 /// Strictly uses live LLM models with the full student database context.
@@ -499,13 +582,18 @@ Future<String> callOpenRouter({
   } catch (e) {
     debugPrint('nova-ai-proxy exception: $e');
     final errStr = e.toString().toLowerCase();
-    if (errStr.contains('limite') || errStr.contains('quota') || errStr.contains('maintenance')) {
+    if (errStr.contains('limite') ||
+        errStr.contains('quota') ||
+        errStr.contains('maintenance')) {
       rethrow;
     }
 
     final effectiveApiKey = apiKey.isNotEmpty
         ? apiKey
-        : const String.fromEnvironment('OPENROUTER_API_KEY', defaultValue: kDefaultOpenRouterApiKey);
+        : const String.fromEnvironment(
+            'OPENROUTER_API_KEY',
+            defaultValue: kDefaultOpenRouterApiKey,
+          );
 
     if (effectiveApiKey.trim().isEmpty) {
       rethrow;
@@ -515,10 +603,15 @@ Future<String> callOpenRouter({
   // 2. Local Fallback (only active if an explicit --dart-define=OPENROUTER_API_KEY is supplied)
   final effectiveApiKey = apiKey.isNotEmpty
       ? apiKey
-      : const String.fromEnvironment('OPENROUTER_API_KEY', defaultValue: kDefaultOpenRouterApiKey);
+      : const String.fromEnvironment(
+          'OPENROUTER_API_KEY',
+          defaultValue: kDefaultOpenRouterApiKey,
+        );
 
   if (effectiveApiKey.trim().isEmpty) {
-    throw Exception('Service IA indisponible. Veuillez vérifier votre connexion ou contacter votre école.');
+    throw Exception(
+      'Service IA indisponible. Veuillez vérifier votre connexion ou contacter votre école.',
+    );
   }
 
   final modelsToTry = model != null && model.isNotEmpty
@@ -544,12 +637,25 @@ Future<String> callOpenRouter({
       final trimmedHistory = history.length > 18
           ? history.sublist(history.length - 18)
           : history;
+      final safeHistory = trimmedHistory
+          .where((message) {
+            if (message['role'] != 'assistant') return true;
+            return _cleanStudentReply(message['content'] as String?).isNotEmpty;
+          })
+          .map((message) {
+            if (message['role'] != 'assistant') return message;
+            return {
+              ...message,
+              'content': _cleanStudentReply(message['content'] as String?),
+            };
+          })
+          .toList();
 
       final body = jsonEncode({
         'model': candidateModel,
         'messages': [
           {'role': 'system', 'content': systemPrompt},
-          ...trimmedHistory,
+          ...safeHistory,
         ],
         'temperature': 0.6,
         'max_tokens': 1200,
@@ -559,7 +665,9 @@ Future<String> callOpenRouter({
 
       // CRITICAL: Always use utf8.encode to send proper UTF-8 bytes without Latin-1 crash
       request.add(utf8.encode(body));
-      final response = await request.close().timeout(const Duration(seconds: 25));
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
       final responseBody = await response.transform(utf8.decoder).join();
       client.close();
 
@@ -569,28 +677,15 @@ Future<String> callOpenRouter({
         final choices = data['choices'] as List?;
         if (choices != null && choices.isNotEmpty) {
           final messageMap = choices[0]['message'] as Map<String, dynamic>?;
-          final rawContent = messageMap?['content'] as String?;
-          if (rawContent != null && rawContent.trim().isNotEmpty) {
-            // Strip any <think> or [THINK] blocks that some models output
-            var cleaned = rawContent
-                .replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '')
-                .replaceAll(RegExp(r'\[THINK\][\s\S]*?\[/THINK\]'), '')
-                .trim();
-            // Also strip common reasoning lead-ins if a model starts hallucinating thoughts
-            if (cleaned.startsWith('The user said') || cleaned.startsWith("Here's a thinking process")) {
-              final lastParagraphIndex = cleaned.lastIndexOf('\n\n');
-              if (lastParagraphIndex != -1) {
-                cleaned = cleaned.substring(lastParagraphIndex).trim();
-              }
-            }
-            if (cleaned.isNotEmpty) {
-              return cleaned;
-            }
+          final cleaned = _cleanStudentReply(messageMap?['content'] as String?);
+          if (cleaned.isNotEmpty) {
+            return cleaned;
           }
           // NEVER fall back to reasoning! Reasoning is internal scratchpad.
         }
       } else {
-        lastError = data['error']?['message']?.toString() ?? data['error'].toString();
+        lastError =
+            data['error']?['message']?.toString() ?? data['error'].toString();
         debugPrint('OpenRouter error on $candidateModel: ${data['error']}');
       }
     } catch (e) {

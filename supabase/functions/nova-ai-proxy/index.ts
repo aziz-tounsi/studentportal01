@@ -74,6 +74,55 @@ and every element has exactly one job. Nothing is decorative.
 - Refer class schedules/teachers/rooms to Emploi du temps (/emploi) and files/certificates to Documents (/documents).
 `;
 
+/**
+ * Providers may return hidden reasoning in a separate `reasoning` field, or
+ * (for some free models) accidentally place it in `content`. Reasoning is
+ * never a valid student-facing fallback. Reject obvious scratchpad output so
+ * the caller can try the next model instead of displaying it.
+ */
+function cleanStudentReply(value: unknown): string {
+  if (typeof value !== 'string') return '';
+
+  const cleaned = value
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\|think\|>[\s\S]*?<\|\/think\|>/gi, '')
+    .replace(/\[THINK\][\s\S]*?\[\/THINK\]/gi, '')
+    .trim();
+
+  if (!cleaned) return '';
+
+  const lower = cleaned.toLowerCase();
+  const internalMarkers = [
+    'the user is asking',
+    'the user said',
+    'looking at the timetable',
+    'i need to format this',
+    'let\'s draft',
+    'bold rules:',
+    'example format from rules',
+    'i should use',
+    'i\'ll bold',
+  ];
+  if (internalMarkers.some((marker) => lower.includes(marker))) return '';
+
+  return cleaned;
+}
+
+function safeHistory(history: unknown[]): Array<{ role: string; content: string }> {
+  return history
+    .filter((message): message is { role: string; content: unknown } =>
+      !!message && typeof message === 'object' &&
+      typeof (message as any).role === 'string' &&
+      typeof (message as any).content === 'string')
+    .map((message) => ({
+      role: message.role,
+      content: message.role === 'assistant'
+        ? cleanStudentReply(message.content)
+        : message.content as string,
+    }))
+    .filter((message) => message.role !== 'assistant' || message.content.length > 0);
+}
+
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
@@ -281,7 +330,7 @@ ${contextStr}
       ? [preferredModel, ...CANDIDATE_MODELS.filter((m) => m !== preferredModel)]
       : CANDIDATE_MODELS;
 
-    const trimmedHistory = history.length > 16 ? history.slice(history.length - 16) : history;
+    const trimmedHistory = safeHistory(history.length > 16 ? history.slice(history.length - 16) : history);
     const messages = [
       { role: 'system', content: systemPrompt },
       ...trimmedHistory,
@@ -315,15 +364,19 @@ ${contextStr}
               messages,
               temperature: 0.5,
               max_tokens: 1000,
+              reasoning: { effort: 'none' },
+              include_reasoning: false,
             }),
           });
 
           const data = await response.json();
           const firstChoice = data?.choices?.[0];
-          const rawContent = firstChoice?.message?.content ?? firstChoice?.message?.reasoning;
+          // Never fall back to `message.reasoning`: it is private scratchpad.
+          const rawContent = firstChoice?.message?.content;
+          const studentReply = cleanStudentReply(rawContent);
 
-          if (response.ok && rawContent && rawContent.trim().length > 0) {
-            completionReply = rawContent.trim();
+          if (response.ok && studentReply) {
+            completionReply = studentReply;
             usedModel = candidate;
             promptTokens = data.usage?.prompt_tokens ?? Math.ceil(systemPrompt.length / 4);
             completionTokens = data.usage?.completion_tokens ?? Math.ceil(completionReply.length / 4);
@@ -355,12 +408,15 @@ ${contextStr}
               messages,
               temperature: 0.5,
               max_tokens: 1200,
+              reasoning: { effort: 'none' },
+              include_reasoning: false,
             }),
           });
 
           const data = await response.json();
-          if (response.ok && data?.choices?.[0]?.message?.content) {
-            completionReply = data.choices[0].message.content;
+          const studentReply = cleanStudentReply(data?.choices?.[0]?.message?.content);
+          if (response.ok && studentReply) {
+            completionReply = studentReply;
             usedModel = `groq/${candidate}`;
             promptTokens = data.usage?.prompt_tokens ?? Math.ceil(systemPrompt.length / 4);
             completionTokens = data.usage?.completion_tokens ?? Math.ceil(completionReply.length / 4);
@@ -380,12 +436,6 @@ ${contextStr}
       }
       throw new Error(openRouterError || 'Tous les modèles IA sont momentanément indisponibles.');
     }
-
-    // Clean any thinking scratchpad artifact
-    completionReply = completionReply
-      .replace(/<think>[\s\S]*?<\/think>/g, '')
-      .replace(/\[THINK\][\s\S]*?\[\/THINK\]/g, '')
-      .trim();
 
     const latencyMs = Date.now() - startTime;
     // Calculate cost: approximate ~$0.15 per 1M tokens for fast models
