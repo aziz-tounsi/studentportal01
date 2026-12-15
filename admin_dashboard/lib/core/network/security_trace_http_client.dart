@@ -109,14 +109,29 @@ class SecurityTraceHttpClient extends http.BaseClient {
     required String eventName,
     String severity = 'info',
     Map<String, dynamic>? metadata,
+    String appSurface = 'admin_dashboard',
   }) async {
     try {
       final client = Supabase.instance.client;
+      final meta = metadata ?? const <String, dynamic>{};
+      final statusCode = switch (severity.toLowerCase()) {
+        'critical' || 'error' => 500,
+        'warning' => 400,
+        _ => 200,
+      };
+      final errorMsg = (meta['error'] ?? meta['exception'])?.toString();
       await client.rpc('log_telemetry', params: {
-        'p_event_name': eventName,
-        'p_severity': severity,
-        'p_component': 'flutter_client',
-        'p_metadata': metadata ?? {},
+        'p_request_id': generateTraceId(),
+        'p_operation': eventName,
+        'p_status_code': statusCode,
+        'p_latency_ms': 0,
+        'p_app_surface': appSurface,
+        'p_error_message': errorMsg,
+        'p_client_context': {
+          'severity': severity,
+          'component': 'flutter_client',
+          ...meta,
+        },
       });
     } catch (_) {
       // Telemetry must never crash the client application

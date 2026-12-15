@@ -101,12 +101,17 @@ List<DocumentModel> parseVisibleStudentDocuments(
   List<Map<String, dynamic>> rawRows, {
   String? userId,
   String? classId,
+  String? groupId,
 }) {
   final docs = <DocumentModel>[];
   for (final row in rawRows) {
     try {
       final doc = DocumentModel.fromJson(row);
-      if (doc.isVisibleToStudent(userId: userId, classId: classId)) {
+      if (doc.isVisibleToStudent(
+        userId: userId,
+        classId: classId,
+        groupId: groupId,
+      )) {
         docs.add(doc);
       }
     } catch (_) {}
@@ -130,6 +135,9 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
   final classId = studentCtx?.classId 
       ?? authState.enrollment?.classId 
       ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['class_id']?.toString());
+  final groupId = studentCtx?.groupId
+      ?? authState.enrollment?.groupId
+      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['group_id']?.toString());
 
   final primaryCacheKey =
       'documents_school_${schoolId ?? 'none'}_user_${userId ?? 'anon'}';
@@ -143,6 +151,7 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
           cached,
           userId: userId,
           classId: classId,
+          groupId: groupId,
         );
         if (parsed.isNotEmpty) return parsed;
         // Safety net: if filtering by userId/classId filtered out all documents offline, return all valid docs from cache
@@ -206,7 +215,11 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
     for (final row in rawRows) {
       try {
         final doc = DocumentModel.fromJson(row);
-        if (doc.isVisibleToStudent(userId: userId, classId: classId)) {
+        if (doc.isVisibleToStudent(
+          userId: userId,
+          classId: classId,
+          groupId: groupId,
+        )) {
           visibleRows.add(row);
           visibleDocs.add(doc);
         }

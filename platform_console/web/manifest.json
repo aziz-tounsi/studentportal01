@@ -1,12 +1,15 @@
 {
-    "name": "platform_console",
-    "short_name": "platform_console",
+    "id": "/pythaone-saas-console",
+    "name": "PythaOne SaaS Console",
+    "short_name": "PythaOne Console",
     "start_url": ".",
+    "scope": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "display_override": ["window-controls-overlay", "standalone"],
+    "background_color": "#070B14",
+    "theme_color": "#070B14",
+    "description": "Console Super Admin PythaOne — Gestion multi-établissements, abonnements, facturation et télémétrie IA.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

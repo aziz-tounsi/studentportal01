@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/services/invoice_pdf_generator.dart';
 import '../../core/theme/console_theme.dart';
+import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
 import '../widgets/console_invoice_modal.dart';
 import '../widgets/console_school_credentials_modal.dart';
@@ -301,6 +302,7 @@ class SchoolProfileScreen extends ConsumerStatefulWidget {
 class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
   int _activeTabIndex = 0; // 0: Facturation, 1: Consommation IA, 2: Utilisateurs, 3: Journal
   bool _isUploadingLogo = false;
+  bool _isTogglingStatus = false;
   bool _showDirectorPassword = false;
   final Set<String> _unhiddenUserIds = {};
 
@@ -328,6 +330,34 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(consoleAuthProvider);
+    if (!authState.isInitialized || authState.isLoading) {
+      return const Scaffold(
+        backgroundColor: ConsoleColors.background,
+        body: Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: ConsoleColors.brand,
+          ),
+        ),
+      );
+    }
+
+    if (!authState.isAuthenticated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.go('/login');
+      });
+      return const Scaffold(
+        backgroundColor: ConsoleColors.background,
+        body: Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: ConsoleColors.brand,
+          ),
+        ),
+      );
+    }
+
     final profileAsync = ref.watch(schoolProfileDataProvider(widget.schoolId));
 
     return Scaffold(
@@ -406,7 +436,7 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
   Widget _buildHeaderActionButton({
     required IconData icon,
     required String label,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
     Color? backgroundColor,
     Color? foregroundColor,
     BorderSide? side,
@@ -484,37 +514,44 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
             const SizedBox(width: 16),
 
             // Header Action Buttons placeholder wrapped in IgnorePointer
-            IgnorePointer(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _buildHeaderActionButton(
-                    icon: Icons.picture_as_pdf_rounded,
-                    label: 'Générer Facture',
-                    onTap: () {},
-                    backgroundColor: const Color(0xFF6D4CF6),
-                    foregroundColor: Colors.white,
+            Flexible(
+              flex: 0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: IgnorePointer(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _buildHeaderActionButton(
+                        icon: Icons.picture_as_pdf_rounded,
+                        label: 'Générer Facture',
+                        onTap: () {},
+                        backgroundColor: const Color(0xFF6D4CF6),
+                        foregroundColor: Colors.white,
+                      ),
+                      _buildHeaderActionButton(
+                        icon: Icons.tune_rounded,
+                        label: 'Quota IA',
+                        onTap: () {},
+                      ),
+                      _buildHeaderActionButton(
+                        icon: Icons.card_membership_rounded,
+                        label: 'Changer Forfait',
+                        onTap: () {},
+                      ),
+                      _buildHeaderActionButton(
+                        icon: Icons.toggle_on_rounded,
+                        label: 'Désactiver',
+                        onTap: () {},
+                        backgroundColor: const Color(0xFFF1F5F9),
+                        foregroundColor: const Color(0xFF64748B),
+                      ),
+                    ],
                   ),
-                  _buildHeaderActionButton(
-                    icon: Icons.tune_rounded,
-                    label: 'Quota IA',
-                    onTap: () {},
-                  ),
-                  _buildHeaderActionButton(
-                    icon: Icons.card_membership_rounded,
-                    label: 'Changer Forfait',
-                    onTap: () {},
-                  ),
-                  _buildHeaderActionButton(
-                    icon: Icons.toggle_on_rounded,
-                    label: 'Désactiver',
-                    onTap: () {},
-                    backgroundColor: const Color(0xFFF1F5F9),
-                    foregroundColor: const Color(0xFF64748B),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -578,42 +615,49 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
           const SizedBox(width: 16),
 
           // Action Buttons: EXACT SAME SIZE, HEIGHT, AND PROPORTIONS
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // 1. Primary Action Button: Générer Facture
-              _buildHeaderActionButton(
-                icon: Icons.picture_as_pdf_rounded,
-                label: 'Générer Facture',
-                onTap: () => _openInvoiceModal(data),
-                backgroundColor: const Color(0xFF6D4CF6),
-                foregroundColor: Colors.white,
+          Flexible(
+            flex: 0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // 1. Primary Action Button: Générer Facture
+                  _buildHeaderActionButton(
+                    icon: Icons.picture_as_pdf_rounded,
+                    label: 'Générer Facture',
+                    onTap: () => _openInvoiceModal(data),
+                    backgroundColor: const Color(0xFF6D4CF6),
+                    foregroundColor: Colors.white,
+                  ),
+                  // 2. Quota IA Button
+                  _buildHeaderActionButton(
+                    icon: Icons.tune_rounded,
+                    label: 'Quota IA',
+                    onTap: () => _openQuotaDialog(data),
+                  ),
+                  // 3. Changer Forfait Button
+                  _buildHeaderActionButton(
+                    icon: Icons.card_membership_rounded,
+                    label: 'Changer Forfait',
+                    onTap: () => _openPlanDialog(data),
+                  ),
+                  // 4. Mot de passe & Identifiants Button
+                  _buildHeaderActionButton(
+                    icon: Icons.key_rounded,
+                    label: 'Mot de passe',
+                    onTap: () => _openCredentialsModal(data),
+                    backgroundColor: const Color(0xFFD97706),
+                    foregroundColor: Colors.white,
+                  ),
+                  // 5. Suspendre / Réactiver Button
+                  _buildStatusToggleButton(data),
+                ],
               ),
-              // 2. Quota IA Button
-              _buildHeaderActionButton(
-                icon: Icons.tune_rounded,
-                label: 'Quota IA',
-                onTap: () => _openQuotaDialog(data),
-              ),
-              // 3. Changer Forfait Button
-              _buildHeaderActionButton(
-                icon: Icons.card_membership_rounded,
-                label: 'Changer Forfait',
-                onTap: () => _openPlanDialog(data),
-              ),
-              // 4. Mot de passe & Identifiants Button
-              _buildHeaderActionButton(
-                icon: Icons.key_rounded,
-                label: 'Mot de passe',
-                onTap: () => _openCredentialsModal(data),
-                backgroundColor: const Color(0xFFD97706),
-                foregroundColor: Colors.white,
-              ),
-              // 5. Suspendre / Réactiver Button
-              _buildStatusToggleButton(data),
-            ],
+            ),
           ),
         ],
       ),
@@ -866,13 +910,21 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Prochaine échéance',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              const Expanded(
+                child: Text(
+                  'Prochaine échéance',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              Text(
-                periodEnd,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  periodEnd,
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                ),
               ),
             ],
           ),
@@ -1042,18 +1094,21 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Segmented Tab Bar matching Users screen
+          // Segmented Tab Bar matching Users screen (horizontally scrollable to avoid overflow on narrow viewports)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       _buildTabPill(0, 'Facturation', data.invoices.length, Icons.receipt_long_outlined),
                       _buildTabPill(1, 'Consommation IA', null, Icons.auto_awesome_outlined),
@@ -1062,7 +1117,7 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -1267,10 +1322,14 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "Factures de l'établissement ($totalItems)",
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+              Expanded(
+                child: Text(
+                  "Factures de l'établissement ($totalItems)",
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              const SizedBox(width: 12),
               SizedBox(
                 height: 36,
                 child: ElevatedButton.icon(
@@ -1548,20 +1607,23 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Budget & Quota Mensuel',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "\$${spent.toStringAsFixed(2)} consommés sur un budget de \$${budget.toStringAsFixed(0)} USD (${_formatTokens(data.aiTokensMonth)} tokens)",
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                      ),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Budget & Quota Mensuel',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          "\$${spent.toStringAsFixed(2)} consommés sur un budget de \$${budget.toStringAsFixed(0)} USD (${_formatTokens(data.aiTokensMonth)} tokens)",
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 12),
                   SizedBox(
                     height: 36,
                     child: OutlinedButton.icon(
@@ -2326,27 +2388,63 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
     );
   }
 
+  void _showMutationSnackBar(
+    ScaffoldMessengerState messenger, {
+    required bool ok,
+    required String successMessage,
+    required String fallbackErrorMessage,
+    Color successColor = ConsoleColors.success,
+  }) {
+    if (ok) {
+      ref.invalidate(schoolProfileDataProvider(widget.schoolId));
+      messenger.showSnackBar(
+        SnackBar(content: Text(successMessage), backgroundColor: successColor),
+      );
+      return;
+    }
+    final errMsg = ref.read(platformProvider).errorMessage;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(errMsg ?? fallbackErrorMessage),
+        backgroundColor: ConsoleColors.error,
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
+
   Widget _buildStatusToggleButton(SchoolProfileData data) {
     final isActive = data.school['is_active'] == true;
     return _buildHeaderActionButton(
-      icon: isActive ? Icons.block_rounded : Icons.check_circle_outline_rounded,
-      label: isActive ? 'Suspendre' : 'Réactiver',
+      icon: _isTogglingStatus
+          ? Icons.hourglass_top_rounded
+          : (isActive ? Icons.block_rounded : Icons.check_circle_outline_rounded),
+      label: _isTogglingStatus
+          ? 'Traitement...'
+          : (isActive ? 'Suspendre' : 'Réactiver'),
       backgroundColor: isActive ? const Color(0xFFDC2626) : const Color(0xFF059669),
       foregroundColor: Colors.white,
-      onTap: () async {
-        final messenger = ScaffoldMessenger.of(context);
-        final ok = await ref.read(platformProvider.notifier).toggleSchoolStatus(data.school['id'], !isActive);
-        if (!mounted) return;
-        if (ok) {
-          ref.invalidate(schoolProfileDataProvider(widget.schoolId));
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(isActive ? 'Établissement suspendu.' : 'Établissement réactivé !'),
-              backgroundColor: isActive ? ConsoleColors.warning : ConsoleColors.success,
-            ),
-          );
-        }
-      },
+      onTap: _isTogglingStatus
+          ? null
+          : () async {
+              final messenger = ScaffoldMessenger.of(context);
+              setState(() => _isTogglingStatus = true);
+              final ok = await ref
+                  .read(platformProvider.notifier)
+                  .toggleSchoolStatus(data.school['id'], !isActive);
+              if (!mounted) return;
+              setState(() => _isTogglingStatus = false);
+              _showMutationSnackBar(
+                messenger,
+                ok: ok,
+                successMessage: isActive
+                    ? 'Établissement suspendu.'
+                    : 'Établissement réactivé !',
+                fallbackErrorMessage:
+                    'Impossible de modifier le statut de l’établissement.',
+                successColor:
+                    isActive ? ConsoleColors.warning : ConsoleColors.success,
+              );
+            },
     );
   }
 
@@ -2700,16 +2798,19 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
                   onPressed: isSaving ? null : () async {
                     if (!formKey.currentState!.validate()) return;
                     setDlgState(() => isSaving = true);
+                    final messenger = ScaffoldMessenger.of(context);
                     final budgetVal = double.tryParse(budgetCtrl.text.trim()) ?? 25.0;
                     final ok = await ref.read(platformProvider.notifier).updateSchoolAiQuota(
                       schoolId: data.school['id'],
                       monthlyBudgetUsd: budgetVal,
                     );
                     if (ctx.mounted) Navigator.pop(ctx);
-                    if (mounted && ok) {
-                      ref.invalidate(schoolProfileDataProvider(widget.schoolId));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Quota IA mis à jour !'), backgroundColor: ConsoleColors.success),
+                    if (mounted) {
+                      _showMutationSnackBar(
+                        messenger,
+                        ok: ok,
+                        successMessage: 'Quota IA mis à jour !',
+                        fallbackErrorMessage: 'Impossible de mettre à jour le quota IA.',
                       );
                     }
                   },
@@ -2798,15 +2899,18 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
                 child: ElevatedButton.icon(
                   onPressed: isSaving ? null : () async {
                     setDlgState(() => isSaving = true);
+                    final messenger = ScaffoldMessenger.of(context);
                     final ok = await ref.read(platformProvider.notifier).updateSchoolSubscriptionPlan(
                       schoolId: data.school['id'],
                       planId: selectedPlanId,
                     );
                     if (ctx.mounted) Navigator.pop(ctx);
-                    if (mounted && ok) {
-                      ref.invalidate(schoolProfileDataProvider(widget.schoolId));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Forfait modifié avec succès !'), backgroundColor: ConsoleColors.success),
+                    if (mounted) {
+                      _showMutationSnackBar(
+                        messenger,
+                        ok: ok,
+                        successMessage: 'Forfait modifié avec succès !',
+                        fallbackErrorMessage: 'Impossible de modifier le forfait.',
                       );
                     }
                   },

@@ -8,6 +8,7 @@ import 'core/network/security_trace_http_client.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/providers/auth_provider.dart';
+import 'presentation/widgets/pwa_controls.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,67 +64,76 @@ class AdminApp extends ConsumerWidget {
       locale: const Locale('fr', 'FR'),
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
-        if (!authState.isAuthenticated) return content;
-
-        // When school is suspended by the super admin:
-        // The entire admin dashboard is completely gone and replaced by the centered suspension screen
-        if (authState.isSchoolSuspended && authState.user?.role != 'super_admin') {
-          return const _AdminSchoolSuspendedScreen();
-        }
-
-        // First-login forced permanent password setup
-        if (authState.user?.forcePasswordChange == true) {
-          return _ForcedPasswordChangeScreen(
-            userName: authState.user?.fullName ?? 'Administrateur',
-          );
-        }
-
-        // Past-due subscription warning banner
-        if (authState.schoolSubscriptionStatus == 'past_due') {
-          return Column(
-            children: [
-              Material(
-                color: const Color(0xFFFEF3C7),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Color(0xFFF59E0B)),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 16,
-                        color: Color(0xFFB45309),
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Abonnement en retard de paiement (past_due) — Veuillez régulariser avec l\'administrateur de la plateforme avant suspension.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF92400E),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(child: content),
-            ],
-          );
-        }
-
-        return content;
+        return Column(
+          children: [
+            const PwaUpdateBanner(),
+            Expanded(child: _buildGuardedBody(content, authState)),
+          ],
+        );
       },
     );
+  }
+
+  Widget _buildGuardedBody(Widget content, AdminAuthState authState) {
+    if (!authState.isAuthenticated) return content;
+
+    // When school is suspended by the super admin:
+    // The entire admin dashboard is completely gone and replaced by the centered suspension screen
+    if (authState.isSchoolSuspended && authState.user?.role != 'super_admin') {
+      return const _AdminSchoolSuspendedScreen();
+    }
+
+    // First-login forced permanent password setup
+    if (authState.user?.forcePasswordChange == true) {
+      return _ForcedPasswordChangeScreen(
+        userName: authState.user?.fullName ?? 'Administrateur',
+      );
+    }
+
+    // Past-due subscription warning banner
+    if (authState.schoolSubscriptionStatus == 'past_due') {
+      return Column(
+        children: [
+          Material(
+            color: const Color(0xFFFEF3C7),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 8,
+              ),
+              decoration: const BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFFF59E0B)),
+                ),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: Color(0xFFB45309),
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'Abonnement en retard de paiement (past_due) — Veuillez régulariser avec l\'administrateur de la plateforme avant suspension.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(child: content),
+        ],
+      );
+    }
+
+    return content;
   }
 }
 

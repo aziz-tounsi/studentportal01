@@ -1,36 +1,102 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="description" content="Portail d'administration scolaire PythaOne : gestion des élèves, notes, paiements et documents.">
 
-  <!-- iOS meta tags & icons -->
+  <!-- Desktop / Mobile PWA metadata -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="admin_dashboard">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PythaOne Admin">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>admin_dashboard</title>
+  <title>PythaOne Admin Dashboard</title>
   <link rel="manifest" href="manifest.json">
+
+  <script>
+    (function () {
+      window.__pwaInstallEvent = null;
+      window.__pwaListeners = [];
+
+      function notifyPwaChange() {
+        window.__pwaListeners.forEach(function (cb) {
+          try { cb(); } catch (_) {}
+        });
+      }
+
+      window.__onPwaChange = function (cb) {
+        if (typeof cb === 'function') {
+          window.__pwaListeners.push(cb);
+        }
+      };
+
+      window.__isStandalonePwa = function () {
+        return Boolean(
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+          window.navigator.standalone === true
+        );
+      };
+
+      window.__canInstallPwa = function () {
+        return Boolean(window.__pwaInstallEvent) && !window.__isStandalonePwa();
+      };
+
+      window.__promptPwaInstall = async function () {
+        var evt = window.__pwaInstallEvent;
+        if (!evt) return 'unavailable';
+        evt.prompt();
+        try {
+          var choice = await evt.userChoice;
+          window.__pwaInstallEvent = null;
+          notifyPwaChange();
+          return (choice && choice.outcome) ? choice.outcome : 'dismissed';
+        } catch (_) {
+          return 'dismissed';
+        }
+      };
+
+      window.__reloadForPwaUpdate = async function () {
+        try {
+          if ('caches' in window) {
+            var keys = await caches.keys();
+            await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+          }
+          if ('serviceWorker' in navigator) {
+            var regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(function (r) { return r.update().catch(function () {}); }));
+          }
+        } catch (_) {}
+        window.location.reload();
+      };
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__pwaInstallEvent = e;
+        notifyPwaChange();
+      });
+
+      window.addEventListener('appinstalled', function () {
+        window.__pwaInstallEvent = null;
+        notifyPwaChange();
+      });
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').then(function (reg) {
+            reg.update().catch(function () {});
+          }).catch(function () {});
+        });
+      }
+    })();
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

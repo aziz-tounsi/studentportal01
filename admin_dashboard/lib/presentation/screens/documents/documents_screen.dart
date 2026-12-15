@@ -15,10 +15,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../data/models/class_model.dart';
 import '../../../data/models/academic_models.dart';
+import '../../../data/models/school_models.dart' show GroupModel;
 import '../../../data/models/user_model.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/documents_provider.dart';
 import '../../providers/grade_levels_provider.dart';
+import '../../providers/groups_provider.dart';
 import '../../providers/semesters_provider.dart';
 import '../../providers/users_provider.dart';
 import 'package:flutter/services.dart';
@@ -154,13 +156,20 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         final matchTitle = d.title.toLowerCase().contains(q);
         final matchDesc = d.cleanDescription.toLowerCase().contains(q);
         final matchClass = (d.className ?? '').toLowerCase().contains(q);
+        final matchGroup = (d.groupName ?? '').toLowerCase().contains(q);
         final matchStudent = (d.studentName ?? '').toLowerCase().contains(q) ||
-            (d.studentCode ?? '').toLowerCase().contains(q);
+            (d.studentCode ?? '').toLowerCase().contains(q) ||
+            d.targetStudents.any(
+              (s) =>
+                  s.name.toLowerCase().contains(q) ||
+                  (s.code?.toLowerCase().contains(q) ?? false),
+            );
         final matchType =
             AcademicDocumentType.getLabel(d.category).toLowerCase().contains(q);
         if (!matchTitle &&
             !matchDesc &&
             !matchClass &&
+            !matchGroup &&
             !matchStudent &&
             !matchType) {
           return false;
@@ -246,21 +255,30 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       'Titre',
       'Catégorie',
       'Semestre',
-      'Classe',
-      'Étudiant dédié',
+      'Classe / Groupe',
+      'Destinataire',
       'Format',
       'Date de création',
       'Lien fichier',
     ]);
     final df = DateFormat("d MMM yyyy 'à' HH:mm", 'fr_FR');
     for (final d in docs) {
+      final recipientCol = d.isMultiStudent
+          ? d.targetStudents
+              .map((s) => s.code != null ? '${s.name} (${s.code})' : s.name)
+              .join(', ')
+          : d.isStudentDedicated
+              ? '${d.studentName} (${d.studentCode ?? ''})'
+              : d.isGroupDedicated
+                  ? d.targetLabel
+                  : (d.className ?? 'Toute l\'école');
       rows.add([
         d.id,
         d.title,
         AcademicDocumentType.getLabel(d.category),
         'Semestre ${d.semester}',
-        d.className ?? 'Général',
-        d.isStudentDedicated ? '${d.studentName} (${d.studentCode})' : 'Tous',
+        d.className ?? (d.isGroupDedicated ? d.groupName ?? 'Groupe' : 'Toute l\'école'),
+        recipientCol,
         d.fileType ?? 'PDF',
         df.format(d.createdAt),
         d.fileUrl,
@@ -658,6 +676,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                               studentId: d.studentId,
                               studentName: d.studentName,
                               studentCode: d.studentCode,
+                              groupId: d.groupId,
+                              groupName: d.groupName,
+                              groupClassName: d.groupClassName,
+                              students: d.targetStudents,
                             );
                           }
                           if (mounted) {
@@ -1955,25 +1977,25 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               ),
             ),
 
-            // Destinataire (Dedicated Student OR Class OR General)
+            // Destinataire (Individual, Multi-Student Group, Class Group, Class, or Entire School)
             Expanded(
               flex: 2,
-              child: d.isStudentDedicated
+              child: d.isMultiStudent
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Builder(
-                          builder: (_) {
-                            final student = _findStudent(d.studentId);
-                            return UserAvatar(
-                              name: d.studentName ??
-                                  student?.fullName ??
-                                  'Étudiant',
-                              photoUrl: student?.photoUrl,
-                              gender: student?.gender,
-                              radius: 12,
-                            );
-                          },
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEEF2FF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.groups_rounded,
+                            size: 15,
+                            color: Color(0xFF4F46E5),
+                          ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -1982,57 +2004,126 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                d.studentName ?? 'Étudiant',
+                                'Groupe (${d.targetStudents.length} élèves)',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF6D4CF6),
+                                  color: Color(0xFF4F46E5),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              if (d.studentCode != null &&
-                                  d.studentCode!.isNotEmpty)
-                                Text(
-                                  d.studentCode!,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: AppColors.textTertiary,
-                                  ),
+                              Text(
+                                d.targetStudents.map((s) => s.name).take(2).join(', ') +
+                                    (d.targetStudents.length > 2 ? '…' : ''),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.textTertiary,
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ],
                           ),
                         ),
                       ],
                     )
-                  : (d.className != null && d.className!.isNotEmpty)
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            d.className!,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: Color(0xFF475569),
+                  : d.isStudentDedicated
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Builder(
+                              builder: (_) {
+                                final student = _findStudent(d.studentId);
+                                return UserAvatar(
+                                  name: d.studentName ??
+                                      student?.fullName ??
+                                      'Étudiant',
+                                  photoUrl: student?.photoUrl,
+                                  gender: student?.gender,
+                                  radius: 12,
+                                );
+                              },
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    d.studentName ?? 'Étudiant',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF6D4CF6),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (d.studentCode != null &&
+                                      d.studentCode!.isNotEmpty)
+                                    Text(
+                                      d.studentCode!,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.textTertiary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                         )
-                      : const Text(
-                          'Tous (Général)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textTertiary,
-                          ),
-                        ),
+                      : d.isGroupDedicated
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEEF2FF),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                d.targetLabel,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF4F46E5),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            )
+                          : (d.className != null && d.className!.isNotEmpty)
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    d.className!,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: Color(0xFF475569),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              : const Text(
+                                  'Toute l\'école',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
             ),
 
             // Date
@@ -3064,8 +3155,74 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                             const SizedBox(height: 20),
                           ],
 
-                          // Dedicated Student Card (if applicable)
-                          if (d.isStudentDedicated) ...[
+                          // Multi-student Group Recipients (if applicable)
+                          if (d.isMultiStudent) ...[
+                            Text(
+                              'GROUPE D\'ÉTUDIANTS (${d.targetStudents.length})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textTertiary,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF5F3FF),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFF6D4CF6).withOpacity(0.2),
+                                ),
+                              ),
+                              child: Column(
+                                children: d.targetStudents.map((s) {
+                                  final student = _findStudent(s.id);
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    child: Row(
+                                      children: [
+                                        UserAvatar(
+                                          name: student?.fullName ?? s.name,
+                                          photoUrl: student?.photoUrl,
+                                          gender: student?.gender,
+                                          radius: 15,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                student?.fullName ?? s.name,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xFF1E293B),
+                                                ),
+                                              ),
+                                              if ((s.code ?? student?.studentCode ?? '').isNotEmpty)
+                                                Text(
+                                                  s.code ?? student?.studentCode ?? '',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: AppColors.textTertiary,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ]
+                          // Dedicated Single Student Card (if applicable)
+                          else if (d.isStudentDedicated) ...[
                             const Text(
                               'ÉTUDIANT CONCERNÉ',
                               style: TextStyle(
@@ -3140,8 +3297,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                             Icons.calendar_month_outlined,
                           ),
                           _buildDetailRow(
-                            'Classe',
-                            d.className ?? 'Toutes les classes (Général)',
+                            'Destinataire',
+                            d.targetLabel,
                             Icons.groups_outlined,
                           ),
                           _buildDetailRow(
@@ -3305,16 +3462,28 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
   late TextEditingController _titleController;
   late TextEditingController _descController;
   late TextEditingController _studentSearchController;
+  late TextEditingController _groupStudentSearchController;
 
   String _selectedCategory = 'administrative';
   String? _selectedClassId;
+  String? _selectedGroupId;
 
-  // Target mode: 'all' | 'class' | 'student'
+  // Target mode: 'all' | 'class' | 'group' | 'student'
   String _targetMode = 'all';
+  // Group sub-mode: 'students' (custom selection of people) | 'class_group' (academic GroupModel)
+  String _groupSubMode = 'students';
 
-  // Selected Student
+  // Selected Single Student & Multi-Student Group
   UserModel? _selectedStudent;
   bool _clearedExistingStudent = false;
+  final List<DocumentRecipientStudent> _selectedGroupStudents = [];
+
+  // Rich targeting metadata matching Announcements composer UI/UX
+  bool _metaLoading = true;
+  List<Map<String, dynamic>> _classesMeta = [];
+  List<Map<String, dynamic>> _groupsMeta = [];
+  List<Map<String, dynamic>> _studentsMeta = [];
+
   bool _isUploading = false;
   bool _isSaving = false;
   int _uploadingImagesSkeletonCount = 0;
@@ -3331,10 +3500,12 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
     _titleController = TextEditingController(text: d?.title ?? '');
     _descController = TextEditingController(text: d?.cleanDescription ?? '');
     _studentSearchController = TextEditingController();
+    _groupStudentSearchController = TextEditingController();
 
     if (d != null) {
       _selectedCategory = d.category;
       _selectedClassId = d.classId;
+      _selectedGroupId = d.groupId;
       if (d.fileUrl.isNotEmpty) {
         _uploadedFiles.add(
           _UploadedDocItem(
@@ -3346,7 +3517,14 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         );
       }
 
-      if (d.isStudentDedicated) {
+      if (d.isMultiStudent) {
+        _targetMode = 'group';
+        _groupSubMode = 'students';
+        _selectedGroupStudents.addAll(d.targetStudents);
+      } else if (d.isGroupDedicated) {
+        _targetMode = 'group';
+        _groupSubMode = 'class_group';
+      } else if (d.isStudentDedicated) {
         _targetMode = 'student';
       } else if (d.classId != null && d.classId!.isNotEmpty) {
         _targetMode = 'class';
@@ -3354,6 +3532,184 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         _targetMode = 'all';
       }
     }
+
+    _loadTargetingMeta();
+  }
+
+  Future<void> _loadTargetingMeta() async {
+    try {
+      final supabase = SupabaseConfig.client;
+      final authUser = supabase.auth.currentUser;
+      String? schoolId;
+      if (authUser != null) {
+        final profile = await supabase
+            .from('users')
+            .select('school_id')
+            .eq('id', authUser.id)
+            .maybeSingle();
+        schoolId = profile?['school_id']?.toString();
+      }
+
+      final niveauxFuture = supabase
+          .from('niveaux')
+          .select('id, name, display_order')
+          .catchError((_) => <dynamic>[]);
+      final classesFuture = (schoolId != null && schoolId.isNotEmpty
+              ? supabase
+                  .from('classes')
+                  .select('id, name, level, niveau_id')
+                  .eq('school_id', schoolId)
+              : supabase.from('classes').select('id, name, level, niveau_id'))
+          .order('name')
+          .catchError((_) => <dynamic>[]);
+      final groupsFuture = supabase
+          .from('groups')
+          .select('id, class_id, name')
+          .order('name')
+          .catchError((_) => <dynamic>[]);
+      final studentsFuture = (schoolId != null && schoolId.isNotEmpty
+              ? supabase
+                  .from('users')
+                  .select('id, full_name, email, phone, student_code, photo_url, gender')
+                  .eq('role', 'student')
+                  .eq('school_id', schoolId)
+              : supabase
+                  .from('users')
+                  .select('id, full_name, email, phone, student_code, photo_url, gender')
+                  .eq('role', 'student'))
+          .order('full_name')
+          .catchError((_) => <dynamic>[]);
+      final enrollmentsFuture = supabase
+          .from('enrollments')
+          .select('user_id, class_id, group_id')
+          .catchError((_) => <dynamic>[]);
+
+      final results = await Future.wait<dynamic>([
+        niveauxFuture,
+        classesFuture,
+        groupsFuture,
+        studentsFuture,
+        enrollmentsFuture,
+      ]);
+
+      if (!mounted) return;
+
+      final niveauxList = List<Map<String, dynamic>>.from(results[0] as List);
+      final classesList = List<Map<String, dynamic>>.from(results[1] as List);
+      final groupsList = List<Map<String, dynamic>>.from(results[2] as List);
+      final studentsList = List<Map<String, dynamic>>.from(results[3] as List);
+      final enrollmentsList = List<Map<String, dynamic>>.from(results[4] as List);
+
+      final niveauById = <String, Map<String, dynamic>>{};
+      for (final n in niveauxList) {
+        final nid = n['id']?.toString();
+        if (nid != null) niveauById[nid] = n;
+      }
+
+      final classStudentCounts = <String, int>{};
+      final groupStudentCounts = <String, int>{};
+      final enrollmentByStudentId = <String, Map<String, dynamic>>{};
+      for (final e in enrollmentsList) {
+        final uid = e['user_id']?.toString();
+        final cid = e['class_id']?.toString();
+        final gid = e['group_id']?.toString();
+        if (cid != null && cid.isNotEmpty) {
+          classStudentCounts[cid] = (classStudentCounts[cid] ?? 0) + 1;
+        }
+        if (gid != null && gid.isNotEmpty) {
+          groupStudentCounts[gid] = (groupStudentCounts[gid] ?? 0) + 1;
+        }
+        if (uid != null && uid.isNotEmpty) {
+          enrollmentByStudentId[uid] = e;
+        }
+      }
+
+      final classById = <String, Map<String, dynamic>>{};
+      final enrichedClasses = classesList.map((c) {
+        final cid = c['id']?.toString() ?? '';
+        final nid = c['niveau_id']?.toString();
+        final niveauMap = nid != null ? niveauById[nid] : null;
+        final enriched = <String, dynamic>{
+          ...c,
+          'niveaux': niveauMap,
+          'student_count': classStudentCounts[cid] ?? 0,
+        };
+        classById[cid] = enriched;
+        return enriched;
+      }).toList();
+
+      final enrichedGroups = groupsList
+          .where((g) => classById.containsKey(g['class_id']?.toString()))
+          .map((g) {
+            final gid = g['id']?.toString() ?? '';
+            final cid = g['class_id']?.toString() ?? '';
+            final cls = classById[cid];
+            return <String, dynamic>{
+              ...g,
+              'class_name': cls?['name']?.toString() ?? 'Classe',
+              'student_count': groupStudentCounts[gid] ?? 0,
+            };
+          })
+          .toList();
+
+      final enrichedStudents = studentsList.map((s) {
+        final uid = s['id']?.toString() ?? '';
+        final enr = enrollmentByStudentId[uid];
+        final cid = enr?['class_id']?.toString();
+        final cls = cid != null ? classById[cid] : null;
+        final niv = cls?['niveaux'] as Map<String, dynamic>?;
+        return <String, dynamic>{
+          ...s,
+          'class_id': cid,
+          'class_name': cls?['name']?.toString(),
+          'niveau_name': niv?['name']?.toString(),
+        };
+      }).toList();
+
+      setState(() {
+        _classesMeta = enrichedClasses;
+        _groupsMeta = enrichedGroups;
+        _studentsMeta = enrichedStudents;
+        _metaLoading = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _metaLoading = false);
+      }
+    }
+  }
+
+  String _getFullNiveauName(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    final lower = s.toLowerCase();
+    if (lower.startsWith('1ère') || lower.startsWith('1ere') || lower == '1') {
+      return '1ère année secondaire';
+    } else if (lower.startsWith('2ème') || lower.startsWith('2eme') || lower == '2') {
+      return '2ème année secondaire';
+    } else if (lower.startsWith('3ème') || lower.startsWith('3eme') || lower == '3') {
+      return '3ème année secondaire';
+    } else if (lower.startsWith('4ème') || lower.startsWith('4eme') || lower.contains('bac') || lower == '4') {
+      return 'Baccalauréat';
+    } else if (lower.startsWith('7')) {
+      return '7ème année de base';
+    } else if (lower.startsWith('8')) {
+      return '8ème année de base';
+    } else if (lower.startsWith('9')) {
+      return '9ème année de base';
+    }
+    return s;
+  }
+
+  InputDecoration _styledSelectorDecoration({
+    required String hint,
+    required IconData prefixIcon,
+    Widget? suffix,
+  }) {
+    return _inputDecoration(hint).copyWith(
+      prefixIcon: Icon(prefixIcon, size: 18, color: const Color(0xFF94A3B8)),
+      suffixIcon: suffix,
+    );
   }
 
   @override
@@ -3361,6 +3717,7 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
     _titleController.dispose();
     _descController.dispose();
     _studentSearchController.dispose();
+    _groupStudentSearchController.dispose();
     super.dispose();
   }
 
@@ -3632,19 +3989,67 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
       return;
     }
 
-    if (_targetMode == 'class' &&
-        (_selectedClassId == null || _selectedClassId!.isEmpty)) {
-      setState(() {
-        _formError = 'Veuillez sélectionner une classe destinataire.';
-      });
-      return;
-    }
-
+    String? targetClassId;
     String? targetStudentId;
     String? targetStudentName;
     String? targetStudentCode;
+    String? targetGroupId;
+    String? targetGroupName;
+    String? targetGroupClassName;
+    List<DocumentRecipientStudent>? targetStudents;
 
-    if (_targetMode == 'student') {
+    if (_targetMode == 'class') {
+      if (_selectedClassId == null || _selectedClassId!.isEmpty) {
+        setState(() {
+          _formError = 'Veuillez sélectionner une classe destinataire.';
+        });
+        return;
+      }
+      targetClassId = _selectedClassId;
+    } else if (_targetMode == 'group') {
+      if (_groupSubMode == 'students') {
+        if (_selectedGroupStudents.isEmpty) {
+          setState(() {
+            _formError = 'Veuillez sélectionner les étudiants du groupe destinataire.';
+          });
+          return;
+        }
+        targetStudents = List<DocumentRecipientStudent>.from(_selectedGroupStudents);
+      } else {
+        if (_selectedGroupId == null || _selectedGroupId!.isEmpty) {
+          setState(() {
+            _formError = 'Veuillez sélectionner un groupe de classe.';
+          });
+          return;
+        }
+        final groupMeta = _groupsMeta
+            .where((g) => g['id']?.toString() == _selectedGroupId)
+            .firstOrNull;
+        final fallbackGroup = ref
+            .read(groupsProvider)
+            .value
+            ?.groups
+            .where((g) => g.id == _selectedGroupId)
+            .firstOrNull;
+        final resolvedClassId =
+            groupMeta?['class_id']?.toString() ?? fallbackGroup?.classId;
+        targetGroupId = _selectedGroupId;
+        targetGroupName = groupMeta?['name']?.toString() ??
+            fallbackGroup?.name ??
+            widget.editDoc?.groupName ??
+            'Groupe';
+        targetGroupClassName = groupMeta?['class_name']?.toString() ??
+            ref
+                .read(classesProvider)
+                .value
+                ?.classes
+                .where((c) => c.id == resolvedClassId)
+                .firstOrNull
+                ?.name ??
+            widget.editDoc?.groupClassName;
+        targetClassId = resolvedClassId;
+      }
+    } else if (_targetMode == 'student') {
       if (_selectedStudent != null) {
         targetStudentId = _selectedStudent!.id;
         targetStudentName = _selectedStudent!.fullName;
@@ -3675,7 +4080,6 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
 
     try {
       final notifier = ref.read(documentsProvider.notifier);
-      final targetClassId = _targetMode == 'class' ? _selectedClassId : null;
 
       if (isEditing) {
         final first = _uploadedFiles.first;
@@ -3693,6 +4097,10 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
           studentId: targetStudentId,
           studentName: targetStudentName,
           studentCode: targetStudentCode,
+          groupId: targetGroupId,
+          groupName: targetGroupName,
+          groupClassName: targetGroupClassName,
+          students: targetStudents,
         );
       } else {
         if (_uploadedFiles.length == 1) {
@@ -3710,6 +4118,10 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
             studentId: targetStudentId,
             studentName: targetStudentName,
             studentCode: targetStudentCode,
+            groupId: targetGroupId,
+            groupName: targetGroupName,
+            groupClassName: targetGroupClassName,
+            students: targetStudents,
           );
         } else {
           final filesToInsert = <({
@@ -3744,6 +4156,10 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
             studentId: targetStudentId,
             studentName: targetStudentName,
             studentCode: targetStudentCode,
+            groupId: targetGroupId,
+            groupName: targetGroupName,
+            groupClassName: targetGroupClassName,
+            students: targetStudents,
           );
         }
       }
@@ -3780,12 +4196,8 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
   Widget build(BuildContext context) {
     final classesState = ref.watch(classesProvider);
     final List<ClassModel> classes = classesState.value?.classes ?? <ClassModel>[];
-    final effectiveClassId = (_selectedClassId != null &&
-            classes.any((c) => c.id == _selectedClassId))
-        ? _selectedClassId
-        : null;
 
-    // Students from usersProvider
+    // Students from usersProvider (fallback while metadata loads)
     final usersState = ref.watch(usersProvider);
     final allStudents = (usersState.value?.users ?? [])
         .where((u) => u.role == 'student')
@@ -3802,8 +4214,8 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: Container(
-        width: 580,
-        constraints: const BoxConstraints(maxHeight: 780),
+        width: 640,
+        constraints: const BoxConstraints(maxHeight: 800),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
@@ -3956,188 +4368,27 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
                       ),
                       const SizedBox(height: 18),
 
-                      // Destinataire du document (Semestre auto-assigné au semestre courant)
-                      _buildFieldLabel('DESTINATAIRE DU DOCUMENT'),
-                      const SizedBox(height: 8),
-                      _buildStyledDropdown<String>(
-                        value: _targetMode,
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'all',
-                            child: Text('Général (Toutes les classes)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'class',
-                            child: Text('Une classe spécifique'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'student',
-                            child: Text('Un étudiant spécifique'),
-                          ),
+                      // Destinataire du document (Même logique et UI/UX que les annonces)
+                      _buildFieldLabel('DESTINATAIRE DU DOCUMENT *'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Flexible(child: _buildAudienceSelector()),
+                          const SizedBox(width: 10),
+                          _buildAudienceBadge(),
                         ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _targetMode = val;
-                              _formError = null;
-                              if (val != 'class') _selectedClassId = null;
-                              if (val != 'student') _selectedStudent = null;
-                            });
-                          }
-                        },
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
 
-                      // When target is Class: show class dropdown
-                      if (_targetMode == 'class') ...[
-                        _buildFieldLabel('CHOISIR LA CLASSE'),
-                        const SizedBox(height: 8),
-                        _buildStyledDropdown<String?>(
-                          value: effectiveClassId,
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Sélectionner une classe'),
-                            ),
-                            ...classes.map((c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(c.name),
-                                )),
-                          ],
-                          onChanged: (val) => setState(() {
-                            _selectedClassId = val;
-                            _formError = null;
-                          }),
-                        ),
+                      if (_targetMode == 'all') ...[
+                        _buildGlobalAudienceNotice(),
                         const SizedBox(height: 18),
-                      ],
-
-                      // When target is Single Student: Search & Select Student by Name / Code / Email
-                      if (_targetMode == 'student') ...[
-                        _buildFieldLabel('RECHERCHER L\'ÉTUDIANT (NOM, MATRICULE OU EMAIL)'),
-                        const SizedBox(height: 8),
-                        if (chosenStudent != null ||
-                            (!_clearedExistingStudent &&
-                                widget.editDoc != null &&
-                                widget.editDoc!.isStudentDedicated)) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF5F3FF),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF6D4CF6).withOpacity(0.3)),
-                            ),
-                            child: Row(
-                              children: [
-                                UserAvatar(
-                                  name: chosenStudent?.fullName ??
-                                      widget.editDoc?.studentName ??
-                                      'Étudiant',
-                                  photoUrl: chosenStudent?.photoUrl,
-                                  gender: chosenStudent?.gender,
-                                  radius: 17,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        chosenStudent?.fullName ??
-                                            widget.editDoc?.studentName ??
-                                            'Étudiant',
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                                      ),
-                                      if ((chosenStudent?.studentCode ??
-                                              widget.editDoc?.studentCode ??
-                                              chosenStudent?.email ??
-                                              '')
-                                          .isNotEmpty)
-                                        Text(
-                                          chosenStudent?.studentCode ??
-                                              widget.editDoc?.studentCode ??
-                                              chosenStudent?.email ??
-                                              '',
-                                          style: const TextStyle(fontSize: 11, color: AppColors.textTertiary),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textTertiary),
-                                  onPressed: () {
-                                    setState(() {
-                                      _selectedStudent = null;
-                                      _clearedExistingStudent = true;
-                                      _studentSearchController.clear();
-                                    });
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                        ] else ...[
-                          TextFormField(
-                            controller: _studentSearchController,
-                            style: const TextStyle(fontSize: 14),
-                            onChanged: (_) => setState(() {}),
-                            decoration: _inputDecoration('Taper pour rechercher un étudiant...').copyWith(
-                              prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF94A3B8)),
-                            ),
-                          ),
-                          if (_studentSearchController.text.trim().isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Container(
-                              constraints: const BoxConstraints(maxHeight: 180),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppColors.borderLight),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: ListView(
-                                shrinkWrap: true,
-                                children: allStudents.where((u) {
-                                  final q = _studentSearchController.text.trim().toLowerCase();
-                                  return u.fullName.toLowerCase().contains(q) ||
-                                      u.email.toLowerCase().contains(q) ||
-                                      (u.studentCode?.toLowerCase().contains(q) ?? false);
-                                }).take(6).map((student) {
-                                  return ListTile(
-                                    dense: true,
-                                    leading: UserAvatar(
-                                      name: student.fullName,
-                                      photoUrl: student.photoUrl,
-                                      gender: student.gender,
-                                      radius: 14,
-                                    ),
-                                    title: Text(student.fullName, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                    subtitle: Text(
-                                      '${student.studentCode ?? student.email} • ${student.className ?? ''}',
-                                      style: const TextStyle(fontSize: 11, color: AppColors.textTertiary),
-                                    ),
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedStudent = student;
-                                        _clearedExistingStudent = false;
-                                        _formError = null;
-                                        _studentSearchController.clear();
-                                      });
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 18),
-                        ],
+                      ] else if (_targetMode == 'class') ...[
+                        _buildClassSelector(classes),
+                      ] else if (_targetMode == 'group') ...[
+                        _buildGroupSelector(classes, allStudents),
+                      ] else if (_targetMode == 'student') ...[
+                        _buildStudentSelector(allStudents, chosenStudent),
                       ],
 
                       // Fichiers du document (Sélection multiple, prévisualisation carrée 100x100 pour photos, cartes documents, aucun bouton remplacer)
@@ -4532,6 +4783,1368 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildAudienceSelector() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.slate100.withOpacity(0.8),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildAudienceTab('all', 'Toute l\'école'),
+            _buildAudienceTab('class', 'Classe'),
+            _buildAudienceTab('group', 'Groupe'),
+            _buildAudienceTab('student', 'Individuel'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudienceTab(String value, String label) {
+    final selected = _targetMode == value;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _targetMode = value;
+          _formError = null;
+          if (value != 'class' && value != 'group') {
+            _selectedClassId = null;
+          }
+          if (value != 'group') {
+            _selectedGroupId = null;
+          }
+          if (value != 'student') {
+            _selectedStudent = null;
+          }
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? AppColors.textPrimary : AppColors.textTertiary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudienceBadge() {
+    IconData icon;
+    String text;
+    Color color;
+    Color bg;
+
+    switch (_targetMode) {
+      case 'class':
+        icon = Icons.class_outlined;
+        text = 'Classe';
+        color = AppColors.secondary;
+        bg = AppColors.secondary.withOpacity(0.1);
+        break;
+      case 'group':
+        icon = Icons.groups_rounded;
+        text = _groupSubMode == 'students'
+            ? '${_selectedGroupStudents.length} personne(s)'
+            : 'Groupe de classe';
+        color = AppColors.primary;
+        bg = AppColors.primary.withOpacity(0.1);
+        break;
+      case 'student':
+        icon = Icons.person_outline_rounded;
+        text = 'Élève ciblé';
+        color = const Color(0xFF6D4CF6);
+        bg = const Color(0xFF6D4CF6).withOpacity(0.1);
+        break;
+      case 'all':
+      default:
+        icon = Icons.public_rounded;
+        text = 'Toute l\'école';
+        color = AppColors.success;
+        bg = AppColors.successSoft;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGlobalAudienceNotice() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.successSoft.withOpacity(0.7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.success.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: AppColors.success.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.public, size: 18, color: AppColors.success),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Toute l\'école (Diffusion globale)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Ce document sera visible par tous les étudiants de l\'établissement.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _resolvedClassEntries(List<ClassModel> fallbackClasses) {
+    if (_classesMeta.isNotEmpty) return _classesMeta;
+    return fallbackClasses
+        .map((c) => <String, dynamic>{
+              'id': c.id,
+              'name': c.name,
+              'level': c.level,
+              'niveaux': c.gradeLevelName != null
+                  ? {'name': c.gradeLevelName, 'display_order': 999}
+                  : null,
+              'student_count': c.studentCount,
+            })
+        .toList();
+  }
+
+  Widget _buildClassSelector(List<ClassModel> fallbackClasses) {
+    final classEntries = _resolvedClassEntries(fallbackClasses);
+
+    // Group classes by niveau cleanly (matching Announcements composer)
+    final Map<String, List<Map<String, dynamic>>> groupedClasses = {};
+    final Map<String, int> niveauOrder = {};
+
+    for (final c in classEntries) {
+      final niveau = c['niveaux'] as Map<String, dynamic>?;
+      final niveauName =
+          niveau?['name'] as String? ?? c['level'] as String? ?? 'Sans niveau';
+      final displayOrder = niveau?['display_order'] as int? ?? 999;
+      groupedClasses.putIfAbsent(niveauName, () => []).add(c);
+      niveauOrder[niveauName] = displayOrder;
+    }
+
+    final sortedNiveaux = groupedClasses.keys.toList()
+      ..sort((a, b) => (niveauOrder[a] ?? 999).compareTo(niveauOrder[b] ?? 999));
+
+    final List<DropdownMenuItem<String>> items = [];
+    for (final niveauName in sortedNiveaux) {
+      final list = groupedClasses[niveauName]!;
+      final totalStudents = list.fold<int>(
+        0,
+        (sum, c) => sum + (c['student_count'] as int? ?? 0),
+      );
+
+      items.add(
+        DropdownMenuItem<String>(
+          enabled: false,
+          value: 'header_$niveauName',
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.border.withOpacity(0.5)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(Icons.school, size: 14, color: AppColors.primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    niveauName.toUpperCase(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      fontSize: 11,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        AppColors.primary.withOpacity(0.1),
+                        AppColors.primary.withOpacity(0.05),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.people_alt_outlined,
+                        size: 12,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$totalStudents',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      for (final c in list) {
+        final studentCount = c['student_count'] as int? ?? 0;
+        items.add(
+          DropdownMenuItem<String>(
+            value: c['id'] as String,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withOpacity(0.5),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      c['name'] as String? ?? '',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.slate100,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.person_outline,
+                          size: 12,
+                          color: AppColors.slate500,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$studentCount',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.slate600,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    final validClassId = (_selectedClassId != null &&
+            classEntries.any((c) => c['id'] == _selectedClassId))
+        ? _selectedClassId
+        : null;
+
+    String? selectedClassName;
+    int? selectedStudentCount;
+    if (validClassId != null) {
+      for (final c in classEntries) {
+        if (c['id'] == validClassId) {
+          selectedClassName = c['name'] as String?;
+          selectedStudentCount = c['student_count'] as int?;
+          break;
+        }
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('CLASSE DESTINATAIRE *'),
+        const SizedBox(height: 8),
+        if (_metaLoading && classEntries.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: const Row(
+              children: [
+                IosLoader.small(color: AppColors.secondary),
+                SizedBox(width: 12),
+                Text(
+                  'Chargement des classes...',
+                  style: TextStyle(fontSize: 13, color: AppColors.slate400),
+                ),
+              ],
+            ),
+          )
+        else if (classEntries.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.warningSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.warning.withOpacity(0.2)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Aucune classe disponible pour le moment.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.warning,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          if (validClassId != null && selectedClassName != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.secondary.withOpacity(0.08),
+                    AppColors.secondary.withOpacity(0.03),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.check_circle,
+                      color: AppColors.secondary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selectedClassName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.secondary,
+                            fontSize: 14,
+                          ),
+                        ),
+                        if (selectedStudentCount != null)
+                          Text(
+                            '$selectedStudentCount élève(s) dans cette classe',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.secondary.withOpacity(0.75),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => setState(() => _selectedClassId = null),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.close, size: 16, color: AppColors.secondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          DropdownButtonFormField<String>(
+            value: validClassId,
+            decoration: _styledSelectorDecoration(
+              hint: 'Rechercher et sélectionner une classe...',
+              prefixIcon: Icons.class_outlined,
+            ),
+            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+            borderRadius: BorderRadius.circular(10),
+            isExpanded: true,
+            menuMaxHeight: 420,
+            items: items,
+            onChanged: (v) {
+              if (v != null && !v.startsWith('header_')) {
+                setState(() {
+                  _selectedClassId = v;
+                  _formError = null;
+                });
+              }
+            },
+          ),
+        ],
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  Widget _buildGroupSelector(
+    List<ClassModel> fallbackClasses,
+    List<UserModel> fallbackStudents,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('TYPE DE GROUPE DESTINATAIRE *'),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppColors.slate100.withOpacity(0.8),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildGroupSubModeTab('students', 'Sélection de personnes'),
+              _buildGroupSubModeTab('class_group', 'Groupe de classe'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_groupSubMode == 'students')
+          _buildStudentMultiSelector(fallbackStudents)
+        else
+          _buildClassGroupDropdown(fallbackClasses),
+      ],
+    );
+  }
+
+  Widget _buildGroupSubModeTab(String value, String label) {
+    final selected = _groupSubMode == value;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _groupSubMode = value;
+          _formError = null;
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? AppColors.textPrimary : AppColors.textTertiary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _resolvedStudentEntries(List<UserModel> fallbackStudents) {
+    if (_studentsMeta.isNotEmpty) return _studentsMeta;
+    return fallbackStudents
+        .map((u) => <String, dynamic>{
+              'id': u.id,
+              'full_name': u.fullName,
+              'email': u.email,
+              'phone': u.phone,
+              'student_code': u.studentCode,
+              'photo_url': u.photoUrl,
+              'gender': u.gender,
+              'class_name': u.className,
+              'niveau_name': null,
+            })
+        .toList();
+  }
+
+  String _studentSubtext(Map<String, dynamic> student) {
+    final sClassName = student['class_name'] as String?;
+    String? sNiveauName = student['niveau_name'] as String?;
+    if ((sNiveauName == null || sNiveauName.isEmpty) &&
+        sClassName != null &&
+        sClassName.isNotEmpty) {
+      sNiveauName = _getFullNiveauName(sClassName);
+    } else if (sNiveauName != null && sNiveauName.isNotEmpty) {
+      sNiveauName = _getFullNiveauName(sNiveauName);
+    }
+    final parts = [
+      if (sClassName != null && sClassName.isNotEmpty) sClassName,
+      if (sNiveauName != null && sNiveauName.isNotEmpty) sNiveauName,
+    ];
+    if (parts.isNotEmpty) return parts.join(' • ');
+    final code = student['student_code']?.toString() ?? '';
+    if (code.isNotEmpty) return code;
+    return student['email']?.toString() ?? '';
+  }
+
+  Widget _buildSelectedStudentPill({
+    required String name,
+    String? photoUrl,
+    String? gender,
+    String? subtext,
+    required VoidCallback onRemove,
+    EdgeInsetsGeometry margin = const EdgeInsets.only(bottom: 12),
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      margin: margin,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(100),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+      ),
+      child: Row(
+        children: [
+          UserAvatar(
+            name: name,
+            photoUrl: photoUrl,
+            gender: gender,
+            radius: 18,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111827),
+                    fontSize: 13.5,
+                  ),
+                ),
+                if (subtext != null && subtext.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      subtext,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          InkWell(
+            mouseCursor: SystemMouseCursors.click,
+            onTap: onRemove,
+            borderRadius: BorderRadius.circular(20),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudentSearchAndResults({
+    required TextEditingController controller,
+    required List<Map<String, dynamic>> allStudents,
+    required Set<String> selectedIds,
+    required void Function(Map<String, dynamic> student) onToggleStudent,
+  }) {
+    final query = controller.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : allStudents.where((student) {
+            final fullName = (student['full_name'] ?? '').toString().toLowerCase();
+            final phone = (student['phone'] ?? '').toString().toLowerCase();
+            final studentCode = (student['student_code'] ?? '').toString().toLowerCase();
+            final email = (student['email'] ?? '').toString().toLowerCase();
+            return fullName.contains(query) ||
+                phone.contains(query) ||
+                studentCode.contains(query) ||
+                email.contains(query);
+          }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: controller,
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 13),
+          decoration: _styledSelectorDecoration(
+            hint: 'Rechercher par nom, téléphone, matricule...',
+            prefixIcon: Icons.search,
+            suffix: controller.text.isNotEmpty
+                ? IconButton(
+                    mouseCursor: SystemMouseCursors.click,
+                    icon: const Icon(Icons.clear, size: 16, color: AppColors.slate400),
+                    onPressed: () {
+                      controller.clear();
+                      setState(() {});
+                    },
+                  )
+                : null,
+          ),
+        ),
+        if (controller.text.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: filtered.isNotEmpty
+                      ? AppColors.secondary.withOpacity(0.1)
+                      : AppColors.slate100,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  filtered.isEmpty
+                      ? 'Aucun résultat'
+                      : '${filtered.length} résultat(s)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: filtered.isNotEmpty ? AppColors.secondary : AppColors.slate400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 260),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: filtered.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.search_off, size: 36, color: AppColors.slate300),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Aucun élève trouvé pour "$query"',
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        color: AppColors.border.withOpacity(0.5),
+                      ),
+                      itemBuilder: (context, index) {
+                        final student = filtered[index];
+                        final studentId = student['id'] as String;
+                        final name = (student['full_name'] ?? '').toString();
+                        final studentCode = (student['student_code'] ?? '').toString();
+                        final phone = (student['phone'] ?? '').toString();
+                        final className = (student['class_name'] ?? '').toString();
+                        final isSelected = selectedIds.contains(studentId);
+
+                        return Material(
+                          color: isSelected
+                              ? AppColors.secondary.withOpacity(0.06)
+                              : Colors.transparent,
+                          child: InkWell(
+                            mouseCursor: SystemMouseCursors.click,
+                            onTap: () => onToggleStudent(student),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  UserAvatar(
+                                    name: name,
+                                    photoUrl: student['photo_url'] as String?,
+                                    gender: student['gender'] as String?,
+                                    radius: 19,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          name,
+                                          style: TextStyle(
+                                            fontWeight: isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            fontSize: 13,
+                                            color: isSelected
+                                                ? AppColors.secondary
+                                                : AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        if (studentCode.isNotEmpty ||
+                                            phone.isNotEmpty ||
+                                            className.isNotEmpty) ...[
+                                          const SizedBox(height: 2),
+                                          Row(
+                                            children: [
+                                              if (className.isNotEmpty) ...[
+                                                Text(
+                                                  className,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppColors.slate600,
+                                                  ),
+                                                ),
+                                                if (studentCode.isNotEmpty || phone.isNotEmpty)
+                                                  const Padding(
+                                                    padding: EdgeInsets.symmetric(horizontal: 5),
+                                                    child: Text('·', style: TextStyle(color: AppColors.slate300)),
+                                                  ),
+                                              ],
+                                              if (studentCode.isNotEmpty) ...[
+                                                const Icon(Icons.badge_outlined, size: 11, color: AppColors.slate400),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  studentCode,
+                                                  style: const TextStyle(fontSize: 11, color: AppColors.slate500),
+                                                ),
+                                              ],
+                                              if (studentCode.isNotEmpty && phone.isNotEmpty)
+                                                const Padding(
+                                                  padding: EdgeInsets.symmetric(horizontal: 5),
+                                                  child: Text('·', style: TextStyle(color: AppColors.slate300)),
+                                                ),
+                                              if (phone.isNotEmpty) ...[
+                                                const Icon(Icons.phone_outlined, size: 11, color: AppColors.slate400),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  phone,
+                                                  style: const TextStyle(fontSize: 11, color: AppColors.slate500),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.secondary.withOpacity(0.15),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.check,
+                                        size: 16,
+                                        color: AppColors.secondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStudentMultiSelector(List<UserModel> fallbackStudents) {
+    final allStudents = _resolvedStudentEntries(fallbackStudents);
+    final selectedIds = _selectedGroupStudents.map((s) => s.id).toSet();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_selectedGroupStudents.isNotEmpty) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'PERSONNES SÉLECTIONNÉES (${_selectedGroupStudents.length})',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textTertiary,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _selectedGroupStudents.clear()),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Tout retirer',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.error),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ..._selectedGroupStudents.map((recipient) {
+            final meta = allStudents
+                .where((s) => s['id'] == recipient.id)
+                .firstOrNull;
+            final subtext = meta != null
+                ? _studentSubtext(meta)
+                : (recipient.code ?? '');
+            return _buildSelectedStudentPill(
+              name: meta?['full_name']?.toString() ?? recipient.name,
+              photoUrl: meta?['photo_url']?.toString(),
+              gender: meta?['gender']?.toString(),
+              subtext: subtext,
+              margin: const EdgeInsets.only(bottom: 8),
+              onRemove: () => setState(() {
+                _selectedGroupStudents.removeWhere((s) => s.id == recipient.id);
+              }),
+            );
+          }),
+          const SizedBox(height: 6),
+        ],
+        _buildStudentSearchAndResults(
+          controller: _groupStudentSearchController,
+          allStudents: allStudents,
+          selectedIds: selectedIds,
+          onToggleStudent: (student) {
+            final sid = student['id'] as String;
+            setState(() {
+              _formError = null;
+              if (selectedIds.contains(sid)) {
+                _selectedGroupStudents.removeWhere((s) => s.id == sid);
+              } else {
+                _selectedGroupStudents.add(
+                  DocumentRecipientStudent(
+                    id: sid,
+                    name: (student['full_name'] ?? 'Étudiant').toString(),
+                    code: student['student_code']?.toString(),
+                  ),
+                );
+              }
+            });
+          },
+        ),
+        if (_selectedGroupStudents.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 14, color: AppColors.textTertiary),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Recherchez et cliquez sur les élèves pour composer le groupe destinataire.',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  Widget _buildClassGroupDropdown(List<ClassModel> fallbackClasses) {
+    final groupsState = ref.watch(groupsProvider);
+    final classMap = {for (final c in fallbackClasses) c.id: c.name};
+
+    final groupEntries = _groupsMeta.isNotEmpty
+        ? _groupsMeta
+        : (groupsState.value?.groups ?? <GroupModel>[])
+            .map((g) => <String, dynamic>{
+                  'id': g.id,
+                  'class_id': g.classId,
+                  'name': g.name,
+                  'class_name': classMap[g.classId] ?? 'Classe',
+                  'student_count': g.studentsCount ?? 0,
+                })
+            .toList();
+
+    final groupedByClass = <String, List<Map<String, dynamic>>>{};
+    for (final g in groupEntries) {
+      final cname = (g['class_name'] ?? 'Sans classe').toString();
+      groupedByClass.putIfAbsent(cname, () => []).add(g);
+    }
+    final sortedClassNames = groupedByClass.keys.toList()..sort();
+
+    final items = <DropdownMenuItem<String>>[];
+    for (final cname in sortedClassNames) {
+      final list = groupedByClass[cname]!;
+      items.add(
+        DropdownMenuItem<String>(
+          enabled: false,
+          value: 'header_$cname',
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.border.withOpacity(0.5)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(Icons.class_outlined, size: 14, color: AppColors.primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    cname.toUpperCase(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      fontSize: 11,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final g in list) {
+        final count = g['student_count'] as int? ?? 0;
+        items.add(
+          DropdownMenuItem<String>(
+            value: g['id'] as String,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withOpacity(0.5),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      (g['name'] ?? '').toString(),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.slate100,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.person_outline, size: 12, color: AppColors.slate500),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$count',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.slate600,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    final validGroupId = (_selectedGroupId != null &&
+            groupEntries.any((g) => g['id'] == _selectedGroupId))
+        ? _selectedGroupId
+        : null;
+    final selectedGroup = validGroupId == null
+        ? null
+        : groupEntries.where((g) => g['id'] == validGroupId).firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_metaLoading && groupEntries.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              children: [
+                IosLoader.small(color: AppColors.secondary),
+                SizedBox(width: 12),
+                Text(
+                  'Chargement des groupes...',
+                  style: TextStyle(fontSize: 13, color: AppColors.slate400),
+                ),
+              ],
+            ),
+          )
+        else if (groupEntries.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.warningSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.warning.withOpacity(0.2)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline_rounded, color: AppColors.warning, size: 20),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Aucun groupe de classe configuré. Utilisez « Sélection de personnes » ci-dessus pour cibler un groupe d\'élèves.',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.warning, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          if (selectedGroup != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.primary.withOpacity(0.08),
+                    AppColors.primary.withOpacity(0.03),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.groups_rounded, color: AppColors.primary, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${selectedGroup['class_name']} • ${selectedGroup['name']}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          '${selectedGroup['student_count'] ?? 0} élève(s) dans ce groupe',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.primary.withOpacity(0.75),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => setState(() => _selectedGroupId = null),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.close, size: 16, color: AppColors.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          DropdownButtonFormField<String>(
+            value: validGroupId,
+            decoration: _styledSelectorDecoration(
+              hint: 'Rechercher et sélectionner un groupe...',
+              prefixIcon: Icons.groups_outlined,
+            ),
+            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+            borderRadius: BorderRadius.circular(10),
+            isExpanded: true,
+            menuMaxHeight: 400,
+            items: items,
+            onChanged: (v) {
+              if (v != null && !v.startsWith('header_')) {
+                setState(() {
+                  _selectedGroupId = v;
+                  _formError = null;
+                });
+              }
+            },
+          ),
+        ],
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  Widget _buildStudentSelector(
+    List<UserModel> fallbackStudents,
+    UserModel? chosenStudent,
+  ) {
+    final allStudents = _resolvedStudentEntries(fallbackStudents);
+    final selectedId = _selectedStudent?.id ??
+        (!_clearedExistingStudent &&
+                widget.editDoc != null &&
+                widget.editDoc!.isStudentDedicated
+            ? widget.editDoc!.studentId
+            : null);
+    final selectedMeta = selectedId == null
+        ? null
+        : allStudents.where((s) => s['id'] == selectedId).firstOrNull;
+
+    final displayName = selectedMeta?['full_name']?.toString() ??
+        chosenStudent?.fullName ??
+        widget.editDoc?.studentName;
+    final displayPhoto =
+        selectedMeta?['photo_url']?.toString() ?? chosenStudent?.photoUrl;
+    final displayGender =
+        selectedMeta?['gender']?.toString() ?? chosenStudent?.gender;
+    final displaySubtext = selectedMeta != null
+        ? _studentSubtext(selectedMeta)
+        : (chosenStudent?.studentCode ??
+            widget.editDoc?.studentCode ??
+            chosenStudent?.email ??
+            '');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('RECHERCHER L\'ÉTUDIANT (NOM, TÉLÉPHONE, MATRICULE) *'),
+        const SizedBox(height: 8),
+        if (selectedId != null && displayName != null) ...[
+          _buildSelectedStudentPill(
+            name: displayName,
+            photoUrl: displayPhoto,
+            gender: displayGender,
+            subtext: displaySubtext,
+            onRemove: () => setState(() {
+              _selectedStudent = null;
+              _clearedExistingStudent = true;
+              _studentSearchController.clear();
+            }),
+          ),
+        ],
+        _buildStudentSearchAndResults(
+          controller: _studentSearchController,
+          allStudents: allStudents,
+          selectedIds: {?selectedId},
+          onToggleStudent: (student) {
+            final sid = student['id'] as String;
+            setState(() {
+              _formError = null;
+              if (selectedId == sid) {
+                _selectedStudent = null;
+                _clearedExistingStudent = true;
+              } else {
+                final match = fallbackStudents
+                    .where((u) => u.id == sid)
+                    .firstOrNull;
+                _selectedStudent = match ??
+                    UserModel(
+                      id: sid,
+                      role: 'student',
+                      fullName: (student['full_name'] ?? 'Étudiant').toString(),
+                      email: (student['email'] ?? '').toString(),
+                      phone: student['phone']?.toString(),
+                      photoUrl: student['photo_url']?.toString(),
+                      studentCode: student['student_code']?.toString(),
+                      gender: student['gender']?.toString(),
+                      className: student['class_name']?.toString(),
+                      createdAt: DateTime.now(),
+                      updatedAt: DateTime.now(),
+                    );
+                _clearedExistingStudent = false;
+                _studentSearchController.clear();
+              }
+            });
+          },
+        ),
+        if (selectedId == null)
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 14, color: AppColors.textTertiary),
+                SizedBox(width: 6),
+                Text(
+                  'Recherchez et sélectionnez un étudiant destinataire.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 18),
+      ],
     );
   }
 

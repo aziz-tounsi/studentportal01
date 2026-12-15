@@ -200,10 +200,43 @@ String buildSystemPrompt({
 }) {
   final studentData = buildAISystemContext(snapshot);
   final now = DateTime.now();
-  final dateStr =
-      '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+  final tomorrow = now.add(const Duration(days: 1));
+  const frWeekdays = {
+    1: 'Lundi',
+    2: 'Mardi',
+    3: 'Mercredi',
+    4: 'Jeudi',
+    5: 'Vendredi',
+    6: 'Samedi',
+    7: 'Dimanche',
+  };
+  const enWeekdays = {
+    1: 'Monday',
+    2: 'Tuesday',
+    3: 'Wednesday',
+    4: 'Thursday',
+    5: 'Friday',
+    6: 'Saturday',
+    7: 'Sunday',
+  };
+  const arWeekdays = {
+    1: 'الإثنين',
+    2: 'الثلاثاء',
+    3: 'الأربعاء',
+    4: 'الخميس',
+    5: 'الجمعة',
+    6: 'السبت',
+    7: 'الأحد',
+  };
+  String fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   final timeStr =
       '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  final langDirective = languageCode == 'ar'
+      ? 'Arabic (العربية): Reply cleanly in Arabic.'
+      : (languageCode == 'en'
+          ? 'English: Reply cleanly in English.'
+          : 'French (Français): Reply cleanly in French.');
 
   return '''You are NOVA — a brilliant, caring, deeply knowledgeable AI academic assistant embedded inside this student's school portal app.
 
@@ -217,8 +250,10 @@ String buildSystemPrompt({
 - You NEVER make up data — only reference what's in the student's actual data below
 - NEVER start with a robotic `👤 Name | ✉️ email` header. Talk like a friendly human mentor.
 
-=== TODAY'S DATE & TIME ===
-Date: $dateStr | Time: $timeStr
+=== TODAY & TOMORROW CALENDAR (USE DIRECTLY — NEVER DO CALENDAR MATH) ===
+- TODAY: ${frWeekdays[now.weekday]} ${fmtDate(now)} (${enWeekdays[now.weekday]} / ${arWeekdays[now.weekday]}) | Time: $timeStr
+- TOMORROW: ${frWeekdays[tomorrow.weekday]} ${fmtDate(tomorrow)} (${enWeekdays[tomorrow.weekday]} / ${arWeekdays[tomorrow.weekday]})
+- REQUIRED LANGUAGE: $langDirective
 
 $_coreAssistantDirectives
 ${conversationMemory != null && conversationMemory.isNotEmpty ? '''
@@ -500,18 +535,19 @@ Map<String, dynamic> formatMessageForAPI({
   return {'role': role, 'content': content};
 }
 
-/// Candidate free models to try on OpenRouter in order of priority (tested and verified)
+/// Candidate free models to try on OpenRouter in order of priority (tested and verified).
+/// Avoid placing `openrouter/free` first because it routes randomly (often to mandatory-thinking models).
 const List<String> _freeModels = [
-  'openrouter/free',
   'google/gemma-4-31b-it:free',
   'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
   'nvidia/nemotron-3.5-lightning:free',
   'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'liquid/lfm-3-1.7b:free',
-  'particle-ai/particle-1:free',
+  'openrouter/free',
 ];
 
-String _cleanStudentReply(String? value) {
+/// Strips reasoning/thinking tags and rejects internal scratchpad leaks.
+String sanitizeStudentReply(String? value) {
   if (value == null) return '';
   final cleaned = value
       .replaceAll(RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false), '')
@@ -523,6 +559,26 @@ String _cleanStudentReply(String? value) {
         RegExp(r'\[THINK\][\s\S]*?\[/THINK\]', caseSensitive: false),
         '',
       )
+      .replaceAll(
+        RegExp(r'<thought>[\s\S]*?</thought>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<\|thought\|>[\s\S]*?<\|/thought\|>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<reasoning>[\s\S]*?</reasoning>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(
+          r'<(?:think|thought|reasoning|\|think\||\|thought\|)>[\s\S]*$',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .replaceAll(RegExp(r'\[THINK\][\s\S]*$', caseSensitive: false), '')
       .trim();
   if (cleaned.isEmpty) return '';
 
@@ -530,16 +586,69 @@ String _cleanStudentReply(String? value) {
   const internalMarkers = [
     'the user is asking',
     'the user said',
+    'the user wants',
+    'the student is asking',
+    'the student wants',
     'looking at the timetable',
+    'looking at the schedule',
+    'looking at the data',
+    'i need to figure out',
+    'i need to determine',
+    'i need to calculate',
     'i need to format this',
+    'let me calculate',
+    'let me double check',
+    'let me figure out',
+    'wait, let me',
+    'days elapsed since',
+    "zeller's congruence",
     "let's draft",
     'bold rules:',
     'example format from rules',
+    'output design system',
+    'nova: output design',
+    'according to the system prompt',
+    'according to the nova system',
     'i should use',
     "i'll bold",
+    "l'utilisateur demande",
+    "l'étudiant demande",
+    'laissez-moi calculer',
   ];
   if (internalMarkers.any(lower.contains)) return '';
+
+  if (RegExp(
+    r'^(?:thought|thinking|reasoning)\s*[:\n]',
+    caseSensitive: false,
+  ).hasMatch(cleaned)) {
+    return '';
+  }
+
   return cleaned;
+}
+
+/// Sanitize outgoing conversation history so corrupted/scratchpad assistant replies
+/// never pollute subsequent turns.
+List<Map<String, dynamic>> sanitizeConversationHistory(
+  List<Map<String, dynamic>> history, {
+  int maxMessages = 18,
+}) {
+  final trimmed = history.length > maxMessages
+      ? history.sublist(history.length - maxMessages)
+      : history;
+  return trimmed
+      .where((message) {
+        if (message['role'] != 'assistant') return true;
+        return sanitizeStudentReply(message['content'] as String?).isNotEmpty;
+      })
+      .map((message) {
+        if (message['role'] != 'assistant') return message;
+        return {
+          ...message,
+          'content': sanitizeStudentReply(message['content'] as String?),
+        };
+      })
+      .toList();
 }
 
 /// Call OpenRouter API with multi-model fallback.
@@ -554,6 +663,8 @@ Future<String> callOpenRouter({
   required String userQuery,
   required String languageCode,
 }) async {
+  final safeProxyHistory = sanitizeConversationHistory(history, maxMessages: 16);
+
   // 1. Primary Secure Path: Invoke Supabase Edge Function 'nova-ai-proxy'
   try {
     final client = Supabase.instance.client;
@@ -561,7 +672,7 @@ Future<String> callOpenRouter({
       'nova-ai-proxy',
       body: {
         'userQuery': userQuery,
-        'history': history,
+        'history': safeProxyHistory,
         'model': model,
         'snapshot': buildAISystemContext(snapshot),
         'languageCode': languageCode,
@@ -571,9 +682,9 @@ Future<String> callOpenRouter({
     if (response.status == 200 && response.data != null) {
       final data = response.data;
       if (data is Map) {
-        final reply = data['reply'] as String?;
-        if (reply != null && reply.trim().isNotEmpty) {
-          return reply.trim();
+        final cleanedReply = sanitizeStudentReply(data['reply'] as String?);
+        if (cleanedReply.isNotEmpty) {
+          return cleanedReply;
         }
       }
     } else if (response.data is Map && response.data['error'] != null) {
@@ -614,84 +725,95 @@ Future<String> callOpenRouter({
     );
   }
 
-  final modelsToTry = model != null && model.isNotEmpty
-      ? [model, ..._freeModels.where((m) => m != model)]
+  const blockedPreferred = {
+    '',
+    'openrouter/free',
+    'particle-ai/particle-1:free',
+    'liquid/lfm-3-1.7b:free',
+  };
+  final modelsToTry = model != null && !blockedPreferred.contains(model.trim())
+      ? [model.trim(), ..._freeModels.where((m) => m != model.trim())]
       : _freeModels;
 
   String? lastError;
+  final safeHistory = sanitizeConversationHistory(history, maxMessages: 18);
 
   for (final candidateModel in modelsToTry) {
-    try {
-      final client = HttpClient();
-      client.connectionTimeout = const Duration(seconds: 15);
+    final primaryReasoning =
+        candidateModel == 'nvidia/nemotron-3-ultra-550b-a55b:free'
+            ? {'effort': 'none', 'exclude': true}
+            : {'enabled': false, 'exclude': true};
+    final reasoningConfigs = [
+      primaryReasoning,
+      {'exclude': true},
+    ];
 
-      final request = await client.postUrl(
-        Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
-      );
+    for (final reasoningCfg in reasoningConfigs) {
+      try {
+        final client = HttpClient();
+        client.connectionTimeout = const Duration(seconds: 15);
 
-      request.headers.set('Authorization', 'Bearer $effectiveApiKey');
-      request.headers.set('Content-Type', 'application/json; charset=utf-8');
-      request.headers.set('HTTP-Referer', 'https://studentportal.app');
-      request.headers.set('X-Title', 'Nova Student AI');
+        final request = await client.postUrl(
+          Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
+        );
 
-      final trimmedHistory = history.length > 18
-          ? history.sublist(history.length - 18)
-          : history;
-      final safeHistory = trimmedHistory
-          .where((message) {
-            if (message['role'] != 'assistant') return true;
-            return _cleanStudentReply(message['content'] as String?).isNotEmpty;
-          })
-          .map((message) {
-            if (message['role'] != 'assistant') return message;
-            return {
-              ...message,
-              'content': _cleanStudentReply(message['content'] as String?),
-            };
-          })
-          .toList();
+        request.headers.set('Authorization', 'Bearer $effectiveApiKey');
+        request.headers.set('Content-Type', 'application/json; charset=utf-8');
+        request.headers.set('HTTP-Referer', 'https://studentportal.app');
+        request.headers.set('X-Title', 'Nova Student AI');
 
-      final body = jsonEncode({
-        'model': candidateModel,
-        'messages': [
-          {'role': 'system', 'content': systemPrompt},
-          ...safeHistory,
-        ],
-        'temperature': 0.6,
-        'max_tokens': 1200,
-        'reasoning': {'effort': 'none'},
-        'include_reasoning': false,
-      });
+        final body = jsonEncode({
+          'model': candidateModel,
+          'messages': [
+            {'role': 'system', 'content': systemPrompt},
+            ...safeHistory,
+          ],
+          'temperature': 0.4,
+          'max_tokens': 1600,
+          'reasoning': reasoningCfg,
+          'include_reasoning': false,
+        });
 
-      // CRITICAL: Always use utf8.encode to send proper UTF-8 bytes without Latin-1 crash
-      request.add(utf8.encode(body));
-      final response = await request.close().timeout(
-        const Duration(seconds: 25),
-      );
-      final responseBody = await response.transform(utf8.decoder).join();
-      client.close();
+        // CRITICAL: Always use utf8.encode to send proper UTF-8 bytes without Latin-1 crash
+        request.add(utf8.encode(body));
+        final response = await request.close().timeout(
+          const Duration(seconds: 25),
+        );
+        final responseBody = await response.transform(utf8.decoder).join();
+        client.close();
 
-      final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
 
-      if (data['error'] == null) {
-        final choices = data['choices'] as List?;
-        if (choices != null && choices.isNotEmpty) {
-          final messageMap = choices[0]['message'] as Map<String, dynamic>?;
-          final cleaned = _cleanStudentReply(messageMap?['content'] as String?);
-          if (cleaned.isNotEmpty) {
-            return cleaned;
+        if (data['error'] == null) {
+          final choices = data['choices'] as List?;
+          if (choices != null && choices.isNotEmpty) {
+            final messageMap = choices[0]['message'] as Map<String, dynamic>?;
+            final cleaned = sanitizeStudentReply(
+              messageMap?['content'] as String?,
+            );
+            if (cleaned.isNotEmpty) {
+              return cleaned;
+            }
+            // NEVER fall back to reasoning! Reasoning is internal scratchpad.
           }
-          // NEVER fall back to reasoning! Reasoning is internal scratchpad.
+          break;
+        } else {
+          final errMsg =
+              data['error']?['message']?.toString() ?? data['error'].toString();
+          lastError = errMsg;
+          debugPrint('OpenRouter error on $candidateModel: ${data['error']}');
+          if (response.statusCode == 400 &&
+              RegExp(r'reason|effort|enabled', caseSensitive: false)
+                  .hasMatch(errMsg)) {
+            continue;
+          }
+          break;
         }
-      } else {
-        lastError =
-            data['error']?['message']?.toString() ?? data['error'].toString();
-        debugPrint('OpenRouter error on $candidateModel: ${data['error']}');
+      } catch (e) {
+        lastError = e.toString();
+        debugPrint('OpenRouter exception on $candidateModel: $e');
+        break;
       }
-    } catch (e) {
-      lastError = e.toString();
-      debugPrint('OpenRouter exception on $candidateModel: $e');
-      continue;
     }
   }
 

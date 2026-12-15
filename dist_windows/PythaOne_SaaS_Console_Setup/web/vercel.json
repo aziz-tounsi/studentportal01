@@ -1,0 +1,13 @@
+{
+  "headers": [
+    {
+      "source": "/(index\\.html|version\\.json|flutter_bootstrap\\.js|sw\\.js|manifest\\.json)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ]
+}

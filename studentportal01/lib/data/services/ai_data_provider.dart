@@ -765,6 +765,67 @@ String buildAISystemContext(StudentAISnapshot snap) {
     if (sch['email'] != null) sb.writeln('School Email: ${sch['email']}');
   }
 
+  // 1B. Calendar Reference + Today's & Tomorrow's Direct Schedule (zero calendar math)
+  const dayKeyMap = {
+    1: 'monday',
+    2: 'tuesday',
+    3: 'wednesday',
+    4: 'thursday',
+    5: 'friday',
+    6: 'saturday',
+    7: 'sunday',
+  };
+  const dayEnMap = {
+    1: 'Monday',
+    2: 'Tuesday',
+    3: 'Wednesday',
+    4: 'Thursday',
+    5: 'Friday',
+    6: 'Saturday',
+    7: 'Sunday',
+  };
+  const dayArMap = {
+    1: 'الإثنين',
+    2: 'الثلاثاء',
+    3: 'الأربعاء',
+    4: 'الخميس',
+    5: 'الجمعة',
+    6: 'السبت',
+    7: 'الأحد',
+  };
+  final tomorrow = now.add(const Duration(days: 1));
+  final todayKey = dayKeyMap[now.weekday] ?? 'monday';
+  final tomorrowKey = dayKeyMap[tomorrow.weekday] ?? 'tuesday';
+  final todayFr = _capitalizeDay(todayKey);
+  final tomorrowFr = _capitalizeDay(tomorrowKey);
+
+  final todaySchedule = snap.timetable
+      .where((s) => s.dayOfWeek.toLowerCase() == todayKey)
+      .toList()
+    ..sort((a, b) => a.startTime.compareTo(b.startTime));
+  final tomorrowSchedule = snap.timetable
+      .where((s) => s.dayOfWeek.toLowerCase() == tomorrowKey)
+      .toList()
+    ..sort((a, b) => a.startTime.compareTo(b.startTime));
+
+  sb.writeln('\n=== 1B. TODAY & TOMORROW SCHEDULE (DIRECT LOOKUP — DO NOT CALCULATE DATES) ===');
+  sb.writeln('TODAY (Aujourd\'hui / اليوم): $todayFr ${_fmtDate(now)} (${dayEnMap[now.weekday]} / ${dayArMap[now.weekday]})');
+  if (todaySchedule.isEmpty) {
+    sb.writeln('  Today classes: Aucun cours prévu aujourd\'hui.');
+  } else {
+    for (final s in todaySchedule) {
+      sb.writeln('  - ${s.startTime}-${s.endTime}: ${s.subjectName}${s.room != null ? " (Salle: ${s.room})" : ""}${s.teacherName != null ? " [Prof: ${s.teacherName}]" : ""} (${s.sessionType})');
+    }
+  }
+  sb.writeln('TOMORROW (Demain / غداً): $tomorrowFr ${_fmtDate(tomorrow)} (${dayEnMap[tomorrow.weekday]} / ${dayArMap[tomorrow.weekday]})');
+  if (tomorrowSchedule.isEmpty) {
+    sb.writeln('  Tomorrow classes: Aucun cours prévu demain.');
+  } else {
+    for (final s in tomorrowSchedule) {
+      sb.writeln('  - ${s.startTime}-${s.endTime}: ${s.subjectName}${s.room != null ? " (Salle: ${s.room})" : ""}${s.teacherName != null ? " [Prof: ${s.teacherName}]" : ""} (${s.sessionType})');
+    }
+  }
+
   // 2. TODAY & NEXT CLASS
   sb.writeln('\n=== 2. NEXT / CURRENT CLASS (INSTANT DIRECT LOOKUP) ===');
   if (nextClass != null) {

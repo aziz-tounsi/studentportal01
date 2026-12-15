@@ -9,6 +9,7 @@ import '../../providers/student_context_provider.dart';
 import '../../providers/suggestions_provider.dart';
 import '../../widgets/bubble_nav_bar.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../data/models/document_model.dart';
 import '../../../data/services/offline_cache_service.dart';
 import '../../../data/services/student_seen_service.dart';
 import '../documents/documents_screen.dart';
@@ -133,6 +134,12 @@ class _RealtimeNotificationWrapperState
     final auth = ref.read(authProvider);
     final ctx = ref.read(studentContextProvider).valueOrNull;
     return ctx?.classId ?? auth.enrollment?.classId;
+  }
+
+  String? get _currentGroupId {
+    final auth = ref.read(authProvider);
+    final ctx = ref.read(studentContextProvider).valueOrNull;
+    return ctx?.groupId ?? auth.enrollment?.groupId;
   }
 
   void _setupRealtime() {
@@ -416,25 +423,13 @@ class _RealtimeNotificationWrapperState
             return;
           }
 
-          final myClassId = _currentClassId;
-          final recClassId = record['class_id']?.toString();
-          if (myClassId != null &&
-              recClassId != null &&
-              recClassId.isNotEmpty &&
-              recClassId != myClassId) {
+          final doc = DocumentModel.fromJson(record);
+          if (!doc.isVisibleToStudent(
+            userId: userId,
+            classId: _currentClassId,
+            groupId: _currentGroupId,
+          )) {
             return;
-          }
-
-          final desc = record['description']?.toString() ?? '';
-          final studentMatch =
-              RegExp(r'\[Student:\s*([^|\]]+)').firstMatch(desc);
-          if (studentMatch != null) {
-            final targetStudentId = studentMatch.group(1)?.trim();
-            if (targetStudentId != null &&
-                targetStudentId.isNotEmpty &&
-                targetStudentId != userId) {
-              return;
-            }
           }
 
           debugPrint('Realtime Shell: documents updated -> refreshing');
@@ -446,11 +441,7 @@ class _RealtimeNotificationWrapperState
             final rawTitle = record['title']?.toString().trim() ?? '';
             final title =
                 'Nouveau document : ${rawTitle.isNotEmpty ? rawTitle : 'Document'}';
-            final cleanDesc = desc
-                .replaceAll(RegExp(r'\[Semestre:\s*\d+\]'), '')
-                .replaceAll(RegExp(r'\[Student:\s*[^\]]+\]'), '')
-                .replaceAll(RegExp(r'\[Type:\s*[^\]]+\]'), '')
-                .trim();
+            final cleanDesc = doc.cleanDescription ?? '';
             final message = cleanDesc.isNotEmpty
                 ? cleanDesc
                 : 'Un nouveau document a été partagé.';
@@ -531,6 +522,7 @@ class _RealtimeNotificationWrapperState
           LocalNotificationService.syncDeviceToken(userId);
         }
         if (!mounted) return;
+        unawaited(ref.read(authProvider.notifier).checkAccessStatusSilently());
         ref.invalidate(semestersProvider);
         ref.invalidate(schoolProvider);
         ref.invalidate(globalAnnouncementsProvider);

@@ -9,6 +9,7 @@ import 'core/theme/console_theme.dart';
 import 'presentation/screens/login_screen.dart';
 import 'presentation/screens/console_dashboard_screen.dart';
 import 'presentation/screens/school_profile_screen.dart';
+import 'presentation/widgets/pwa_controls.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -132,6 +133,14 @@ class PlatformConsoleApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ConsoleTheme.lightTheme,
       routerConfig: _router,
+      builder: (context, child) {
+        return Column(
+          children: [
+            const PwaUpdateBanner(),
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        );
+      },
     );
   }
 }

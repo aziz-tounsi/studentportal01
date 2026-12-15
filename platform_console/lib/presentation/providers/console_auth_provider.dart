@@ -41,6 +41,8 @@ class ConsoleAuthState {
 class ConsoleAuthNotifier extends Notifier<ConsoleAuthState> {
   SupabaseClient get _supabase => Supabase.instance.client;
   ConsoleAuthState _currentState = ConsoleAuthState();
+  String? _pendingAuthError;
+  Future<void>? _loadUserDataFuture;
 
   void _setState(ConsoleAuthState newState) {
     _currentState = newState;
@@ -53,17 +55,10 @@ class ConsoleAuthNotifier extends Notifier<ConsoleAuthState> {
   ConsoleAuthState build() {
     final user = _supabase.auth.currentUser;
     _currentState = ConsoleAuthState(
-      isLoading: false,
-      isInitialized: true,
-      isAuthenticated: user != null,
-      user: user != null
-          ? {
-              'id': user.id,
-              'email': user.email,
-              'full_name': user.userMetadata?['full_name'] ?? 'Super Admin',
-              'role': 'super_admin',
-            }
-          : null,
+      isLoading: user != null,
+      isInitialized: user == null,
+      isAuthenticated: false,
+      user: null,
     );
     _init();
     return _currentState;
@@ -74,66 +69,114 @@ class ConsoleAuthNotifier extends Notifier<ConsoleAuthState> {
       if (data.event == AuthChangeEvent.signedIn ||
           data.event == AuthChangeEvent.initialSession) {
         _loadUserData();
-        ref.read(platformProvider.notifier).loadAll();
       } else if (data.event == AuthChangeEvent.signedOut) {
-        _setState(ConsoleAuthState(isInitialized: true, isAuthenticated: false));
+        final err = _pendingAuthError;
+        _pendingAuthError = null;
+        _setState(ConsoleAuthState(
+          isInitialized: true,
+          isAuthenticated: false,
+          errorMessage: err,
+        ));
       }
     });
 
     if (_supabase.auth.currentSession != null) {
       _loadUserData();
-      ref.read(platformProvider.notifier).loadAll();
     }
   }
 
-  Future<void> _loadUserData() async {
+  Future<void> _loadUserData() {
+    final existing = _loadUserDataFuture;
+    if (existing != null) return existing;
+    final future = _performLoadUserData().whenComplete(() {
+      _loadUserDataFuture = null;
+    });
+    _loadUserDataFuture = future;
+    return future;
+  }
+
+  Future<void> _rejectWithError(String rejectMessage) async {
+    _pendingAuthError = rejectMessage;
+    try {
+      await _supabase.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {}
+    _pendingAuthError = null;
+    _setState(ConsoleAuthState(
+      isLoading: false,
+      isInitialized: true,
+      isAuthenticated: false,
+      user: null,
+      errorMessage: rejectMessage,
+    ));
+  }
+
+  Future<void> _performLoadUserData() async {
     final user = _supabase.auth.currentUser;
     if (user == null) {
-      _setState(ConsoleAuthState(isInitialized: true, isAuthenticated: false));
+      _setState(ConsoleAuthState(
+        isInitialized: true,
+        isAuthenticated: false,
+        errorMessage: _pendingAuthError ?? _currentState.errorMessage,
+      ));
       return;
     }
     try {
-      final resp = await _supabase
-          .from('users')
-          .select('id, full_name, email, role')
-          .eq('id', user.id)
-          .maybeSingle();
+      Map<String, dynamic>? resp;
+      try {
+        resp = await _supabase
+            .from('users')
+            .select('id, full_name, email, role')
+            .eq('id', user.id)
+            .maybeSingle();
+      } catch (queryErr) {
+        // If security_pre_request_guard raises PT401, check whitelisted status RPC
+        try {
+          final status = await _supabase.rpc('check_user_access_status');
+          if (status is Map) {
+            final reason = status['reason']?.toString();
+            if (reason == 'user_not_found') {
+              await _rejectWithError(
+                'Accès refusé : aucun profil Super Admin trouvé dans public.users pour ${user.email ?? user.id}.',
+              );
+              return;
+            }
+            if (reason == 'user_suspended') {
+              await _rejectWithError('Accès refusé : ce compte utilisateur est suspendu.');
+              return;
+            }
+          }
+        } catch (_) {}
+        rethrow;
+      }
+
+      final role = resp?['role']?.toString();
+      if (resp == null || role != 'super_admin') {
+        final rejectMessage = resp == null
+            ? 'Accès refusé : aucun profil Super Admin trouvé dans public.users pour ${user.email ?? user.id}.'
+            : 'Accès refusé : un compte Super Admin (super_admin) est requis (rôle actuel : ${role ?? 'inconnu'}).';
+        await _rejectWithError(rejectMessage);
+        return;
+      }
 
       _setState(_currentState.copyWith(
         isLoading: false,
         isInitialized: true,
         isAuthenticated: true,
-        user: resp ?? {
-          'id': user.id,
-          'email': user.email,
-          'full_name': user.userMetadata?['full_name'] ?? 'Super Admin',
-          'role': 'super_admin',
-        },
+        user: resp,
         errorMessage: null,
       ));
+      ref.read(platformProvider.notifier).loadAll();
     } catch (e) {
-      _setState(_currentState.copyWith(
-        isLoading: false,
-        isInitialized: true,
-        isAuthenticated: true,
-        user: {
-          'id': user.id,
-          'email': user.email,
-          'full_name': user.userMetadata?['full_name'] ?? 'Super Admin',
-          'role': 'super_admin',
-        },
-      ));
+      await _rejectWithError('Impossible de vérifier les droits Super Admin : $e');
     }
   }
 
   Future<bool> signIn(String email, String password) async {
+    _pendingAuthError = null;
     _setState(_currentState.copyWith(isLoading: true, errorMessage: null));
     try {
       await _supabase.auth.signInWithPassword(email: email, password: password);
       await _loadUserData();
-      if (_currentState.isAuthenticated) {
-        ref.read(platformProvider.notifier).loadAll();
-      }
       return _currentState.isAuthenticated;
     } on AuthException catch (e) {
       _setState(
@@ -147,6 +190,7 @@ class ConsoleAuthNotifier extends Notifier<ConsoleAuthState> {
   }
 
   Future<void> signOut({bool global = false}) async {
+    _pendingAuthError = null;
     try {
       await _supabase.auth.signOut(
         scope: global ? SignOutScope.global : SignOutScope.local,

@@ -108,9 +108,17 @@ Widget _skeletonKpiRow(int count) {
               children: [
                 Row(
                   children: [
-                    ConsoleSkeletonBox(width: 38, height: 38, borderRadius: 10),
-                    Spacer(),
-                    ConsoleSkeletonBox(width: 56, height: 22, borderRadius: 11),
+                    Flexible(
+                      child: ConsoleSkeletonBox(width: 38, height: 38, borderRadius: 10),
+                    ),
+                    SizedBox(width: 8),
+                    Flexible(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: ConsoleSkeletonBox(width: 56, height: 22, borderRadius: 11),
+                      ),
+                    ),
                   ],
                 ),
                 SizedBox(height: 16),

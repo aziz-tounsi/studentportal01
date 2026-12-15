@@ -1063,13 +1063,14 @@ class _ConsoleDashboardScreenState
                                     .read(platformProvider.notifier)
                                     .toggleSchoolStatus(s['id'], !isActive);
                                 if (!mounted) return;
+                                final errMsg = ref.read(platformProvider).errorMessage;
                                 messenger.showSnackBar(
                                   SnackBar(
                                     content: Text(ok
                                         ? (isActive
                                             ? 'Établissement suspendu.'
                                             : 'Établissement réactivé !')
-                                        : 'Erreur lors du changement de statut.'),
+                                        : (errMsg ?? 'Erreur lors du changement de statut.')),
                                     backgroundColor: ok
                                         ? (isActive ? ConsoleColors.warning : ConsoleColors.success)
                                         : ConsoleColors.error,

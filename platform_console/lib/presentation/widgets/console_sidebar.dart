@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/localization/console_translations.dart';
 import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
+import 'pwa_controls.dart';
 
 // ═══════════════════════════════════════════════════════════════════
 // ░░░  AURORA GLASS — Super Admin Sidebar Navigation  ░░░
@@ -225,6 +226,7 @@ class ConsoleSidebar extends ConsumerWidget {
                   ),
                 ),
               ),
+              const PwaSidebarActions(),
               // Bottom Logout Button (matching Admin Dashboard exactly)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),

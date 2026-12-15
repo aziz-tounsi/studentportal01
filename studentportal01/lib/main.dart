@@ -54,6 +54,8 @@ void main() {
       // Initialize persistent offline cache
       await OfflineCacheService.instance.init();
 
+      ProviderContainer? providerContainer;
+
       // Initialize Supabase with correlated security & tracing client
       await Supabase.initialize(
         url: SupabaseConfig.url,
@@ -63,9 +65,16 @@ void main() {
           appSurface: 'student_portal',
           onForceDisconnect: (reason) {
             debugPrint('[SECURITY] Student Portal forced disconnect: $reason');
+            Future.microtask(() {
+              providerContainer
+                  ?.read(authProvider.notifier)
+                  .handleServerRevocation(reason);
+            });
           },
         ),
       );
+
+      providerContainer = ProviderContainer();
 
       // Initialize native local notifications for system alerts
       await LocalNotificationService.init();
@@ -87,8 +96,9 @@ void main() {
       ]);
 
       runApp(
-        const ProviderScope(
-          child: StudentPortalApp(),
+        UncontrolledProviderScope(
+          container: providerContainer,
+          child: const StudentPortalApp(),
         ),
       );
     },

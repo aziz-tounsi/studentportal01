@@ -517,7 +517,7 @@ class PlatformNotifier extends Notifier<PlatformState> {
       await loadAll();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Erreur mise à jour logo: $e');
+      _setErrorMessage('Erreur mise à jour logo: ${_formatMutationError(e)}');
       return false;
     }
   }
@@ -823,6 +823,34 @@ class PlatformNotifier extends Notifier<PlatformState> {
     }
   }
 
+  void _setErrorMessage(String message) {
+    _currentState = _currentState.copyWith(errorMessage: message);
+    try {
+      state = _currentState;
+    } catch (_) {}
+  }
+
+  String _formatMutationError(Object error) {
+    if (error is PostgrestException) {
+      final parts = <String>[
+        error.message,
+        if (error.details != null && error.details.toString().trim().isNotEmpty)
+          error.details.toString(),
+      ];
+      return parts.join(' — ');
+    }
+    return error.toString();
+  }
+
+  bool _isMissingRpcError(Object error) {
+    if (error is! PostgrestException) return false;
+    final msg = error.message.toLowerCase();
+    return error.code == 'PGRST202' ||
+        error.code == '42883' ||
+        msg.contains('could not find the function') ||
+        msg.contains('does not exist');
+  }
+
   Future<bool> toggleSchoolStatus(String schoolId, bool isActive) async {
     return updateSchoolSubscriptionStatus(
       schoolId,
@@ -835,25 +863,54 @@ class PlatformNotifier extends Notifier<PlatformState> {
     String subscriptionStatus,
   ) async {
     try {
-      final isSuspended = subscriptionStatus == 'suspended';
-      await _supabase.from('schools').update({
-        'is_active': !isSuspended,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', schoolId);
+      final isSuspended =
+          subscriptionStatus == 'suspended' || subscriptionStatus == 'cancelled';
+      bool rpcSucceeded = false;
 
-      await _supabase.from('school_subscriptions').update({
-        'status': subscriptionStatus,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('school_id', schoolId);
+      try {
+        final rpcRes = await _supabase.rpc('super_admin_set_school_status', params: {
+          'p_school_id': schoolId,
+          'p_subscription_status': subscriptionStatus,
+        });
+        if (rpcRes is Map) {
+          if (rpcRes['success'] == true) {
+            rpcSucceeded = true;
+          } else {
+            _setErrorMessage(
+              rpcRes['error']?.toString() ?? 'Erreur statut abonnement.',
+            );
+            return false;
+          }
+        }
+      } catch (rpcErr) {
+        if (!_isMissingRpcError(rpcErr)) {
+          _setErrorMessage('Erreur statut abonnement: ${_formatMutationError(rpcErr)}');
+          return false;
+        }
+        debugPrint('[Console] RPC super_admin_set_school_status not deployed yet, using table fallback.');
+      }
 
-      await _supabase.from('ai_school_quotas').update({
-        'kill_switch_enabled': isSuspended,
-      }).eq('school_id', schoolId);
+      if (!rpcSucceeded) {
+        await _supabase.from('schools').update({
+          'is_active': !isSuspended,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', schoolId);
+
+        await _supabase.from('school_subscriptions').update({
+          'status': subscriptionStatus,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('school_id', schoolId);
+
+        await _supabase.from('ai_school_quotas').update({
+          'kill_switch_enabled': isSuspended,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('school_id', schoolId);
+      }
 
       await loadAll();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Erreur statut abonnement: $e');
+      _setErrorMessage('Erreur statut abonnement: ${_formatMutationError(e)}');
       return false;
     }
   }
@@ -869,9 +926,12 @@ class PlatformNotifier extends Notifier<PlatformState> {
         await loadAll();
         return true;
       }
+      _setErrorMessage(
+        (res is Map ? res['error']?.toString() : null) ?? 'Échec validation paiement.',
+      );
       return false;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Erreur validation: $e');
+      _setErrorMessage('Erreur validation: ${_formatMutationError(e)}');
       return false;
     }
   }
@@ -885,7 +945,7 @@ class PlatformNotifier extends Notifier<PlatformState> {
       await loadAll();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Erreur kill-switch: $e');
+      _setErrorMessage('Erreur kill-switch: ${_formatMutationError(e)}');
       return false;
     }
   }
@@ -938,7 +998,7 @@ class PlatformNotifier extends Notifier<PlatformState> {
       await loadAll();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Erreur: $e');
+      _setErrorMessage('Erreur: ${_formatMutationError(e)}');
       return false;
     }
   }

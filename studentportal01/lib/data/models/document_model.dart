@@ -30,6 +30,35 @@ class DocumentTypeHelper {
   }
 }
 
+class DocumentRecipientStudent {
+  final String id;
+  final String name;
+  final String? code;
+
+  const DocumentRecipientStudent({
+    required this.id,
+    required this.name,
+    this.code,
+  });
+
+  String serialize() => '$id|$name|${code ?? ''}';
+
+  static DocumentRecipientStudent? tryParse(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parts = trimmed.split('|');
+    final id = parts.isNotEmpty ? parts[0].trim() : '';
+    if (id.isEmpty) return null;
+    final name = parts.length > 1 && parts[1].trim().isNotEmpty
+        ? parts[1].trim()
+        : 'Étudiant';
+    final code = parts.length > 2 && parts[2].trim().isNotEmpty
+        ? parts[2].trim()
+        : null;
+    return DocumentRecipientStudent(id: id, name: name, code: code);
+  }
+}
+
 class DocumentModel {
   final String id;
   final String schoolId;
@@ -46,6 +75,10 @@ class DocumentModel {
   final String? studentId;
   final String? studentName;
   final String? studentCode;
+  final String? groupId;
+  final String? groupName;
+  final String? groupClassName;
+  final List<DocumentRecipientStudent> targetStudents;
   final DateTime createdAt;
 
   DocumentModel({
@@ -64,6 +97,10 @@ class DocumentModel {
     this.studentId,
     this.studentName,
     this.studentCode,
+    this.groupId,
+    this.groupName,
+    this.groupClassName,
+    this.targetStudents = const [],
     required this.createdAt,
   });
 
@@ -73,8 +110,12 @@ class DocumentModel {
       RegExp(r'\[Type:\s*([^\]]+)\]', caseSensitive: false);
   static final RegExp _studentTagRegex =
       RegExp(r'\[Student:\s*([^\]]+)\]', caseSensitive: false);
+  static final RegExp _studentsTagRegex =
+      RegExp(r'\[Students:\s*([^\]]+)\]', caseSensitive: false);
+  static final RegExp _groupTagRegex =
+      RegExp(r'\[Group:\s*([^\]]+)\]', caseSensitive: false);
   static final RegExp _allMetaTagsRegex =
-      RegExp(r'\s*\[(?:Semestre|Type|Student):\s*[^\]]*\]', caseSensitive: false);
+      RegExp(r'\s*\[(?:Semestre|Type|Student|Students|Group):\s*[^\]]*\]', caseSensitive: false);
 
   factory DocumentModel.fromJson(Map<String, dynamic> json) {
     final rawDescription = json['description'] as String?;
@@ -103,19 +144,70 @@ class DocumentModel {
     String? parsedStudentId = json['student_id'] as String?;
     String? parsedStudentName = json['student_name'] as String?;
     String? parsedStudentCode = json['student_code'] as String?;
-    if ((parsedStudentId == null || parsedStudentId.isEmpty) &&
-        rawDescription != null) {
-      final studentMatch = _studentTagRegex.firstMatch(rawDescription);
-      if (studentMatch != null) {
-        final parts = (studentMatch.group(1) ?? '').split('|');
+    final parsedTargetStudents = <DocumentRecipientStudent>[];
+
+    if (rawDescription != null) {
+      final studentsMatch = _studentsTagRegex.firstMatch(rawDescription);
+      if (studentsMatch != null) {
+        final rawEntries = (studentsMatch.group(1) ?? '').split(';;');
+        for (final entry in rawEntries) {
+          final parsed = DocumentRecipientStudent.tryParse(entry);
+          if (parsed != null &&
+              !parsedTargetStudents.any((s) => s.id == parsed.id)) {
+            parsedTargetStudents.add(parsed);
+          }
+        }
+      }
+
+      if ((parsedStudentId == null || parsedStudentId.isEmpty)) {
+        final studentMatch = _studentTagRegex.firstMatch(rawDescription);
+        if (studentMatch != null) {
+          final parts = (studentMatch.group(1) ?? '').split('|');
+          if (parts.isNotEmpty && parts[0].trim().isNotEmpty) {
+            parsedStudentId = parts[0].trim();
+          }
+          if (parts.length > 1 && parts[1].trim().isNotEmpty) {
+            parsedStudentName = parts[1].trim();
+          }
+          if (parts.length > 2 && parts[2].trim().isNotEmpty) {
+            parsedStudentCode = parts[2].trim();
+          }
+        }
+      }
+    }
+
+    if (parsedStudentId != null &&
+        parsedStudentId.isNotEmpty &&
+        !parsedTargetStudents.any((s) => s.id == parsedStudentId)) {
+      parsedTargetStudents.insert(
+        0,
+        DocumentRecipientStudent(
+          id: parsedStudentId,
+          name: parsedStudentName ?? 'Étudiant',
+          code: parsedStudentCode,
+        ),
+      );
+    } else if (parsedStudentId == null && parsedTargetStudents.length == 1) {
+      parsedStudentId = parsedTargetStudents.first.id;
+      parsedStudentName = parsedTargetStudents.first.name;
+      parsedStudentCode = parsedTargetStudents.first.code;
+    }
+
+    String? parsedGroupId = json['group_id']?.toString();
+    String? parsedGroupName;
+    String? parsedGroupClassName;
+    if (rawDescription != null) {
+      final groupMatch = _groupTagRegex.firstMatch(rawDescription);
+      if (groupMatch != null) {
+        final parts = (groupMatch.group(1) ?? '').split('|');
         if (parts.isNotEmpty && parts[0].trim().isNotEmpty) {
-          parsedStudentId = parts[0].trim();
+          parsedGroupId ??= parts[0].trim();
         }
         if (parts.length > 1 && parts[1].trim().isNotEmpty) {
-          parsedStudentName = parts[1].trim();
+          parsedGroupName = parts[1].trim();
         }
         if (parts.length > 2 && parts[2].trim().isNotEmpty) {
-          parsedStudentCode = parts[2].trim();
+          parsedGroupClassName = parts[2].trim();
         }
       }
     }
@@ -141,6 +233,10 @@ class DocumentModel {
       studentId: parsedStudentId,
       studentName: parsedStudentName,
       studentCode: parsedStudentCode,
+      groupId: parsedGroupId,
+      groupName: parsedGroupName,
+      groupClassName: parsedGroupClassName,
+      targetStudents: parsedTargetStudents,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -182,13 +278,20 @@ class DocumentModel {
     return cleaned.isEmpty ? null : cleaned;
   }
 
-  /// Enforces per-student, per-class, or school-wide visibility rules:
-  /// - Dedicated `[Student: id|...]` doc -> only that student sees it
+  /// Enforces per-student, multi-student group, academic class-group,
+  /// per-class, or school-wide visibility rules:
+  /// - Dedicated `[Students: ...]` or `[Student: id|...]` doc -> only those students see it
+  /// - Academic group doc (`[Group: groupId|...]`) -> only students enrolled in that group see it
   /// - Class doc (`classId != null`) -> only students in that class see it
   /// - Otherwise -> school-wide document visible to all students in the school
-  bool isVisibleToStudent({String? userId, String? classId}) {
-    if (studentId != null && studentId!.isNotEmpty) {
-      return userId != null && userId == studentId;
+  bool isVisibleToStudent({String? userId, String? classId, String? groupId}) {
+    if (targetStudents.isNotEmpty || (studentId != null && studentId!.isNotEmpty)) {
+      if (userId == null || userId.isEmpty) return false;
+      if (studentId == userId) return true;
+      return targetStudents.any((s) => s.id == userId);
+    }
+    if (this.groupId != null && this.groupId!.isNotEmpty) {
+      return groupId != null && groupId == this.groupId;
     }
     if (this.classId != null && this.classId!.isNotEmpty) {
       return classId != null && classId == this.classId;

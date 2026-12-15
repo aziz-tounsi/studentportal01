@@ -69,8 +69,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   String _getUserFriendlyErrorMessage(String? rawError, bool accessDenied) {
+    if (rawError != null &&
+        (rawError.contains('public.users') ||
+            rawError.contains('suspendu') ||
+            rawError.contains('current role'))) {
+      return rawError;
+    }
     if (accessDenied) {
-      return 'Access restricted. You need administrator privileges to sign in.';
+      return rawError?.isNotEmpty == true
+          ? rawError!
+          : 'Access restricted. You need administrator privileges to sign in.';
     }
     if (rawError == null || rawError.isEmpty) {
       return 'Unable to sign in. Please verify your credentials and try again.';

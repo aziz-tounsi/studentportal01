@@ -43,6 +43,35 @@ class AcademicDocumentType {
   }
 }
 
+class DocumentRecipientStudent {
+  final String id;
+  final String name;
+  final String? code;
+
+  const DocumentRecipientStudent({
+    required this.id,
+    required this.name,
+    this.code,
+  });
+
+  String serialize() => '$id|$name|${code ?? ''}';
+
+  static DocumentRecipientStudent? tryParse(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parts = trimmed.split('|');
+    final id = parts.isNotEmpty ? parts[0].trim() : '';
+    if (id.isEmpty) return null;
+    final name = parts.length > 1 && parts[1].trim().isNotEmpty
+        ? parts[1].trim()
+        : 'Étudiant';
+    final code = parts.length > 2 && parts[2].trim().isNotEmpty
+        ? parts[2].trim()
+        : null;
+    return DocumentRecipientStudent(id: id, name: name, code: code);
+  }
+}
+
 class Document {
   final String id;
   final String schoolId;
@@ -58,11 +87,15 @@ class Document {
   final String? fileType;
   final DateTime createdAt;
   final String? className;
-  
-  // Dedicated student metadata
+
+  // Dedicated student / multi-student / class-group metadata
   final String? studentId;
   final String? studentName;
   final String? studentCode;
+  final String? groupId;
+  final String? groupName;
+  final String? groupClassName;
+  final List<DocumentRecipientStudent> targetStudents;
 
   Document({
     required this.id,
@@ -82,6 +115,10 @@ class Document {
     this.studentId,
     this.studentName,
     this.studentCode,
+    this.groupId,
+    this.groupName,
+    this.groupClassName,
+    this.targetStudents = const [],
   });
 
   Document copyWith({
@@ -102,6 +139,10 @@ class Document {
     String? studentId,
     String? studentName,
     String? studentCode,
+    String? groupId,
+    String? groupName,
+    String? groupClassName,
+    List<DocumentRecipientStudent>? targetStudents,
   }) => Document(
     id: id ?? this.id,
     schoolId: schoolId ?? this.schoolId,
@@ -120,22 +161,50 @@ class Document {
     studentId: studentId ?? this.studentId,
     studentName: studentName ?? this.studentName,
     studentCode: studentCode ?? this.studentCode,
+    groupId: groupId ?? this.groupId,
+    groupName: groupName ?? this.groupName,
+    groupClassName: groupClassName ?? this.groupClassName,
+    targetStudents: targetStudents ?? this.targetStudents,
   );
 
-  bool get isStudentDedicated => studentId != null && studentId!.isNotEmpty;
+  bool get isMultiStudent => targetStudents.length > 1;
+  bool get isGroupDedicated => groupId != null && groupId!.isNotEmpty;
+  bool get isStudentDedicated =>
+      !isMultiStudent && studentId != null && studentId!.isNotEmpty;
+
+  String get targetLabel {
+    if (isMultiStudent) {
+      return 'Groupe (${targetStudents.length} élèves)';
+    }
+    if (isStudentDedicated) {
+      return studentName ?? 'Étudiant';
+    }
+    if (isGroupDedicated) {
+      final cls = className ?? groupClassName;
+      return cls != null && cls.isNotEmpty
+          ? '$cls • ${groupName ?? 'Groupe'}'
+          : (groupName ?? 'Groupe');
+    }
+    if (className != null && className!.isNotEmpty) {
+      return className!;
+    }
+    return 'Toute l\'école';
+  }
 
   String get cleanDescription {
     if (description == null) return '';
     var text = description!;
     text = text.replaceAll(RegExp(r'\[Semestre:\s*\d+\]'), '');
     text = text.replaceAll(RegExp(r'\[Student:\s*[^\]]+\]'), '');
+    text = text.replaceAll(RegExp(r'\[Students:\s*[^\]]+\]'), '');
+    text = text.replaceAll(RegExp(r'\[Group:\s*[^\]]+\]'), '');
     text = text.replaceAll(RegExp(r'\[Type:\s*[^\]]+\]'), '');
     return text.trim();
   }
 
   factory Document.fromJson(Map<String, dynamic> json) {
     final rawDesc = json['description']?.toString() ?? '';
-    
+
     // Parse semester from description or title or fallback to 1
     int sem = 1;
     final semMatch = RegExp(r'\[Semestre:\s*(\d+)\]').firstMatch(rawDesc);
@@ -148,7 +217,19 @@ class Document {
       }
     }
 
-    // Parse student metadata: [Student: id | name | code]
+    // Parse multi-student list: [Students: id|name|code;;id2|name2|code2]
+    final targetStudents = <DocumentRecipientStudent>[];
+    final multiMatch = RegExp(r'\[Students:\s*([^\]]+)\]').firstMatch(rawDesc);
+    if (multiMatch != null) {
+      for (final rawEntry in (multiMatch.group(1) ?? '').split(';;')) {
+        final parsed = DocumentRecipientStudent.tryParse(rawEntry);
+        if (parsed != null && !targetStudents.any((s) => s.id == parsed.id)) {
+          targetStudents.add(parsed);
+        }
+      }
+    }
+
+    // Parse single student metadata: [Student: id | name | code]
     String? sId;
     String? sName;
     String? sCode;
@@ -159,6 +240,30 @@ class Document {
       sCode = studMatch.group(3)?.trim();
       if (sName != null && sName.isEmpty) sName = null;
       if (sCode != null && sCode.isEmpty) sCode = null;
+      if (sId != null && sId.isNotEmpty && !targetStudents.any((s) => s.id == sId)) {
+        targetStudents.insert(
+          0,
+          DocumentRecipientStudent(id: sId, name: sName ?? 'Étudiant', code: sCode),
+        );
+      }
+    } else if (targetStudents.length == 1) {
+      sId = targetStudents.first.id;
+      sName = targetStudents.first.name;
+      sCode = targetStudents.first.code;
+    }
+
+    // Parse academic class group: [Group: groupId|groupName|className]
+    String? gId;
+    String? gName;
+    String? gClassName;
+    final groupMatch = RegExp(r'\[Group:\s*([^\|\]]+)\|?([^\|\]]*)\|?([^\]]*)\]').firstMatch(rawDesc);
+    if (groupMatch != null) {
+      gId = groupMatch.group(1)?.trim();
+      gName = groupMatch.group(2)?.trim();
+      gClassName = groupMatch.group(3)?.trim();
+      if (gId != null && gId.isEmpty) gId = null;
+      if (gName != null && gName.isEmpty) gName = null;
+      if (gClassName != null && gClassName.isEmpty) gClassName = null;
     }
 
     // Parse custom UI type tag: [Type: specific_type]
@@ -188,10 +293,14 @@ class Document {
       mimeType: json['mime_type']?.toString(),
       fileType: ext ?? 'PDF',
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
-      className: json['classes']?['name']?.toString(),
+      className: json['classes']?['name']?.toString() ?? gClassName,
       studentId: sId,
       studentName: sName,
       studentCode: sCode,
+      groupId: gId,
+      groupName: gName,
+      groupClassName: gClassName,
+      targetStudents: targetStudents,
     );
   }
 }
@@ -231,14 +340,26 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? studentId,
     String? studentName,
     String? studentCode,
+    String? groupId,
+    String? groupName,
+    String? groupClassName,
+    List<DocumentRecipientStudent>? students,
   }) {
     final buffer = StringBuffer(userDescription?.trim() ?? '');
     buffer.write('\n[Semestre: $semester]');
     if (uiType != null && uiType.isNotEmpty) {
       buffer.write(' [Type: $uiType]');
     }
-    if (studentId != null && studentId.isNotEmpty) {
+    if (students != null && students.length > 1) {
+      final encoded = students.map((s) => s.serialize()).join(';;');
+      buffer.write(' [Students: $encoded]');
+    } else if (students != null && students.length == 1) {
+      final s = students.first;
+      buffer.write(' [Student: ${s.serialize()}]');
+    } else if (studentId != null && studentId.isNotEmpty) {
       buffer.write(' [Student: $studentId|${studentName ?? ''}|${studentCode ?? ''}]');
+    } else if (groupId != null && groupId.isNotEmpty) {
+      buffer.write(' [Group: $groupId|${groupName ?? ''}|${groupClassName ?? ''}]');
     }
     return buffer.toString().trim();
   }
@@ -256,6 +377,10 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? studentId,
     String? studentName,
     String? studentCode,
+    String? groupId,
+    String? groupName,
+    String? groupClassName,
+    List<DocumentRecipientStudent>? students,
   }) async {
     final supabase = SupabaseConfig.client;
     final user = supabase.auth.currentUser;
@@ -274,6 +399,10 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
       studentId: studentId,
       studentName: studentName,
       studentCode: studentCode,
+      groupId: groupId,
+      groupName: groupName,
+      groupClassName: groupClassName,
+      students: students,
     );
 
     final inserted = await supabase
@@ -313,6 +442,10 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? studentId,
     String? studentName,
     String? studentCode,
+    String? groupId,
+    String? groupName,
+    String? groupClassName,
+    List<DocumentRecipientStudent>? students,
   }) async {
     if (files.isEmpty) return;
     final supabase = SupabaseConfig.client;
@@ -332,6 +465,10 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
       studentId: studentId,
       studentName: studentName,
       studentCode: studentCode,
+      groupId: groupId,
+      groupName: groupName,
+      groupClassName: groupClassName,
+      students: students,
     );
 
     final rows = files.map((f) => {
@@ -372,6 +509,10 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? studentId,
     String? studentName,
     String? studentCode,
+    String? groupId,
+    String? groupName,
+    String? groupClassName,
+    List<DocumentRecipientStudent>? students,
   }) async {
     final supabase = SupabaseConfig.client;
     final dbCategory = AcademicDocumentType.toDbCategory(category);
@@ -382,25 +523,49 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
       studentId: studentId,
       studentName: studentName,
       studentCode: studentCode,
+      groupId: groupId,
+      groupName: groupName,
+      groupClassName: groupClassName,
+      students: students,
     );
+
+    final effectiveStudents = students ??
+        (studentId != null && studentId.isNotEmpty
+            ? [
+                DocumentRecipientStudent(
+                  id: studentId,
+                  name: studentName ?? 'Étudiant',
+                  code: studentCode,
+                ),
+              ]
+            : const <DocumentRecipientStudent>[]);
 
     final previous = state.value;
     state.whenData((s) {
       final updatedList = s.documents.map((doc) {
         if (doc.id == id) {
-          return doc.copyWith(
+          return Document(
+            id: doc.id,
+            schoolId: doc.schoolId,
+            classId: classId,
             title: title,
             description: formattedDesc,
-            fileUrl: fileUrl,
-            fileName: fileName,
-            fileSize: fileSize,
-            mimeType: mimeType,
-            classId: classId,
             category: category,
             semester: semester,
+            fileUrl: fileUrl,
+            fileName: fileName ?? doc.fileName,
+            fileSize: fileSize ?? doc.fileSize,
+            mimeType: mimeType ?? doc.mimeType,
+            fileType: doc.fileType,
+            createdAt: doc.createdAt,
+            className: classId == null ? groupClassName : doc.className,
             studentId: studentId,
             studentName: studentName,
             studentCode: studentCode,
+            groupId: groupId,
+            groupName: groupName,
+            groupClassName: groupClassName,
+            targetStudents: effectiveStudents,
           );
         }
         return doc;
@@ -429,6 +594,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
           'You do not have permission to modify this document, or it no longer exists.',
         );
       }
+      state = AsyncData(await _load());
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

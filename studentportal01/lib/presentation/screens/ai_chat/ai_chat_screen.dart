@@ -35,8 +35,8 @@ const String _openRouterApiKey = String.fromEnvironment(
   defaultValue: kDefaultOpenRouterApiKey,
 );
 
-// Free OpenRouter model (universal auto-fallback router, 99.9% uptime)
-const String _freeModel = 'openrouter/free';
+// Primary deterministic free OpenRouter model (multilingual, non-mandatory thinking)
+const String _freeModel = 'google/gemma-4-31b-it:free';
 
 // ─── Arabic Typography & Gender Helpers ────────────────────────────────────────
 bool _isArabicText(String text) {
@@ -696,15 +696,17 @@ I have **complete** access to your academic data — grades, timetable, absences
     required String userDisplayContent,
     String? fileText,
   }) async {
-    // Dynamically detect user's input language (supports mid-conversation language switching)
+    // Dynamically detect user's input language (strip trailing "📎 filename" when user typed text)
     String effectiveLang = Localizations.localeOf(context).languageCode;
-    final cleanQuery = userDisplayContent.trim().toLowerCase();
-    if (RegExp(r'[\u0600-\u06FF]').hasMatch(userDisplayContent)) {
+    final typedText = userDisplayContent.replaceAll(RegExp(r'\n*📎[^\n]*$'), '').trim();
+    final langProbe = typedText.isNotEmpty ? typedText : userDisplayContent;
+    final cleanQuery = langProbe.trim().toLowerCase();
+    if (RegExp(r'[\u0600-\u06FF]').hasMatch(langProbe)) {
       effectiveLang = 'ar';
-    } else if (RegExp(r'\b(list|all|my|material|results|what|is|the|schedule|balance|grades|how|when|where|who|why|grade|result)\b')
+    } else if (RegExp(r'\b(list|all|my|material|results|what|is|the|schedule|balance|grades|how|when|where|who|why|grade|result|read|tomorrow|today)\b')
         .hasMatch(cleanQuery)) {
       effectiveLang = 'en';
-    } else if (RegExp(r'\b(donne|affiche|mes|mon|ma|notes|cours|quel|quelle|quels|quelles|combien|solde|bonjour|salut)\b')
+    } else if (RegExp(r'\b(donne|affiche|mes|mon|ma|notes|cours|quel|quelle|quels|quelles|combien|solde|bonjour|salut|demain|aujourd)\b')
         .hasMatch(cleanQuery)) {
       effectiveLang = 'fr';
     }
@@ -745,8 +747,8 @@ I have **complete** access to your academic data — grades, timetable, absences
         conversationMemory: pastMemory.isNotEmpty ? pastMemory : null,
       );
 
-      // Build history excluding welcome message
-      final history = _messages
+      // Build sanitized history excluding welcome message and any corrupted scratchpad replies
+      final rawHistory = _messages
           .where((m) => m.id != 'welcome')
           .map((m) => formatMessageForAPI(
                 role: m.role,
@@ -754,6 +756,7 @@ I have **complete** access to your academic data — grades, timetable, absences
                 fileText: m.id == _messages.last.id ? fileText : null,
               ))
           .toList();
+      final history = sanitizeConversationHistory(rawHistory);
 
       final reply = await callOpenRouter(
         apiKey: _openRouterApiKey,
@@ -768,6 +771,9 @@ I have **complete** access to your academic data — grades, timetable, absences
       if (!mounted) return;
       final ts = DateTime.now();
       final cleanedReply = _sanitizeAiReply(reply);
+      if (cleanedReply.isEmpty) {
+        throw Exception('Réponse IA invalide.');
+      }
       setState(() {
         _isTyping = false;
         _messages.add(_ChatMessage(
@@ -861,8 +867,11 @@ I have **complete** access to your academic data — grades, timetable, absences
 
       String cleanAi = '';
       if (aiMsgs.isNotEmpty) {
-        final rawAi = aiMsgs.last.content.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '').trim();
-        cleanAi = rawAi.length > 90 ? '${rawAi.substring(0, 90)}...' : rawAi;
+        final safeAi = sanitizeStudentReply(aiMsgs.last.content);
+        if (safeAi.isNotEmpty) {
+          final rawAi = safeAi.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '').trim();
+          cleanAi = rawAi.length > 90 ? '${rawAi.substring(0, 90)}...' : rawAi;
+        }
       }
 
       sb.writeln('- Topic "${c.title}": Student asked: "$cleanUser"${cleanAi.isNotEmpty ? ' -> Response: "$cleanAi"' : ''}');
@@ -873,7 +882,8 @@ I have **complete** access to your academic data — grades, timetable, absences
   }
 
   String _sanitizeAiReply(String reply) {
-    var cleaned = reply.trim();
+    var cleaned = sanitizeStudentReply(reply);
+    if (cleaned.isEmpty) return '';
     // Strip leading student email / name header lines like:
     // "👤 Nour El Houda Khalil | ✉️ nour.new06@school.tn"
     // "👤 Nour El Houda Khalil"

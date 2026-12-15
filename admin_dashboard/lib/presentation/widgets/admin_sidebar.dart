@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/services/school_branding_service.dart';
 import '../screens/settings/password_reset_requests_screen.dart';
+import 'pwa_controls.dart';
 import 'school_logo_preview.dart';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -290,6 +291,7 @@ class AdminSidebar extends ConsumerWidget {
                   ),
                 ),
               ),
+              const PwaSidebarActions(),
               // ── Logout ──
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),

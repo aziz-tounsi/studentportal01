@@ -60,6 +60,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   SupabaseClient get _supabase => Supabase.instance.client;
   RealtimeChannel? _schoolChannel;
   RealtimeChannel? _subChannel;
+  Future<void>? _loadUserDataFuture;
+  String? _pendingAuthError;
 
   void _init() {
     _supabase.auth.onAuthStateChange.listen((data) {
@@ -68,7 +70,14 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       } else if (data.event == AuthChangeEvent.signedOut) {
         _schoolChannel?.unsubscribe();
         _subChannel?.unsubscribe();
-        state = AdminAuthState();
+        final err = _pendingAuthError;
+        final denied = _pendingAccessDenied;
+        _pendingAuthError = null;
+        _pendingAccessDenied = false;
+        state = AdminAuthState(
+          errorMessage: err,
+          accessDenied: denied,
+        );
       }
     });
     if (_supabase.auth.currentSession != null) _loadUserData();
@@ -126,17 +135,98 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         .subscribe();
   }
 
-  Future<void> _loadUserData() async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) return;
-    state = state.copyWith(isLoading: true);
+  Future<void> _loadUserData() {
+    final existing = _loadUserDataFuture;
+    if (existing != null) return existing;
+    final future = _performLoadUserData().whenComplete(() {
+      _loadUserDataFuture = null;
+    });
+    _loadUserDataFuture = future;
+    return future;
+  }
+
+  bool _pendingAccessDenied = false;
+
+  Future<void> _signOutWithMessage(String message, {bool accessDenied = false}) async {
+    _pendingAuthError = message;
+    _pendingAccessDenied = accessDenied;
     try {
-      final resp = await _supabase.from('users').select().eq('id', userId).single();
+      await _supabase.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {}
+    _pendingAuthError = null;
+    _pendingAccessDenied = false;
+    state = AdminAuthState(
+      isLoading: false,
+      isAuthenticated: false,
+      accessDenied: accessDenied,
+      errorMessage: message,
+    );
+  }
+
+  Future<void> _performLoadUserData() async {
+    final authUser = _supabase.auth.currentUser;
+    final userId = authUser?.id;
+    if (userId == null) return;
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      Map<String, dynamic>? resp;
+      try {
+        resp = await _supabase.from('users').select().eq('id', userId).maybeSingle();
+      } catch (_) {
+        // Fallback via whitelisted RPCs when security_pre_request_guard blocks direct SELECT (PT401)
+        try {
+          final rpcUser = await _supabase.rpc('get_current_user_data');
+          if (rpcUser is Map) {
+            resp = Map<String, dynamic>.from(rpcUser);
+          }
+        } catch (_) {}
+
+        if (resp == null) {
+          try {
+            final status = await _supabase.rpc('check_user_access_status');
+            if (status is Map) {
+              final reason = status['reason']?.toString();
+              if (reason == 'school_suspended') {
+                state = AdminAuthState(
+                  isLoading: false,
+                  isAuthenticated: true,
+                  schoolIsActive: false,
+                  schoolSubscriptionStatus: 'suspended',
+                );
+                return;
+              }
+              if (reason == 'user_suspended') {
+                await _signOutWithMessage(
+                  'Ce compte administrateur est suspendu.',
+                  accessDenied: true,
+                );
+                return;
+              }
+              if (reason == 'user_not_found') {
+                await _signOutWithMessage(
+                  'Profil introuvable dans public.users pour ${authUser?.email ?? userId}. Le compte existe dans Auth mais aucun profil public.users n’y est lié.',
+                );
+                return;
+              }
+            }
+          } catch (_) {}
+          rethrow;
+        }
+      }
+
+      if (resp == null) {
+        await _signOutWithMessage(
+          'Profil introuvable dans public.users pour ${authUser?.email ?? userId}.',
+        );
+        return;
+      }
+
       final user = UserModel.fromJson(resp);
       if (!['admin', 'staff', 'owner', 'manager', 'super_admin'].contains(user.role)) {
-        await _supabase.auth.signOut(scope: SignOutScope.local);
-        final message = 'Access denied. This dashboard is for school administrators only.';
-        state = AdminAuthState(accessDenied: true, errorMessage: message);
+        await _signOutWithMessage(
+          'Access denied. This dashboard is for school administrators only (current role: ${user.role}).',
+          accessDenied: true,
+        );
         return;
       }
 
