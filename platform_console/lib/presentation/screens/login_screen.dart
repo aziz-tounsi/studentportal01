@@ -52,27 +52,11 @@ class _ConsoleLoginScreenState extends ConsumerState<ConsoleLoginScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) context.go('/dashboard');
       });
-      return const Scaffold(
-        backgroundColor: ConsoleColors.background,
-        body: Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: ConsoleColors.brand,
-          ),
-        ),
-      );
+      return const _ConsoleSplashLoading();
     }
 
     if (!state.isInitialized || state.isLoading) {
-      return const Scaffold(
-        backgroundColor: ConsoleColors.background,
-        body: Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: ConsoleColors.brand,
-          ),
-        ),
-      );
+      return const _ConsoleSplashLoading();
     }
 
     return Scaffold(
@@ -168,37 +152,49 @@ class _ConsoleLoginScreenState extends ConsumerState<ConsoleLoginScreen> {
                         width: 46,
                         height: 46,
                         decoration: BoxDecoration(
-                          gradient: ConsoleColors.primaryGradient,
                           borderRadius: BorderRadius.circular(13),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFFF1F5A).withValues(alpha: 0.2),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        child: const Icon(
-                          Icons.shield_outlined,
-                          color: Colors.white,
-                          size: 24,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: Image.asset(
+                            'assets/images/app_logo.png',
+                            width: 46,
+                            height: 46,
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 14),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr.loginTitle,
-                            style: const TextStyle(
-                              color: ConsoleColors.textPrimary,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tr.loginTitle,
+                              style: const TextStyle(
+                                color: ConsoleColors.textPrimary,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
                             ),
-                          ),
-                          Text(
-                            tr.loginSubtitle,
-                            style: const TextStyle(
-                              color: ConsoleColors.brand,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                            Text(
+                              tr.loginSubtitle,
+                              style: const TextStyle(
+                                color: ConsoleColors.brand,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -376,6 +372,64 @@ class _ConsoleLoginScreenState extends ConsumerState<ConsoleLoginScreen> {
             fontWeight: FontWeight.w700,
             color: isActive ? Colors.white : ConsoleColors.textSecondary,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConsoleSplashLoading extends StatelessWidget {
+  const _ConsoleSplashLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: ConsoleColors.background,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFF1F5A).withValues(alpha: 0.22),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Taalim Console Dashboard',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: ConsoleColors.textPrimary,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: Color(0xFFFF1F5A),
+              ),
+            ),
+          ],
         ),
       ),
     );

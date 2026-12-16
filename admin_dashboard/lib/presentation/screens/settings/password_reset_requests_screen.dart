@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:html' as html;
-import 'dart:ui';
 import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,11 +13,15 @@ import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/utils/error_messages.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/user_management_service.dart';
+import '../../providers/password_reset_badge_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
 import '../users/user_profile_screen.dart';
+
+export '../../providers/password_reset_badge_provider.dart'
+    show pendingPasswordResetCountProvider;
 
 /// Helper to get current admin's school_id
 Future<String?> _getAdminSchoolId(SupabaseClient supabase) async {
@@ -37,51 +40,73 @@ Future<String?> _getAdminSchoolId(SupabaseClient supabase) async {
   }
 }
 
-/// Provider for pending password reset count (for notification badges)
-final pendingPasswordResetCountProvider = FutureProvider.autoDispose<int>((
-  ref,
-) async {
-  final supabase = Supabase.instance.client;
+/// Processes password reset requests ('approved', 'rejected', or 'delete')
+/// via tenant-isolated RPC first, falling back to direct RLS-checked query
+/// with explicit row-count verification so silent 0-row failures never happen.
+Future<int> _processPasswordResetRequests(
+  SupabaseClient supabase,
+  List<String> requestIds,
+  String action, {
+  String? adminNotes,
+}) async {
+  if (requestIds.isEmpty) return 0;
 
   try {
-    final schoolId = await _getAdminSchoolId(supabase);
-    if (schoolId == null) return 0;
-
-    // First try querying directly by school_id column
-    try {
-      final response = await supabase
-          .from('password_reset_requests')
-          .select('id')
-          .eq('status', 'pending')
-          .eq('school_id', schoolId);
-      final list = response as List;
-      debugPrint('Pending password reset count (by school_id): ${list.length}');
-      return list.length;
-    } catch (_) {
-      // Fallback: match via user_id -> users.school_id
-      final schoolUsers = await supabase
-          .from('users')
-          .select('id')
-          .eq('school_id', schoolId);
-      final userIds = (schoolUsers as List)
-          .map((u) => u['id'] as String?)
-          .whereType<String>()
-          .toList();
-      if (userIds.isEmpty) return 0;
-
-      final response = await supabase
-          .from('password_reset_requests')
-          .select('id')
-          .eq('status', 'pending')
-          .inFilter('user_id', userIds);
-      debugPrint('Pending password reset count (by user_id): ${(response as List).length}');
-      return (response as List).length;
+    final rpcResult = await supabase.rpc(
+      'admin_process_password_reset_requests',
+      params: {
+        'p_request_ids': requestIds,
+        'p_action': action,
+        'p_admin_notes': ?adminNotes,
+      },
+    );
+    if (rpcResult is Map) {
+      final count = (rpcResult['count'] as num?)?.toInt() ?? 0;
+      if (count <= 0) {
+        throw Exception(
+          'Aucune demande modifiée (droits insuffisants ou demande introuvable).',
+        );
+      }
+      return count;
     }
   } catch (e) {
-    debugPrint('Error fetching pending count: $e');
-    return 0;
+    final msg = e.toString().toLowerCase();
+    if (!msg.contains('could not find the function') &&
+        !msg.contains('pgrst202')) {
+      rethrow;
+    }
   }
-});
+
+  if (action == 'delete') {
+    final rows = await supabase
+        .from('password_reset_requests')
+        .delete()
+        .inFilter('id', requestIds)
+        .select('id');
+    final count = (rows as List).length;
+    if (count <= 0) {
+      throw Exception('Aucune demande supprimée (droits insuffisants).');
+    }
+    return count;
+  }
+
+  final rows = await supabase
+      .from('password_reset_requests')
+      .update({
+        'status': action,
+        'processed_at': DateTime.now().toIso8601String(),
+        'processed_by': supabase.auth.currentUser?.id,
+        if (action == 'approved') 'new_password_sent': true,
+        'admin_notes': ?adminNotes,
+      })
+      .inFilter('id', requestIds)
+      .select('id');
+  final count = (rows as List).length;
+  if (count <= 0) {
+    throw Exception('Aucune demande mise à jour (droits insuffisants).');
+  }
+  return count;
+}
 
 /// Provider for password reset requests - strictly tenant-isolated
 final passwordResetRequestsProvider =
@@ -94,12 +119,12 @@ final passwordResetRequestsProvider =
 
         debugPrint('Fetching password reset requests for school $schoolId...');
 
-        // First try querying directly by school_id column
+        // RLS enforces tenant isolation while allowing linked rows without school_id
         try {
           final response = await supabase
               .from('password_reset_requests')
               .select('*')
-              .eq('school_id', schoolId)
+              .or('school_id.eq.$schoolId,school_id.is.null')
               .order('requested_at', ascending: false);
           return (response as List).cast<Map<String, dynamic>>();
         } catch (_) {
@@ -1122,10 +1147,7 @@ class _PasswordResetRequestsScreenState
           // Blurred Backdrop
           GestureDetector(
             onTap: () => setState(() => _showFilterDrawer = false),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-              child: Container(color: Colors.black.withOpacity(0.2)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
 
           // Slide-over Drawer Panel
@@ -1627,10 +1649,12 @@ class _PasswordResetRequestsScreenState
 
           // Actions Header
           const SizedBox(
-            width: 48,
+            width: 64,
             child: Text(
               'ACTIONS',
               textAlign: TextAlign.center,
+              maxLines: 1,
+              softWrap: false,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -1821,7 +1845,7 @@ class _PasswordResetRequestsScreenState
 
             // Actions Menu
             SizedBox(
-              width: 48,
+              width: 64,
               child: Center(
                 child: PopupMenuButton<String>(
                   icon: const Icon(
@@ -2021,10 +2045,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2171,7 +2193,6 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
@@ -2180,16 +2201,16 @@ class _PasswordResetRequestsScreenState
       final supabase = Supabase.instance.client;
       await UserManagementService.resetPassword(userId, newPassword: newPassword);
 
-      await supabase
-          .from('password_reset_requests')
-          .update({
-            'status': 'approved',
-            'processed_at': DateTime.now().toIso8601String(),
-            'processed_by': supabase.auth.currentUser?.id,
-            'new_password_sent': true,
-          })
-          .eq('id', requestId);
+      await _processPasswordResetRequests(
+        supabase,
+        [requestId],
+        'approved',
+        adminNotes: 'Approuvé par l\'administration',
+      );
 
+      if (mounted) {
+        setState(() => _selectedIds.remove(requestId));
+      }
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
       ref.invalidate(usersProvider);
@@ -2218,10 +2239,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2289,22 +2308,17 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
 
     try {
       final supabase = Supabase.instance.client;
-      await supabase
-          .from('password_reset_requests')
-          .update({
-            'status': 'rejected',
-            'processed_at': DateTime.now().toIso8601String(),
-            'processed_by': supabase.auth.currentUser?.id,
-          })
-          .eq('id', requestId);
+      await _processPasswordResetRequests(supabase, [requestId], 'rejected');
 
+      if (mounted) {
+        setState(() => _selectedIds.remove(requestId));
+      }
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
@@ -2331,10 +2345,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2353,7 +2365,7 @@ class _PasswordResetRequestsScreenState
               ),
               const SizedBox(width: 12),
               const Text(
-                'Supprimer la demande ?',
+                'Supprimer la demande',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
               ),
             ],
@@ -2402,15 +2414,17 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
 
     try {
       final supabase = Supabase.instance.client;
-      await supabase.from('password_reset_requests').delete().eq('id', requestId);
+      await _processPasswordResetRequests(supabase, [requestId], 'delete');
 
+      if (mounted) {
+        setState(() => _selectedIds.remove(requestId));
+      }
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
@@ -2438,10 +2452,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2516,21 +2528,13 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
 
     try {
       final supabase = Supabase.instance.client;
-      await supabase
-          .from('password_reset_requests')
-          .update({
-            'status': 'approved',
-            'processed_at': DateTime.now().toIso8601String(),
-            'processed_by': supabase.auth.currentUser?.id,
-          })
-          .inFilter('id', pendingSelected);
+      await _processPasswordResetRequests(supabase, pendingSelected, 'approved');
 
       setState(() => _selectedIds.clear());
       ref.invalidate(passwordResetRequestsProvider);
@@ -2560,10 +2564,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2638,21 +2640,13 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
 
     try {
       final supabase = Supabase.instance.client;
-      await supabase
-          .from('password_reset_requests')
-          .update({
-            'status': 'rejected',
-            'processed_at': DateTime.now().toIso8601String(),
-            'processed_by': supabase.auth.currentUser?.id,
-          })
-          .inFilter('id', selected);
+      await _processPasswordResetRequests(supabase, selected, 'rejected');
 
       setState(() => _selectedIds.clear());
       ref.invalidate(passwordResetRequestsProvider);
@@ -2682,10 +2676,8 @@ class _PasswordResetRequestsScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -2760,14 +2752,13 @@ class _PasswordResetRequestsScreenState
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
 
     try {
       final supabase = Supabase.instance.client;
-      await supabase.from('password_reset_requests').delete().inFilter('id', selected);
+      await _processPasswordResetRequests(supabase, selected, 'delete');
 
       setState(() => _selectedIds.clear());
       ref.invalidate(passwordResetRequestsProvider);
@@ -2794,11 +2785,8 @@ class _PasswordResetRequestsScreenState
   void _showDirectResetDialog() {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: const _DirectResetPasswordModal(),
-      ),
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => const _DirectResetPasswordModal(),
     );
   }
 }
@@ -2861,6 +2849,30 @@ class _DirectResetPasswordModalState
       final newPwd = _pwdCtrl.text.trim();
 
       await UserManagementService.resetPassword(user.id, newPassword: newPwd);
+
+      // Resolve any pending reset request for this user as approved
+      try {
+        final supabase = Supabase.instance.client;
+        final pendingRows = await supabase
+            .from('password_reset_requests')
+            .select('id')
+            .eq('user_id', user.id)
+            .eq('status', 'pending');
+        final pendingIds = (pendingRows as List)
+            .map((r) => r['id']?.toString())
+            .whereType<String>()
+            .toList();
+        if (pendingIds.isNotEmpty) {
+          await _processPasswordResetRequests(
+            supabase,
+            pendingIds,
+            'approved',
+            adminNotes: 'Mot de passe réinitialisé par l\'administration',
+          );
+        }
+      } catch (_) {
+        // Non-blocking cleanup for open requests; primary password reset succeeded
+      }
 
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);

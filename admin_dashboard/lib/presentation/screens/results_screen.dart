@@ -16,6 +16,7 @@ import '../widgets/user_avatar.dart';
 import '../widgets/undo_redo_toolbar_buttons.dart';
 import '../providers/undo_redo_provider.dart';
 import '../widgets/feedback_pill.dart';
+import '../widgets/entity_bulk_import_views.dart';
 
 /// View mode for the results screen
 enum ResultsViewState {
@@ -34,6 +35,7 @@ class ResultsScreen extends StatefulWidget {
 class _ResultsScreenState extends State<ResultsScreen> {
   final _searchController = TextEditingController();
   bool _showFilterDrawer = false;
+  bool _showBulkImport = false;
   ResultsViewState _viewState = ResultsViewState.overview;
   
   /// Selected students for bulk action
@@ -258,26 +260,35 @@ class _ResultsScreenState extends State<ResultsScreen> {
                       children: [
                         const AdminSidebar(currentRoute: '/results'),
                         Expanded(
-                          child: Column(
-                            children: [
-                              _buildHeader(context, provider),
-                              Expanded(
-                                child: _buildMainContent(context, provider),
-                              ),
-                            ],
-                          ),
+                          child: _showBulkImport
+                              ? ResultsBulkImportView(
+                                  selectedSemesterId: provider.selectedSemesterId,
+                                  onBack: () {
+                                    setState(() => _showBulkImport = false);
+                                    provider.loadSubjectOfferings();
+                                    provider.loadClassGrades();
+                                    if (provider.selectedClassId != null) {
+                                      provider.calculateResults();
+                                    }
+                                  },
+                                )
+                              : Column(
+                                  children: [
+                                    _buildHeader(context, provider),
+                                    Expanded(
+                                      child: _buildMainContent(context, provider),
+                                    ),
+                                  ],
+                                ),
                         ),
                       ],
                     ),
                     // Filter drawer overlay — full-app blur
-                    if (_showFilterDrawer) ...[
+                    if (_showFilterDrawer && !_showBulkImport) ...[
                       Positioned.fill(
                         child: GestureDetector(
                           onTap: _toggleFilters,
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                            child: Container(color: Colors.black.withOpacity(0.28)),
-                          ),
+                          child: Container(color: Colors.black.withOpacity(0.40)),
                         ),
                       ),
                       Positioned(
@@ -424,8 +435,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
           const SizedBox(width: 8),
           _buildHeaderIconButton(
             icon: Icons.file_download_outlined,
-            tooltip: 'Exporter',
-            onPressed: () {},
+            tooltip: 'Import en masse',
+            onPressed: () => setState(() {
+              _showBulkImport = true;
+              _showFilterDrawer = false;
+            }),
           ),
           const SizedBox(width: 8),
           const UndoRedoToolbarButtons(scope: 'results'),

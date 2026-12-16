@@ -34,7 +34,7 @@ class AboutScreen extends ConsumerWidget {
     final school = ref.watch(schoolProvider).valueOrNull;
     final schoolName = (school != null && school.name.trim().isNotEmpty)
         ? school.name.trim()
-        : 'Student Portal';
+        : 'Talim';
     final schoolBio = school?.bio?.trim();
 
     return Scaffold(

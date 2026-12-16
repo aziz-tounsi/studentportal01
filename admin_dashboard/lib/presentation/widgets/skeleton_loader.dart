@@ -36,6 +36,16 @@ class _ShimmerLoadingState extends State<ShimmerLoading>
   }
 
   @override
+  void didUpdateWidget(covariant ShimmerLoading oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isLoading && !oldWidget.isLoading) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.isLoading && oldWidget.isLoading) {
+      _controller.stop();
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -45,14 +55,17 @@ class _ShimmerLoadingState extends State<ShimmerLoading>
   Widget build(BuildContext context) {
     if (!widget.isLoading) return widget.child;
 
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Opacity(
-          opacity: _animation.value,
-          child: widget.child,
-        );
-      },
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        child: widget.child,
+        builder: (context, child) {
+          return Opacity(
+            opacity: _animation.value,
+            child: child,
+          );
+        },
+      ),
     );
   }
 }
@@ -451,9 +464,8 @@ class ClassesSkeletonLoader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       color: const Color(0xFFF6F6F8),
-      child: ShimmerLoading(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── LEFT PANEL: NIVEAUX NAVIGATION (300px) ──
             Container(
@@ -494,19 +506,24 @@ class ClassesSkeletonLoader extends StatelessWidget {
                                 child: const Icon(Icons.school_rounded, color: Colors.white, size: 20),
                               ),
                               const SizedBox(width: 12),
-                              Text(
-                                'TOTAL ÉTUDIANTS',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textSecondary.withOpacity(0.7),
-                                  letterSpacing: 1.2,
+                              Expanded(
+                                child: Text(
+                                  'TOTAL ÉTUDIANTS',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textSecondary.withOpacity(0.7),
+                                    letterSpacing: 1.2,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 16),
-                          const SkeletonBox(width: 70, height: 28, borderRadius: 6),
+                          const ShimmerLoading(
+                            child: SkeletonBox(width: 70, height: 28, borderRadius: 6),
+                          ),
                         ],
                       ),
                     ),
@@ -534,13 +551,15 @@ class ClassesSkeletonLoader extends StatelessWidget {
                               ),
                             ],
                           ),
-                          child: Row(
-                            children: const [
-                              Expanded(
-                                child: SkeletonBox(width: 110, height: 15, borderRadius: 4),
-                              ),
-                              SkeletonBox(width: 26, height: 26, borderRadius: 13),
-                            ],
+                          child: const ShimmerLoading(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: SkeletonBox(width: 110, height: 15, borderRadius: 4),
+                                ),
+                                SkeletonBox(width: 26, height: 26, borderRadius: 13),
+                              ],
+                            ),
                           ),
                         );
                       },
@@ -577,7 +596,9 @@ class ClassesSkeletonLoader extends StatelessWidget {
                               ),
                             ),
                             SizedBox(height: 4),
-                            SkeletonBox(width: 80, height: 13, borderRadius: 4),
+                            ShimmerLoading(
+                              child: SkeletonBox(width: 80, height: 13, borderRadius: 4),
+                            ),
                           ],
                         ),
                         const Spacer(),
@@ -664,55 +685,57 @@ class ClassesSkeletonLoader extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: const [
-                                    SkeletonBox(width: 38, height: 38, borderRadius: 10),
-                                    SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          SkeletonBox(width: 100, height: 15, borderRadius: 4),
-                                          SizedBox(height: 5),
-                                          SkeletonBox(width: 60, height: 12, borderRadius: 3),
-                                        ],
+                            child: ShimmerLoading(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: const [
+                                      SkeletonBox(width: 38, height: 38, borderRadius: 10),
+                                      SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            SkeletonBox(width: 100, height: 15, borderRadius: 4),
+                                            SizedBox(height: 5),
+                                            SkeletonBox(width: 60, height: 12, borderRadius: 3),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    SkeletonBox(width: 24, height: 24, borderRadius: 6),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: const [
-                                    Expanded(
-                                      child: SkeletonBox(height: 6, borderRadius: 4),
-                                    ),
-                                    SizedBox(width: 10),
-                                    SkeletonBox(width: 45, height: 12, borderRadius: 3),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: const [
-                                    SkeletonCircle(size: 28),
-                                    SizedBox(width: 8),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          SkeletonBox(width: 90, height: 12, borderRadius: 3),
-                                          SizedBox(height: 4),
-                                          SkeletonBox(width: 60, height: 10, borderRadius: 2),
-                                        ],
+                                      SkeletonBox(width: 24, height: 24, borderRadius: 6),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: const [
+                                      Expanded(
+                                        child: SkeletonBox(height: 6, borderRadius: 4),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                      SizedBox(width: 10),
+                                      SkeletonBox(width: 45, height: 12, borderRadius: 3),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: const [
+                                      SkeletonCircle(size: 28),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            SkeletonBox(width: 90, height: 12, borderRadius: 3),
+                                            SizedBox(height: 4),
+                                            SkeletonBox(width: 60, height: 10, borderRadius: 2),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },
@@ -723,7 +746,6 @@ class ClassesSkeletonLoader extends StatelessWidget {
               ),
             ),
           ],
-        ),
       ),
     );
   }

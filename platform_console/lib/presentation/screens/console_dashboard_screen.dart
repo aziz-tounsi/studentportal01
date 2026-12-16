@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/localization/console_translations.dart';
 import '../../core/services/invoice_pdf_generator.dart';
+import '../../core/services/pwa_manager.dart';
 import '../../core/theme/console_theme.dart';
 import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
@@ -25,6 +26,51 @@ Map<String, dynamic>? _extractRelationMap(dynamic value) {
     if (first is Map) return Map<String, dynamic>.from(first);
   }
   return null;
+}
+
+List<String> _extractBugAttachments(Map<String, dynamic> bug) {
+  final urls = <String>[];
+  final rawList = bug['attachment_urls'];
+  if (rawList is List) {
+    for (final item in rawList) {
+      final s = item?.toString().trim() ?? '';
+      if (s.isNotEmpty && !urls.contains(s)) urls.add(s);
+    }
+  }
+  for (final key in const ['screenshot_url', 'attachment_url']) {
+    final single = bug[key]?.toString().trim() ?? '';
+    if (single.isNotEmpty && !urls.contains(single)) urls.add(single);
+  }
+  return urls;
+}
+
+bool _isImageAttachmentUrl(String url) {
+  final clean = url.split('?').first.toLowerCase();
+  return clean.endsWith('.png') ||
+      clean.endsWith('.jpg') ||
+      clean.endsWith('.jpeg') ||
+      clean.endsWith('.gif') ||
+      clean.endsWith('.webp') ||
+      clean.endsWith('.bmp');
+}
+
+String _attachmentDisplayName(String url, {int index = 0, List<dynamic>? names}) {
+  if (names != null && index < names.length) {
+    final named = names[index]?.toString().trim() ?? '';
+    if (named.isNotEmpty) return named;
+  }
+  final path = Uri.tryParse(url)?.path ?? url;
+  final seg = path.split('/').lastWhere((s) => s.isNotEmpty, orElse: () => 'fichier_${index + 1}');
+  return Uri.decodeComponent(seg);
+}
+
+bool _isAdminBugReporter(Map<String, dynamic> bug) {
+  final source = (bug['reporter_source'] ?? '').toString().toLowerCase();
+  if (source == 'admin_dashboard') return true;
+  final role = (bug['reporter_role'] ?? '').toString().toLowerCase();
+  if (role == 'admin' || role == 'owner' || role == 'staff') return true;
+  final code = (bug['student_code'] ?? '').toString().toUpperCase();
+  return code.startsWith('ADMIN');
 }
 
 class ConsoleDashboardScreen extends ConsumerStatefulWidget {
@@ -2508,8 +2554,15 @@ class _ConsoleDashboardScreenState
       final t = (b['title'] ?? '').toString().toLowerCase();
       final d = (b['description'] ?? '').toString().toLowerCase();
       final s = (b['student_name'] ?? '').toString().toLowerCase();
-      final phone = (b['student_phone'] ?? '').toString().toLowerCase();
-      return t.contains(_searchQuery) || d.contains(_searchQuery) || s.contains(_searchQuery) || phone.contains(_searchQuery);
+      final phone = (b['reporter_phone'] ?? b['student_phone'] ?? '').toString().toLowerCase();
+      final email = (b['reporter_email'] ?? b['student_email'] ?? '').toString().toLowerCase();
+      final school = (b['school_name'] ?? '').toString().toLowerCase();
+      return t.contains(_searchQuery) ||
+          d.contains(_searchQuery) ||
+          s.contains(_searchQuery) ||
+          phone.contains(_searchQuery) ||
+          email.contains(_searchQuery) ||
+          school.contains(_searchQuery);
     }).toList();
 
     final pageStart = _bugsPage * _bugsPageSize;
@@ -2601,7 +2654,7 @@ class _ConsoleDashboardScreenState
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Consultez les détails, coordonnées directes de l\'étudiant et captures d\'écran associées.',
+                              'Consultez les tickets des administrateurs et étudiants ainsi que toutes leurs pièces jointes.',
                               style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
                             ),
                           ],
@@ -2700,10 +2753,16 @@ class _ConsoleDashboardScreenState
                             final category = bug['category']?.toString() ?? 'Général';
                             final status = bug['status']?.toString().toLowerCase() ?? 'open';
                             final studentName = bug['student_name']?.toString() ?? 'Utilisateur anonyme';
-                            final studentPhone = bug['student_phone']?.toString();
-                            final schoolName = bug['schools']?['name']?.toString() ?? bug['school_id']?.toString() ?? 'École';
+                            final reporterPhone = (bug['reporter_phone'] ?? bug['student_phone'])?.toString();
+                            final schoolRel = _extractRelationMap(bug['schools']);
+                            final schoolName = bug['school_name']?.toString() ??
+                                schoolRel?['name']?.toString() ??
+                                bug['school_id']?.toString() ??
+                                'École';
                             final createdAt = bug['created_at'] != null ? bug['created_at'].toString().split('T')[0] : '—';
                             final isFallback = bug['_source'] == 'suggestions';
+                            final isAdmin = _isAdminBugReporter(bug);
+                            final attachments = _extractBugAttachments(bug);
 
                             return DataRow(
                               cells: [
@@ -2715,11 +2774,32 @@ class _ConsoleDashboardScreenState
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Text(
-                                        studentName,
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ConsoleColors.textPrimary),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            studentName,
+                                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ConsoleColors.textPrimary),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(
+                                              color: isAdmin ? const Color(0xFFFEF2F2) : const Color(0xFFEFF6FF),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              isAdmin ? 'ADMIN' : 'ÉLÈVE',
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w800,
+                                                color: isAdmin ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      if (studentPhone != null && studentPhone.isNotEmpty) ...[
+                                      if (reporterPhone != null && reporterPhone.isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -2727,7 +2807,7 @@ class _ConsoleDashboardScreenState
                                             const Icon(Icons.phone_rounded, size: 12, color: Color(0xFF6D4CF6)),
                                             const SizedBox(width: 4),
                                             Text(
-                                              studentPhone,
+                                              reporterPhone,
                                               style: const TextStyle(fontSize: 11.5, color: ConsoleColors.textSecondary),
                                             ),
                                           ],
@@ -2751,11 +2831,39 @@ class _ConsoleDashboardScreenState
                                 ),
                                 DataCell(
                                   ConstrainedBox(
-                                    constraints: const BoxConstraints(maxWidth: 240),
-                                    child: Text(
-                                      title,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                    constraints: const BoxConstraints(maxWidth: 260),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            title,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                          ),
+                                        ),
+                                        if (attachments.isNotEmpty) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF1F5F9),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.attach_file_rounded, size: 12, color: Color(0xFF64748B)),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  '${attachments.length}',
+                                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -3350,18 +3458,25 @@ class _ConsoleDashboardScreenState
     final desc = bug['description']?.toString() ?? 'Aucune description fournie.';
     final category = bug['category']?.toString() ?? 'Général';
     final status = bug['status']?.toString().toLowerCase() ?? 'open';
-    final studentName = bug['student_name']?.toString() ?? 'Étudiant anonyme';
+    final studentName = bug['student_name']?.toString() ?? 'Utilisateur anonyme';
     final studentCode = bug['student_code']?.toString();
-    final studentPhone = bug['student_phone']?.toString();
-    final studentEmail = bug['student_email']?.toString();
-    final schoolName = bug['schools']?['name']?.toString() ?? bug['school_id']?.toString() ?? 'Non spécifié';
+    final studentPhone = (bug['reporter_phone'] ?? bug['student_phone'])?.toString();
+    final studentEmail = (bug['reporter_email'] ?? bug['student_email'])?.toString();
+    final schoolRel = _extractRelationMap(bug['schools']);
+    final schoolName = bug['school_name']?.toString() ??
+        schoolRel?['name']?.toString() ??
+        bug['school_id']?.toString() ??
+        'Non spécifié';
     final createdAt = bug['created_at']?.toString() ?? '—';
     final isFallback = bug['_source'] == 'suggestions';
-    final screenshotUrl = (bug['screenshot_url'] ?? bug['attachment_url'])?.toString();
+    final isAdmin = _isAdminBugReporter(bug);
+    final attachments = _extractBugAttachments(bug);
+    final deviceInfo = _extractRelationMap(bug['device_info']);
+    final attachmentNames = deviceInfo?['attachment_names'] as List?;
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.2),
+      barrierColor: Colors.black.withValues(alpha: 0.42),
       builder: (ctx) => BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
         child: Dialog(
@@ -3447,9 +3562,32 @@ class _ConsoleDashboardScreenState
                                   const Icon(Icons.person_rounded, size: 17, color: Color(0xFF6D4CF6)),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(
-                                      '$studentName ${studentCode != null ? "($studentCode)" : ""}',
-                                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: ConsoleColors.textPrimary),
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            '$studentName ${studentCode != null ? "($studentCode)" : ""}',
+                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: ConsoleColors.textPrimary),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: isAdmin ? const Color(0xFFFEF2F2) : const Color(0xFFEFF6FF),
+                                            borderRadius: BorderRadius.circular(5),
+                                          ),
+                                          child: Text(
+                                            isAdmin ? 'ADMIN' : 'ÉLÈVE',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: isAdmin ? const Color(0xFFDC2626) : const Color(0xFF2563EB),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   Text(schoolName, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
@@ -3515,60 +3653,121 @@ class _ConsoleDashboardScreenState
                         ),
                         const SizedBox(height: 22),
 
-                        if (screenshotUrl != null && screenshotUrl.isNotEmpty) ...[
-                          _buildSectionIndicator('Capture d\'écran Attachée'),
+                        if (attachments.isNotEmpty) ...[
+                          _buildSectionIndicator('Pièces jointes (${attachments.length})'),
                           const SizedBox(height: 12),
-                          InkWell(
-                            onTap: () {
-                              showDialog(
-                                context: context,
-                                builder: (_) => Dialog(
-                                  backgroundColor: Colors.transparent,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: Image.network(screenshotUrl, fit: BoxFit.contain),
-                                  ),
-                                ),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: List.generate(attachments.length, (i) {
+                              final url = attachments[i];
+                              final fileName = _attachmentDisplayName(
+                                url,
+                                index: i,
+                                names: attachmentNames,
                               );
-                            },
-                            child: Container(
-                              height: 180,
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Image.network(
-                                      screenshotUrl,
-                                      fit: BoxFit.cover,
-                                      width: double.infinity,
-                                      height: double.infinity,
-                                      errorBuilder: (_, _, _) => const Center(child: Text('Image indisponible')),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.6),
-                                        borderRadius: BorderRadius.circular(8),
+                              if (_isImageAttachmentUrl(url)) {
+                                return InkWell(
+                                  onTap: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => Dialog(
+                                        backgroundColor: Colors.transparent,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: Image.network(url, fit: BoxFit.contain),
+                                        ),
                                       ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                    );
+                                  },
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    width: 172,
+                                    height: 128,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Stack(
+                                        alignment: Alignment.center,
                                         children: [
-                                          Icon(Icons.zoom_in, color: Colors.white, size: 18),
-                                          SizedBox(width: 6),
-                                          Text('Cliquer pour agrandir', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                                          Image.network(
+                                            url,
+                                            fit: BoxFit.cover,
+                                            width: double.infinity,
+                                            height: double.infinity,
+                                            errorBuilder: (_, _, _) => const Center(child: Text('Image indisponible')),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.6),
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.zoom_in, color: Colors.white, size: 15),
+                                                SizedBox(width: 4),
+                                                Text('Agrandir', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                                              ],
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
-                                  ],
+                                  ),
+                                );
+                              }
+
+                              return InkWell(
+                                onTap: () => PwaManager.openUrl(url),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: 260,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: ConsoleColors.brandSoft,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Icon(Icons.insert_drive_file_outlined, size: 18, color: Color(0xFF6D4CF6)),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              fileName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: ConsoleColors.textPrimary),
+                                            ),
+                                            const Text(
+                                              'Cliquer pour ouvrir / télécharger',
+                                              style: TextStyle(fontSize: 11, color: ConsoleColors.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Icon(Icons.open_in_new_rounded, size: 16, color: Color(0xFF6D4CF6)),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                            }),
                           ),
                           const SizedBox(height: 22),
                         ],

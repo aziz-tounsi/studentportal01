@@ -1,14 +1,99 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
 import 'package:student_portal/core/network/security_trace_http_client.dart';
 import 'package:student_portal/data/models/document_model.dart';
+import 'package:student_portal/main.dart' show AccessLockedScreen;
 import 'package:student_portal/presentation/providers/auth_provider.dart';
 
 void main() {
+  group('AccessLockedScreen reload button layout', () {
+    testWidgets('Reload button text and icon are horizontally centered in idle and loading states',
+        (WidgetTester tester) async {
+      final completer = Completer<bool>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AccessLockedScreen(
+            isSchoolSuspended: false,
+            onRefresh: () => completer.future,
+          ),
+        ),
+      );
+
+      final btnFinder = find.byType(ElevatedButton);
+      final idleTextFinder = find.text('Vérifier mon accès');
+      final idleIconFinder = find.byIcon(Icons.refresh_rounded);
+      expect(btnFinder, findsOneWidget);
+      expect(idleTextFinder, findsOneWidget);
+      expect(idleIconFinder, findsOneWidget);
+
+      final btnRect = tester.getRect(btnFinder);
+      final rowContentLeft = tester.getTopLeft(idleIconFinder).dx;
+      final rowContentRight = tester.getTopRight(idleTextFinder).dx;
+      final contentCenterX = (rowContentLeft + rowContentRight) / 2;
+      expect((contentCenterX - btnRect.center.dx).abs(), lessThan(2.0));
+
+      final textCenterY = tester.getCenter(idleTextFinder).dy;
+      expect((textCenterY - btnRect.center.dy).abs(), lessThan(2.0));
+
+      await tester.tap(btnFinder);
+      await tester.pump();
+
+      final loadingTextFinder = find.text('Vérification en cours...');
+      expect(loadingTextFinder, findsOneWidget);
+      final loadingTextCenterY = tester.getCenter(loadingTextFinder).dy;
+      expect((loadingTextCenterY - btnRect.center.dy).abs(), lessThan(2.0));
+      expect(tester.takeException(), isNull);
+
+      completer.complete(false);
+      await tester.pump();
+      expect(find.text('Votre compte est toujours suspendu par l\'administration.'), findsOneWidget);
+    });
+
+    testWidgets('AccessLockedScreen runs onSilentRefresh periodically and cancels cleanly on dispose',
+        (WidgetTester tester) async {
+      int silentCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AccessLockedScreen(
+            isSchoolSuspended: true,
+            onRefresh: () async => false,
+            onSilentRefresh: () async {
+              silentCalls++;
+              return false;
+            },
+          ),
+        ),
+      );
+
+      await tester.pump(const Duration(seconds: 9));
+      expect(silentCalls, greaterThanOrEqualTo(1));
+
+      // Dispose cleanly without pending timer failures
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    test('AuthState defaults accessVerified to false and tracks suspension lock accurately', () {
+      final initial = AuthState();
+      expect(initial.accessVerified, isFalse);
+      expect(initial.isAccessLocked, isFalse);
+
+      final locked = initial.copyWith(
+        isAuthenticated: true,
+        schoolSuspended: true,
+        accessVerified: true,
+      );
+      expect(locked.isAccessLocked, isTrue);
+      expect(locked.accessVerified, isTrue);
+    });
+  });
+
   group('Suspension & session revocation detection', () {
     test('SecurityTraceHttpClient.isRevocationResponseBody matches pre-request rejections', () {
       expect(

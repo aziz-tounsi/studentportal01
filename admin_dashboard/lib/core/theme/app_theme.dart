@@ -248,7 +248,9 @@ class GlassDecoration {
 }
 
 class AppTheme {
-  static ThemeData get lightTheme {
+  static final ThemeData lightTheme = _buildLightTheme();
+
+  static ThemeData _buildLightTheme() {
     final baseTextTheme = GoogleFonts.plusJakartaSansTextTheme();
 
     return ThemeData(

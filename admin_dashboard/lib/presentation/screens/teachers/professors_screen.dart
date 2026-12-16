@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +17,7 @@ import '../../widgets/admin_sort_dropdown.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../widgets/feedback_pill.dart';
+import '../../widgets/entity_bulk_import_views.dart';
 
 
 // ── Speciality Color Helper ───────────────────────────────────────────────
@@ -223,6 +223,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
   String _sortKey = 'name_asc';
   final _searchController = TextEditingController();
   bool _showFilterDrawer = false;
+  bool _showBulkImport = false;
 
   // Bulk selection
   final Set<String> _selectedProfIds = {};
@@ -366,7 +367,14 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             children: [
               const AdminSidebar(currentRoute: '/professors'),
               Expanded(
-                child: Column(
+                child: _showBulkImport
+                    ? TeachersBulkImportView(
+                        onBack: () {
+                          ref.invalidate(professorsProvider);
+                          setState(() => _showBulkImport = false);
+                        },
+                      )
+                    : Column(
                   children: [
                     _buildHeader(context, professorsAsync),
                     _buildStatusFilterBar(context, professorsAsync),
@@ -443,7 +451,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ],
           ),
           // Floating selection bar
-          if (_selectedProfIds.isNotEmpty)
+          if (_selectedProfIds.isNotEmpty && !_showBulkImport)
             Positioned(
               bottom: 24,
               left: 0,
@@ -451,14 +459,11 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
               child: Center(child: _buildFloatingSelectionBar(context)),
             ),
           // ── Filter drawer overlay ──
-          if (_showFilterDrawer) ...[
+          if (_showFilterDrawer && !_showBulkImport) ...[
             Positioned.fill(
               child: GestureDetector(
                 onTap: _toggleFilters,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             Positioned(
@@ -604,6 +609,24 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
           ),
           const SizedBox(width: 8),
           const UndoRedoToolbarButtons(scope: 'professors'),
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined, size: 20),
+            tooltip: 'Import en masse',
+            onPressed: () => setState(() {
+              _showBulkImport = true;
+              _showFilterDrawer = false;
+              _selectedProfIds.clear();
+            }),
+            color: AppColors.textTertiary,
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          ),
           const SizedBox(width: 16),
           // Ajouter button — same as users
           SizedBox(
@@ -906,10 +929,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1030,7 +1051,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1039,10 +1059,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1110,7 +1128,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1119,10 +1136,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1210,7 +1225,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1339,10 +1353,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1487,7 +1499,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1500,10 +1511,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1648,7 +1657,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1656,10 +1664,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final count = _selectedProfIds.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1752,7 +1758,6 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2265,19 +2270,16 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
       barrierDismissible: true,
       barrierLabel: 'Close',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 6 * a1.value, sigmaY: 6 * a1.value),
-          child: FadeTransition(
+        return FadeTransition(
               opacity: curve,
               child: ScaleTransition(
                 scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
                 child: child,
               ),
-          ),
-        );
+          );
       },
       pageBuilder: (ctx, _, __) {
         return Center(

@@ -1,11 +1,9 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/services/school_branding_service.dart';
-import '../screens/settings/password_reset_requests_screen.dart';
-import 'pwa_controls.dart';
+import '../providers/password_reset_badge_provider.dart';
 import 'school_logo_preview.dart';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -30,9 +28,10 @@ class AdminSidebar extends ConsumerWidget {
     final schoolLogoUrl = schoolBranding?['logo_url'] as String?;
     final schoolName = (schoolBranding?['name'] as String?)?.trim();
 
-    return Container(
-      width: 272,
-      decoration: BoxDecoration(
+    return RepaintBoundary(
+      child: Container(
+        width: 272,
+        decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -113,7 +112,7 @@ class AdminSidebar extends ConsumerWidget {
                           Text(
                             (schoolName != null && schoolName.isNotEmpty)
                                 ? schoolName
-                                : 'PythaOne',
+                                : 'Talim',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -273,7 +272,7 @@ class AdminSidebar extends ConsumerWidget {
                         route: '/documents',
                         currentRoute: currentRoute,
                       ),
-                      _NavItemWithBadge(
+                      _NavItem(
                         icon: Icons.vpn_key_outlined,
                         label: 'Mot de passe',
                         route: '/password-resets',
@@ -291,57 +290,50 @@ class AdminSidebar extends ConsumerWidget {
                   ),
                 ),
               ),
-              const PwaSidebarActions(),
               // ── Logout ──
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.error.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => context.go('/login'),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withOpacity(0.10),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      mouseCursor: SystemMouseCursors.click,
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => context.go('/login'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppColors.error.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.power_settings_new_rounded,
+                                color: AppColors.error.withOpacity(0.9),
+                                size: 17,
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.error.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                    Icons.power_settings_new_rounded,
-                                    color: AppColors.error.withOpacity(0.9),
-                                    size: 17,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                const Text(
-                                  'Déconnexion',
-                                  style: TextStyle(
-                                    color: Colors.white60,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(width: 12),
+                            const Text(
+                              'Déconnexion',
+                              style: TextStyle(
+                                color: Colors.white60,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -353,7 +345,8 @@ class AdminSidebar extends ConsumerWidget {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 }
 
@@ -383,42 +376,22 @@ class _NavItem extends StatefulWidget {
   final String label;
   final String route;
   final String currentRoute;
+  final int badgeCount;
 
   const _NavItem({
     required this.icon,
     required this.label,
     required this.route,
     required this.currentRoute,
+    this.badgeCount = 0,
   });
 
   @override
   State<_NavItem> createState() => _NavItemState();
 }
 
-class _NavItemState extends State<_NavItem>
-    with SingleTickerProviderStateMixin {
+class _NavItemState extends State<_NavItem> {
   bool _isHovered = false;
-  late final AnimationController _controller;
-  late final Animation<double> _scaleAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 180),
-    );
-    _scaleAnim = Tween<double>(
-      begin: 1.0,
-      end: 0.97,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -431,142 +404,13 @@ class _NavItemState extends State<_NavItem>
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: GestureDetector(
-        onTapDown: (_) => _controller.forward(),
-        onTapUp: (_) {
-          _controller.reverse();
-          context.go(widget.route);
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (!isActive) {
+            context.go(widget.route);
+          }
         },
-        onTapCancel: () => _controller.reverse(),
-        child: ScaleTransition(
-          scale: _scaleAnim,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            margin: const EdgeInsets.only(bottom: 2),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              gradient: isActive
-                  ? LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        const Color(0xFF2563EB).withOpacity(0.18),
-                        const Color(0xFF7C3AED).withOpacity(0.06),
-                      ],
-                    )
-                  : null,
-              color: !isActive && _isHovered
-                  ? Colors.white.withOpacity(0.04)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                // ── Active indicator bar ──
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  width: 3,
-                  height: isActive ? 24 : 0,
-                  margin: const EdgeInsets.only(right: 10),
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? const Color(0xFF60A5FA)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(2),
-                    boxShadow: isActive
-                        ? [
-                            BoxShadow(
-                              color: const Color(0xFF60A5FA).withOpacity(0.6),
-                              blurRadius: 8,
-                            ),
-                          ]
-                        : [],
-                  ),
-                ),
-                // ── Icon ──
-                Icon(
-                  widget.icon,
-                  color: isActive
-                      ? const Color(0xFF60A5FA)
-                      : _isHovered
-                      ? Colors.white70
-                      : Colors.white38,
-                  size: 19,
-                ),
-                const SizedBox(width: 12),
-                // ── Label ──
-                Expanded(
-                  child: Text(
-                    widget.label,
-                    style: TextStyle(
-                      color: isActive ? Colors.white : Colors.white60,
-                      fontSize: 13,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
-                ),
-                // ── Active dot ──
-                if (isActive)
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF60A5FA),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF60A5FA).withOpacity(0.5),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Nav item with notification badge
-class _NavItemWithBadge extends StatefulWidget {
-  final IconData icon;
-  final String label;
-  final String route;
-  final String currentRoute;
-  final int badgeCount;
-
-  const _NavItemWithBadge({
-    required this.icon,
-    required this.label,
-    required this.route,
-    required this.currentRoute,
-    required this.badgeCount,
-  });
-
-  @override
-  State<_NavItemWithBadge> createState() => _NavItemWithBadgeState();
-}
-
-class _NavItemWithBadgeState extends State<_NavItemWithBadge> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final isActive = widget.currentRoute == widget.route;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: () => context.go(widget.route),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+        child: Container(
           margin: const EdgeInsets.only(bottom: 2),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
@@ -581,31 +425,22 @@ class _NavItemWithBadgeState extends State<_NavItemWithBadge> {
                   )
                 : null,
             color: !isActive && _isHovered
-                ? Colors.white.withOpacity(0.04)
+                ? Colors.white.withOpacity(0.06)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
               // ── Active indicator bar ──
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
+              Container(
                 width: 3,
-                height: isActive ? 24 : 0,
+                height: isActive ? 22 : 0,
                 margin: const EdgeInsets.only(right: 10),
                 decoration: BoxDecoration(
                   color: isActive
                       ? const Color(0xFF60A5FA)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(2),
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF60A5FA).withOpacity(0.6),
-                            blurRadius: 8,
-                          ),
-                        ]
-                      : [],
                 ),
               ),
               // ── Icon ──
@@ -631,7 +466,6 @@ class _NavItemWithBadgeState extends State<_NavItemWithBadge> {
                   ),
                 ),
               ),
-              // ── Badge ──
               if (widget.badgeCount > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -652,6 +486,15 @@ class _NavItemWithBadgeState extends State<_NavItemWithBadge> {
                       fontWeight: FontWeight.w700,
                       height: 1,
                     ),
+                  ),
+                )
+              else if (isActive)
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF60A5FA),
+                    shape: BoxShape.circle,
                   ),
                 ),
             ],

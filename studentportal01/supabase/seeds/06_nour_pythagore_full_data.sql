@@ -332,11 +332,11 @@ BEGIN
     'Cérémonie d''Excellence',
     'La direction a le plaisir de convier les élèves distingués et leurs familles à la Cérémonie d''Excellence ce samedi 14 mars à 10h00.',
     TRUE, TRUE, 'party',
-    TRUE, 'https://images.unsplash.com/photo-1523240795612-9a054b0db644.jpg', 'ceremonie_affiche.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800', 'ceremonie_affiche.jpg',
     NOW() - INTERVAL '2 hours', v_admin_id, NOW() - INTERVAL '2 hours'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'ceremonie_affiche.jpg', 'Affiche officielle de l''événement.jpg', 'https://images.unsplash.com/photo-1523240795612-9a054b0db644.jpg', 'image/jpeg', 1450000);
+  VALUES (v_ann_id, 'global', 'ceremonie_affiche.jpg', 'Affiche officielle de l''événement.jpg', 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800', 'image/jpeg', 1450000);
 
   -- 2: Bac Blanc 2026 (Exam - PDF Attached)
   v_ann_id := gen_random_uuid();
@@ -364,11 +364,11 @@ BEGIN
     'Nouveau Labo IA',
     'Ouverture du laboratoire dédié à l''algorithmique avancée et à l''intelligence artificielle avec 24 postes de travail haute performance.',
     FALSE, FALSE, 'general',
-    TRUE, 'https://images.unsplash.com/photo-1581092160607-ee22621dd758.jpg', 'nouveau_labo_ia.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800', 'nouveau_labo_ia.jpg',
     NOW() - INTERVAL '1 day', v_admin_id, NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'nouveau_labo_ia.jpg', 'Photos du laboratoire high-tech.jpg', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758.jpg', 'image/jpeg', 2100000);
+  VALUES (v_ann_id, 'global', 'nouveau_labo_ia.jpg', 'Photos du laboratoire high-tech.jpg', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800', 'image/jpeg', 2100000);
 
   -- 4: Horaires Médiathèque (Reminder - Text only)
   INSERT INTO public.announcements_global (
@@ -406,11 +406,11 @@ BEGIN
     'Forum Orientation',
     'Rencontrez les représentants des universités, classes prépas et facultés lors de la journée portes ouvertes sur le campus.',
     FALSE, FALSE, 'party',
-    TRUE, 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f.jpg', 'forum_orientation.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800', 'forum_orientation.jpg',
     NOW() - INTERVAL '4 days', v_admin_id, NOW() - INTERVAL '4 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'forum_orientation.jpg', 'Affiche du forum orientation.jpg', 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f.jpg', 'image/jpeg', 1850000);
+  VALUES (v_ann_id, 'global', 'forum_orientation.jpg', 'Affiche du forum orientation.jpg', 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800', 'image/jpeg', 1850000);
 
   -- 7: Sortie Club Robotique (Trip - Picture Attached)
   v_ann_id := gen_random_uuid();
@@ -422,11 +422,11 @@ BEGIN
     'Sortie Club Robotique',
     'Excursion scientifique à la Cité des Sciences pour la compétition nationale de robotique lycéenne. Départ à 08h00 en bus.',
     FALSE, FALSE, 'trip',
-    TRUE, 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1.jpg', 'excursion_robotique.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?w=800', 'excursion_robotique.jpg',
     NOW() - INTERVAL '5 days', v_admin_id, NOW() - INTERVAL '5 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'global', 'excursion_robotique.jpg', 'Planning de la journée découverte.jpg', 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1.jpg', 'image/jpeg', 1300000);
+  VALUES (v_ann_id, 'global', 'excursion_robotique.jpg', 'Planning de la journée découverte.jpg', 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?w=800', 'image/jpeg', 1300000);
 
   -- 8: Badge Numérique (Reminder - Text only)
   INSERT INTO public.announcements_global (
@@ -503,11 +503,11 @@ BEGIN
     'Schéma Bilan SVT',
     'Retrouvez le schéma synthétique projeté en cours sur la transcription génétique et la synthèse des protéines.',
     FALSE, FALSE, 'general',
-    TRUE, 'https://images.unsplash.com/photo-1532094349884-543bc11b234d.jpg', 'schema_genetique_svt.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800', 'schema_genetique_svt.jpg',
     NOW() - INTERVAL '1 day', v_admin_id, NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'schema_genetique_svt.jpg', 'Schéma haute résolution SVT.jpg', 'https://images.unsplash.com/photo-1532094349884-543bc11b234d.jpg', 'image/jpeg', 1600000);
+  VALUES (v_ann_id, 'class', 'schema_genetique_svt.jpg', 'Schéma haute résolution SVT.jpg', 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800', 'image/jpeg', 1600000);
 
   -- Class Message 4: Changement de Salle (Room Change - Text only)
   INSERT INTO public.announcements_class (
@@ -608,12 +608,12 @@ BEGIN
     'Régularisation Badge',
     'Merci de transmettre votre photo d''identité numérique pour rééditer votre badge d''accès à la cantine et médiathèque.',
     FALSE, FALSE, 'avertissement',
-    TRUE, 'https://images.unsplash.com/photo-1544717305-2782549b5136.jpg', 'modele_photo_badge.jpg',
+    TRUE, 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=800', 'modele_photo_badge.jpg',
     jsonb_build_object('target_student_id', v_user_id),
     NOW() - INTERVAL '6 days', v_admin_id, NOW() - INTERVAL '6 days'
   );
   INSERT INTO public.announcement_attachments (announcement_id, scope, file_name, display_name, file_url, file_type, file_size)
-  VALUES (v_ann_id, 'class', 'modele_photo_badge.jpg', 'Exemple cadrage photo d''identité.jpg', 'https://images.unsplash.com/photo-1544717305-2782549b5136.jpg', 'image/jpeg', 520000);
+  VALUES (v_ann_id, 'class', 'modele_photo_badge.jpg', 'Exemple cadrage photo d''identité.jpg', 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=800', 'image/jpeg', 520000);
 
   -- ============================================================================
   -- 11. INSERT 10 SUGGESTIONS WRITTEN BY NOUR (with Replies & Attachments)
@@ -628,11 +628,11 @@ BEGIN
     'Bornes de Recharge PC',
     'Bonjour, les prises actuelles à la bibliothèque sont insuffisantes pour nos ordinateurs portables de codage. Serait-il possible d''ajouter des multiprises sur les tables centrales ?',
     'replied', 'facility', TRUE,
-    'https://images.unsplash.com/photo-1521587760476-6c12a4b040da.jpg', 'photo_tables_bibliotheque.jpg',
+    'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=800', 'photo_tables_bibliotheque.jpg',
     NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da.jpg', 'photo_tables_bibliotheque.jpg', 'image/jpeg', 1200000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=800', 'photo_tables_bibliotheque.jpg', 'image/jpeg', 1200000);
   INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
   VALUES (v_school_id, v_sugg_id, v_admin_id, 'Bonjour Nour. Proposition validée ! L''équipe technique installera 6 goulottes électriques avec ports USB et prises la semaine prochaine.', NOW() - INTERVAL '18 hours');
 
@@ -678,11 +678,11 @@ BEGIN
     'Bancs dans la Cour',
     'Installer des bancs en bois sous les eucalyptus dans la grande cour permettrait aux élèves de se reposer à l''ombre.',
     'replied', 'facility', TRUE,
-    'https://images.unsplash.com/photo-1519331379826-f10be5486c6f.jpg', 'photo_cour_lycee.jpg',
+    'https://images.unsplash.com/photo-1519331379826-f10be5486c6f?w=800', 'photo_cour_lycee.jpg',
     NOW() - INTERVAL '7 days', NOW() - INTERVAL '6 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1519331379826-f10be5486c6f.jpg', 'photo_cour_lycee.jpg', 'image/jpeg', 1800000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1519331379826-f10be5486c6f?w=800', 'photo_cour_lycee.jpg', 'image/jpeg', 1800000);
   INSERT INTO public.suggestion_replies (school_id, suggestion_id, admin_id, message, created_at)
   VALUES (v_school_id, v_sugg_id, v_admin_id, 'Le projet a été voté au conseil d''établissement. La pose des bancs débutera début avril.', NOW() - INTERVAL '6 days');
 
@@ -721,11 +721,11 @@ BEGIN
     'Fruits Frais Cafétéria',
     'Proposer des pommes, bananes et fruits secs à la cafétéria en alternative aux viennoiseries.',
     'read', 'catering', TRUE,
-    'https://images.unsplash.com/photo-1498837167922-ddd27525d352.jpg', 'fruits_cafeteria.jpg',
+    'https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=800', 'fruits_cafeteria.jpg',
     NOW() - INTERVAL '14 days', NOW() - INTERVAL '12 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1498837167922-ddd27525d352.jpg', 'fruits_cafeteria.jpg', 'image/jpeg', 1350000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=800', 'fruits_cafeteria.jpg', 'image/jpeg', 1350000);
 
   -- Suggestion 8: Journal Scientifique (Sent + PDF)
   v_sugg_id := gen_random_uuid();
@@ -753,11 +753,11 @@ BEGIN
     'Tri Sélectif Lycée',
     'Installation de bacs de collecte séparés pour le papier et les bouteilles plastique dans chaque couloir.',
     'sent', 'environment', TRUE,
-    'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b.jpg', 'bacs_tri_selectif.jpg',
+    'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=800', 'bacs_tri_selectif.jpg',
     NOW() - INTERVAL '18 days', NOW() - INTERVAL '18 days'
   );
   INSERT INTO public.suggestion_attachments (suggestion_id, file_url, file_name, file_type, file_size)
-  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b.jpg', 'bacs_tri_selectif.jpg', 'image/jpeg', 1100000);
+  VALUES (v_sugg_id, 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=800', 'bacs_tri_selectif.jpg', 'image/jpeg', 1100000);
 
   -- Suggestion 10: Permanence Révisions (Sent)
   INSERT INTO public.suggestions (

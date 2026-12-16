@@ -752,10 +752,8 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
               : () async {
                   final confirm = await showDialog<bool>(
                     context: context,
-                    barrierColor: Colors.black.withOpacity(0.08),
-                    builder: (dCtx) => BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                      child: AlertDialog(
+                    barrierColor: Colors.black.withOpacity(0.42),
+                    builder: (dCtx) => AlertDialog(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         title: Row(
                           children: [
@@ -829,7 +827,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                           ),
                         ],
                       ),
-                    ),
                   );
                   if (confirm != true) return;
 
@@ -965,10 +962,8 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   Future<void> _resetPassword(Map<String, dynamic> user) async {
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           title: const Text('Réinitialiser le mot de passe'),
           content: Text(
             'Voulez-vous générer un nouveau mot de passe pour ${user['full_name']} ?',
@@ -1008,7 +1003,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirm != true) return;
@@ -1024,10 +1018,8 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
         ref.invalidate(userProfileDataProvider(widget.userId));
         showDialog(
           context: context,
-          barrierColor: Colors.black.withOpacity(0.08),
-          builder: (ctx) => BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-            child: AlertDialog(
+          barrierColor: Colors.black.withOpacity(0.42),
+          builder: (ctx) => AlertDialog(
               title: Row(
                 children: [
                   Icon(Icons.check_circle, color: AppColors.success),
@@ -1087,7 +1079,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                 child: const Text('Fermer'),
               ),
             ],
-          ),
           ),
         );
       }
@@ -2681,9 +2672,7 @@ class _StudentPaymentsSheetState extends State<_StudentPaymentsSheet> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: SizedBox(
+      child: SizedBox(
           width: 880,
           height: 680,
           child: Stack(
@@ -2722,7 +2711,6 @@ class _StudentPaymentsSheetState extends State<_StudentPaymentsSheet> {
             ],
           ),
         ),
-      ),
     );
   }
 

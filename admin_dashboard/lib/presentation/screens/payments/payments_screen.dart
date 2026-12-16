@@ -468,14 +468,11 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilters = false),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 250),
+              duration: const Duration(milliseconds: 100),
               curve: Curves.easeOut,
               right: 0,
               top: 0,
@@ -912,9 +909,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           insetPadding: EdgeInsets.zero,
           backgroundColor: Colors.transparent,
           elevation: 0,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Container(
+          child: Container(
               color: Colors.black.withOpacity(0.3),
               width: double.infinity,
               height: double.infinity,
@@ -927,7 +922,6 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                 ),
               ),
             ),
-          ),
         );
       },
     );
@@ -4627,9 +4621,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   void _confirmCancelPayment(BuildContext context, Payment payment) {
     showDialog(
       context: context,
-      builder: (context) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (context) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4683,16 +4675,13 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
   void _confirmDeletePayment(BuildContext context, Payment payment) {
     showDialog(
       context: context,
-      builder: (context) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (context) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4746,7 +4735,6 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -5380,9 +5368,7 @@ class _StudentPaymentDetailDialogState
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
+      child: Container(
           width: 1080,
           height: 760,
           decoration: BoxDecoration(
@@ -5408,7 +5394,6 @@ class _StudentPaymentDetailDialogState
             ],
           ),
         ),
-      ),
     );
   }
 
@@ -6498,9 +6483,7 @@ class _StudentPaymentDetailDialogState
   Future<void> _cancelPayment(String paymentId) async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (context) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -6555,7 +6538,6 @@ class _StudentPaymentDetailDialogState
             ),
           ],
         ),
-      ),
     );
 
     if (confirm != true) return;
@@ -6619,9 +6601,7 @@ class _StudentPaymentDetailDialogState
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-          child: AlertDialog(
+        builder: (context, setDialogState) => AlertDialog(
             backgroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
@@ -6757,7 +6737,6 @@ class _StudentPaymentDetailDialogState
               ),
             ],
           ),
-        ),
       ),
     );
 
@@ -6815,9 +6794,7 @@ class _StudentPaymentDetailDialogState
       context: context,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
+        child: Container(
             width: 380,
             decoration: BoxDecoration(
               color: Colors.white,
@@ -6934,7 +6911,6 @@ class _StudentPaymentDetailDialogState
               ],
             ),
           ),
-        ),
       ),
     );
   }
@@ -7732,9 +7708,7 @@ class _StudentPaymentDetailDialogState
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -7795,7 +7769,6 @@ class _StudentPaymentDetailDialogState
             ),
           ],
         ),
-      ),
     );
 
     if (confirm != true) return;

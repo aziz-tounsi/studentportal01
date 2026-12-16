@@ -1,7 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,11 +14,12 @@ import '../../../data/services/user_management_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/modern_animated_switch.dart';
+import '../../widgets/pwa_controls.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
 import '../../../data/services/backup_service.dart';
 import '../../providers/backup_provider.dart';
-import 'password_reset_requests_screen.dart';
+import '../../providers/password_reset_badge_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -328,6 +328,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               ),
             ),
           ),
+          const SizedBox(width: 12),
+          SizedBox(
+            height: 40,
+            child: OutlinedButton.icon(
+              onPressed: () => context.push('/settings/report-bug'),
+              icon: const Icon(Icons.bug_report_outlined, size: 16),
+              label: const Text('Signaler un bug'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFDC2626),
+                side: BorderSide(
+                  color: const Color(0xFFEF4444).withOpacity(0.35),
+                ),
+                backgroundColor: const Color(0xFFFEF2F2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                textStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -599,8 +623,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       'système',
       'session',
       'maintenance',
+      'version',
+      'mise à jour',
+      'maj',
+      'application',
+      'installer',
     ])) {
       blocks.add(_buildSystemTab(context, authState));
+      blocks.add(const SizedBox(height: 20));
+    }
+
+    if (_matchesSearch([
+      'bug',
+      'signaler',
+      'incident',
+      'problème',
+      'support',
+      'capture',
+      'fichier',
+      'console',
+    ])) {
+      blocks.add(_buildSupportBugCard(context));
     }
 
     if (blocks.isEmpty) {
@@ -639,6 +682,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   // ─────────────────────────────────────────────────────────────
   // TAB 0: ÉQUIPE ADMIN & ÉTABLISSEMENT
   // ─────────────────────────────────────────────────────────────
+  Widget _buildSupportBugCard(BuildContext context) {
+    return _buildCardContainer(
+      title: 'Support Technique & Incidents',
+      subtitle:
+          'Signalez un bug ou joignez des fichiers directement à l\'équipe Console SaaS',
+      children: [
+        _buildActionTile(
+          icon: Icons.bug_report_rounded,
+          iconColor: const Color(0xFFEF4444),
+          title: 'Signaler un bug',
+          subtitle:
+              'Choisissez le type de problème, décrivez-le et joignez des captures ou fichiers',
+          onTap: () => context.push('/settings/report-bug'),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTeamAndSchoolTab(
     BuildContext context,
     AdminAuthState authState,
@@ -649,6 +710,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _buildAdminsManagementCard(context, authState),
         const SizedBox(height: 20),
         _buildSchoolCard(context),
+        const SizedBox(height: 20),
+        _buildSupportBugCard(context),
       ],
     );
   }
@@ -1554,6 +1617,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _buildSupportBugCard(context),
+        const SizedBox(height: 20),
+        const PwaSettingsCard(),
+        const SizedBox(height: 20),
         _buildCardContainer(
           title: 'Synchronisation & Cache',
           subtitle: 'Maintenance locale des données de session',
@@ -1869,9 +1936,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.2),
-      builder: (dialogCtx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: StatefulBuilder(
+      builder: (dialogCtx) => StatefulBuilder(
           builder: (context, setDialogState) {
             return Dialog(
             backgroundColor: Colors.white,
@@ -2133,7 +2198,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           );
         },
       ),
-    ),
     );
   }
 
@@ -2141,9 +2205,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.2),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text('Désactiver le 2FA ?', style: TextStyle(fontWeight: FontWeight.w700)),
         content: const Text(
@@ -2178,7 +2240,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
         ],
       ),
-      ),
     );
   }
 
@@ -2191,32 +2252,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _ChangePasswordModal(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => _ChangePasswordModal(
           userEmail: authState.user?.email ??
               Supabase.instance.client.auth.currentUser?.email ??
               '',
           userId: authState.user?.id,
           strongPolicy: _strongPasswordPolicy,
         ),
-      ),
     );
   }
 
   void _showEditProfileDialog(BuildContext context, AdminAuthState authState) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _EditProfileModal(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => _EditProfileModal(
           authState: authState,
           onOpenPasswordModal: () =>
               _showChangePasswordDialog(context, authState),
         ),
-      ),
     );
   }
 
@@ -2226,11 +2281,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) async {
     final created = await showDialog<Map<String, String>?>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _AddAdminModal(schoolId: schoolId),
-      ),
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => _AddAdminModal(schoolId: schoolId),
     );
 
     if (created != null && mounted) {
@@ -2253,10 +2305,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
@@ -2323,7 +2373,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2335,10 +2384,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) async {
     final ok = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Supprimer l\'accès administrateur',
@@ -2363,7 +2410,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
-      ),
     );
 
     if (ok == true) {
@@ -2394,10 +2440,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   void _showSignOutDialog(BuildContext context) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
@@ -2428,7 +2472,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../data/services/user_management_service.dart';
 import '../../data/models/academic_models.dart';
 import '../../data/models/school_models.dart';
@@ -236,202 +237,133 @@ class SubjectsManagementNotifier
 
   Future<SubjectsManagementState> _load() async {
     final supabase = Supabase.instance.client;
+    final adminClient = SupabaseConfig.adminClient;
     final schoolId = await _getSchoolId();
 
-    // Load subjects
-    List<SubjectModel> subjects = [];
-    try {
-      final subjectsResp = await supabase
-          .from('subjects')
-          .select()
-          .eq('school_id', schoolId)
-          .eq('is_active', true)
-          .order('name');
-      subjects = (subjectsResp as List)
-          .map((s) => SubjectModel.fromJson(s))
-          .toList();
-    } catch (e) {
-      // Table might not exist or have different structure
-      debugPrint('Error loading subjects: $e');
-    }
-
-    // Load curriculum (using curriculum table instead of subject_assignments)
-    List<SubjectAssignmentModel> assignments = [];
-    try {
-      final curriculumResp = await supabase
-          .from('curriculum')
-          .select('''
-            *,
-            subjects:subject_id(id, name, code, name_ar, category),
-            niveaux:niveau_id(id, name, code, cycle),
-            sections:section_id(id, name, code)
-          ''')
-          .eq('school_id', schoolId)
-          .eq('is_active', true)
-          .order('coefficient', ascending: false);
-      assignments = (curriculumResp as List)
-          .map((c) => SubjectAssignmentModel.fromCurriculumJson(c))
-          .toList();
-    } catch (e) {
-      debugPrint('Error loading curriculum: $e');
-    }
-
-    // Load grade levels (niveaux)
-    List<GradeLevelModel> gradeLevels = [];
-    try {
-      final gradesResp = await supabase
-          .from('niveaux')
-          .select('*, niveau_sections(*, sections(*))')
-          .eq('is_active', true)
-          .order('display_order');
-      gradeLevels = (gradesResp as List)
-          .map((g) => GradeLevelModel.fromJson(g))
-          .toList();
-    } catch (e) {
-      debugPrint('Error loading niveaux: $e');
-    }
-
-    // Load sections
-    List<SectionModel> sections = [];
-    try {
-      final sectionsResp = await supabase
-          .from('sections')
-          .select()
-          .eq('is_active', true)
-          .order('display_order');
-      sections = (sectionsResp as List)
-          .map((s) => SectionModel.fromJson(s))
-          .toList();
-    } catch (e) {
-      debugPrint('Error loading sections: $e');
-    }
-
-    // Load semesters (optional)
-    List<SemesterModel> semesters = [];
-    try {
-      final semestersResp = await supabase
-          .from('semesters')
-          .select()
-          .eq('school_id', schoolId)
-          .order('number');
-      semesters = (semestersResp as List)
-          .map((s) => SemesterModel.fromJson(s))
-          .toList();
-    } catch (_) {
-      // semesters table might not exist
-    }
-
-    // Load exam types
-    List<ExamTypeModel> examTypes = [];
-    try {
-      final examTypesResp = await supabase
-          .from('exam_types')
-          .select()
-          .eq('school_id', schoolId)
-          .eq('is_active', true)
-          .order('name');
-      examTypes = (examTypesResp as List)
-          .map((e) => ExamTypeModel.fromJson(e))
-          .toList();
-    } catch (e) {
-      debugPrint('Error loading exam_types: $e');
-    }
-
-    // Load ALL teachers (active + inactive) so we can resolve assignments
-    // even for teachers whose account was deactivated.
-    final adminClient = SupabaseConfig.adminClient;
-    List<UserModel> teachers = [];
-    try {
-      final teachersResp = await adminClient
-          .from('users')
-          .select()
-          .eq('school_id', schoolId)
-          .eq('role', 'teacher')
-          .order('full_name');
-      if (teachersResp != null) {
-        teachers = (teachersResp as List)
-            .map((t) => UserModel.fromJson(t))
-            .toList();
+    Future<List<dynamic>> safeList(Future<dynamic> future, String label) async {
+      try {
+        final res = await future;
+        return (res as List?) ?? const [];
+      } catch (e) {
+        debugPrint('Error loading $label: $e');
+        return const [];
       }
-    } catch (e) {
-      debugPrint('Error loading teachers: $e');
     }
 
-    // Load classes
-    List<ClassModel> classes = [];
-    try {
-      final classesResp = await supabase
-          .from('classes')
-          .select('''
-            *,
-            niveaux:niveau_id(id, name, code),
-            sections:section_id(id, name, code)
-          ''')
-          .eq('school_id', schoolId)
-          .eq('is_active', true)
-          .order('name');
-      if (classesResp != null) {
-        classes = (classesResp as List)
-            .map((c) => ClassModel.fromJson(c))
-            .toList();
-      }
-    } catch (e) {
-      debugPrint('Error loading classes: $e');
-    }
-
-    // Load teacher assignments – use adminClient to bypass RLS
-    // (matches how classes_provider & teacher_profile_screen load them)
-    List<TeacherAssignmentModel> teacherAssignments = [];
-    try {
-      final teacherAssResp = await adminClient
-          .from('teacher_assignments')
-          .select('''
-            *,
-            users:teacher_id(id, full_name, email, phone),
-            subjects:subject_id(id, name, code),
-            niveaux:niveau_id(id, name, code),
-            classes:class_id(id, name)
-          ''')
-          .eq('school_id', schoolId)
-          .eq('is_active', true);
-      if (teacherAssResp != null) {
-        teacherAssignments = (teacherAssResp as List)
-            .map((a) => TeacherAssignmentModel.fromJson(a))
-            .toList();
-      }
-      debugPrint('[SubjectsMgmt] Loaded ${teacherAssignments.length} teacher_assignments');
-    } catch (e) {
-      debugPrint('[SubjectsMgmt] Error loading teacher_assignments: $e');
-    }
+    final results = await Future.wait<List<dynamic>>([
+      safeList(
+        supabase
+            .from('subjects')
+            .select()
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('name'),
+        'subjects',
+      ),
+      safeList(
+        supabase
+            .from('curriculum')
+            .select('''
+              *,
+              subjects:subject_id(id, name, code, name_ar, category),
+              niveaux:niveau_id(id, name, code, cycle),
+              sections:section_id(id, name, code)
+            ''')
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('coefficient', ascending: false),
+        'curriculum',
+      ),
+      safeList(
+        supabase
+            .from('niveaux')
+            .select('*, niveau_sections(*, sections(*))')
+            .eq('is_active', true)
+            .order('display_order'),
+        'niveaux',
+      ),
+      safeList(
+        supabase
+            .from('sections')
+            .select()
+            .eq('is_active', true)
+            .order('display_order'),
+        'sections',
+      ),
+      safeList(
+        supabase
+            .from('semesters')
+            .select()
+            .eq('school_id', schoolId)
+            .order('number'),
+        'semesters',
+      ),
+      safeList(
+        supabase
+            .from('exam_types')
+            .select()
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('name'),
+        'exam_types',
+      ),
+      safeList(
+        adminClient
+            .from('users')
+            .select()
+            .eq('school_id', schoolId)
+            .eq('role', 'teacher')
+            .order('full_name'),
+        'teachers',
+      ),
+      safeList(
+        supabase
+            .from('classes')
+            .select('''
+              *,
+              niveaux:niveau_id(id, name, code),
+              sections:section_id(id, name, code)
+            ''')
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('name'),
+        'classes',
+      ),
+      safeList(
+        adminClient
+            .from('teacher_assignments')
+            .select('''
+              *,
+              users:teacher_id(id, full_name, email, phone),
+              subjects:subject_id(id, name, code),
+              niveaux:niveau_id(id, name, code),
+              classes:class_id(id, name)
+            ''')
+            .eq('school_id', schoolId)
+            .eq('is_active', true),
+        'teacher_assignments',
+      ),
+    ]);
 
     return SubjectsManagementState(
-      subjects: subjects,
-      assignments: assignments,
-      gradeLevels: gradeLevels,
-      sections: sections,
-      semesters: semesters,
-      examTypes: examTypes,
-      teachers: teachers,
-      classes: classes,
-      teacherAssignments: teacherAssignments,
+      subjects: results[0].map((s) => SubjectModel.fromJson(s)).toList(),
+      assignments: results[1]
+          .map((c) => SubjectAssignmentModel.fromCurriculumJson(c))
+          .toList(),
+      gradeLevels: results[2].map((g) => GradeLevelModel.fromJson(g)).toList(),
+      sections: results[3].map((s) => SectionModel.fromJson(s)).toList(),
+      semesters: results[4].map((s) => SemesterModel.fromJson(s)).toList(),
+      examTypes: results[5].map((e) => ExamTypeModel.fromJson(e)).toList(),
+      teachers: results[6].map((t) => UserModel.fromJson(t)).toList(),
+      classes: results[7].map((c) => ClassModel.fromJson(c)).toList(),
+      teacherAssignments: results[8]
+          .map((a) => TeacherAssignmentModel.fromJson(a))
+          .toList(),
     );
   }
 
-  Future<String> _getSchoolId() async {
-    final supabase = Supabase.instance.client;
-    final userId = supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('Utilisateur non authentifié');
-
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', userId)
-        .single();
-
-    final schoolId = profile['school_id'] as String?;
-    if (schoolId == null)
-      throw Exception('school_id manquant pour l\'utilisateur');
-    return schoolId;
+  Future<String> _getSchoolId() {
+    return SchoolContext.resolveSchoolId(Supabase.instance.client, ref);
   }
 
   Future<void> refresh() async {

@@ -1,4 +1,6 @@
 param(
+    [string]$AdminAppUrl = '',
+    [string]$ConsoleAppUrl = '',
     [switch]$SkipInstallOnThisPc,
     [switch]$SkipDesktopZipCopy
 )
@@ -10,61 +12,284 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $distRoot = Join-Path $repoRoot 'dist_windows'
 $desktopDir = [Environment]::GetFolderPath('Desktop')
+$targetsFile = Join-Path $PSScriptRoot 'vercel_targets.json'
 
-function Convert-PngToIco {
-    param(
-        [string]$PngPath,
-        [string]$IcoPath
-    )
-    $src = [System.Drawing.Image]::FromFile($PngPath)
+if (Test-Path $targetsFile) {
     try {
-        $size = 256
-        $bmp = New-Object System.Drawing.Bitmap($size, $size)
-        try {
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            try {
-                $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-                $g.DrawImage($src, 0, 0, $size, $size)
-            } finally {
-                $g.Dispose()
+        $savedTargets = Get-Content $targetsFile -Raw | ConvertFrom-Json
+        if ([string]::IsNullOrWhiteSpace($AdminAppUrl) -and $savedTargets.admin_url) {
+            $AdminAppUrl = [string]$savedTargets.admin_url
+        }
+        if ([string]::IsNullOrWhiteSpace($ConsoleAppUrl) -and $savedTargets.console_url) {
+            $ConsoleAppUrl = [string]$savedTargets.console_url
+        }
+    } catch {}
+}
+
+if ([string]::IsNullOrWhiteSpace($AdminAppUrl)) { $AdminAppUrl = 'local' }
+if ([string]::IsNullOrWhiteSpace($ConsoleAppUrl)) { $ConsoleAppUrl = 'local' }
+
+$icoBuilderCode = @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+public static class MultiSizeIconBuilder {
+    public static string BuildHashedIco(string pngPath, string outputDir, string prefix) {
+        byte[] icoBytes;
+        using (Image src = Image.FromFile(pngPath)) {
+            int[] sizes = new int[] { 16, 24, 32, 48, 64, 256 };
+            List<byte[]> payloads = new List<byte[]>(sizes.Length);
+            List<int> widths = new List<int>(sizes.Length);
+
+            foreach (int sz in sizes) {
+                using (Bitmap bmp = new Bitmap(sz, sz, PixelFormat.Format32bppArgb)) {
+                    using (Graphics g = Graphics.FromImage(bmp)) {
+                        g.Clear(Color.Transparent);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = SmoothingMode.HighQuality;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.CompositingQuality = CompositingQuality.HighQuality;
+                        g.DrawImage(src, 0, 0, sz, sz);
+                    }
+                    widths.Add(sz);
+                    if (sz >= 256) {
+                        using (MemoryStream ps = new MemoryStream()) {
+                            bmp.Save(ps, ImageFormat.Png);
+                            payloads.Add(ps.ToArray());
+                        }
+                    } else {
+                        payloads.Add(EncodeDibEntry(bmp));
+                    }
+                }
             }
-            $pngStream = New-Object System.IO.MemoryStream
-            try {
-                $bmp.Save($pngStream, [System.Drawing.Imaging.ImageFormat]::Png)
-                $pngBytes = $pngStream.ToArray()
-            } finally {
-                $pngStream.Dispose()
+
+            using (MemoryStream ms = new MemoryStream())
+            using (BinaryWriter bw = new BinaryWriter(ms)) {
+                bw.Write((ushort)0);
+                bw.Write((ushort)1);
+                bw.Write((ushort)sizes.Length);
+
+                int offset = 6 + (16 * sizes.Length);
+                for (int i = 0; i < sizes.Length; i++) {
+                    byte dim = widths[i] >= 256 ? (byte)0 : (byte)widths[i];
+                    byte[] data = payloads[i];
+                    bw.Write(dim);
+                    bw.Write(dim);
+                    bw.Write((byte)0);
+                    bw.Write((byte)0);
+                    bw.Write((ushort)1);
+                    bw.Write((ushort)32);
+                    bw.Write((uint)data.Length);
+                    bw.Write((uint)offset);
+                    offset += data.Length;
+                }
+                for (int i = 0; i < sizes.Length; i++) {
+                    bw.Write(payloads[i]);
+                }
+                bw.Flush();
+                icoBytes = ms.ToArray();
+            }
+        }
+
+        string hash;
+        using (SHA256 sha = SHA256.Create()) {
+            byte[] h = sha.ComputeHash(icoBytes);
+            hash = BitConverter.ToString(h, 0, 4).Replace("-", "").ToLowerInvariant();
+        }
+        string icoPath = Path.Combine(outputDir, prefix + "_" + hash + ".ico");
+        File.WriteAllBytes(icoPath, icoBytes);
+        return icoPath;
+    }
+
+    private static byte[] EncodeDibEntry(Bitmap bmp) {
+        int w = bmp.Width;
+        int h = bmp.Height;
+        BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        byte[] bgra = new byte[w * h * 4];
+        try {
+            for (int y = 0; y < h; y++) {
+                IntPtr rowPtr = new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride);
+                int dstRow = (h - 1 - y) * w * 4;
+                Marshal.Copy(rowPtr, bgra, dstRow, w * 4);
             }
         } finally {
-            $bmp.Dispose()
+            bmp.UnlockBits(bd);
         }
-    } finally {
-        $src.Dispose()
-    }
 
-    $fs = [System.IO.File]::Create($IcoPath)
-    $bw = New-Object System.IO.BinaryWriter($fs)
-    try {
-        # ICONDIR (6 bytes): reserved=0, type=1 (icon), count=1
-        $bw.Write([UInt16]0)
-        $bw.Write([UInt16]1)
-        $bw.Write([UInt16]1)
-        # ICONDIRENTRY (16 bytes): 0 means 256px
-        $bw.Write([Byte]0)
-        $bw.Write([Byte]0)
-        $bw.Write([Byte]0)
-        $bw.Write([Byte]0)
-        $bw.Write([UInt16]1)
-        $bw.Write([UInt16]32)
-        $bw.Write([UInt32]$pngBytes.Length)
-        $bw.Write([UInt32]22)
-        $bw.Write($pngBytes)
-    } finally {
-        $bw.Dispose()
-        $fs.Dispose()
+        int maskStride = ((w + 31) / 32) * 4;
+        byte[] andMask = new byte[maskStride * h];
+        for (int row = 0; row < h; row++) {
+            for (int x = 0; x < w; x++) {
+                byte alpha = bgra[(row * w + x) * 4 + 3];
+                if (alpha < 128) {
+                    andMask[row * maskStride + (x / 8)] |= (byte)(0x80 >> (x % 8));
+                }
+            }
+        }
+
+        using (MemoryStream ms = new MemoryStream())
+        using (BinaryWriter bw = new BinaryWriter(ms)) {
+            bw.Write((uint)40);      // biSize
+            bw.Write((int)w);        // biWidth
+            bw.Write((int)(h * 2));  // biHeight (color + mask)
+            bw.Write((ushort)1);     // biPlanes
+            bw.Write((ushort)32);    // biBitCount
+            bw.Write((uint)0);       // biCompression (BI_RGB)
+            bw.Write((uint)(bgra.Length + andMask.Length));
+            bw.Write((int)0);
+            bw.Write((int)0);
+            bw.Write((uint)0);
+            bw.Write((uint)0);
+            bw.Write(bgra);
+            bw.Write(andMask);
+            bw.Flush();
+            return ms.ToArray();
+        }
     }
 }
+'@
+
+if (-not ([System.Management.Automation.PSTypeName]'MultiSizeIconBuilder').Type) {
+    Add-Type -TypeDefinition $icoBuilderCode -ReferencedAssemblies System.Drawing
+}
+
+$serverCSharp = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+public static class PythaOneStaticServer {
+    private static readonly Dictionary<string, string> MimeTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+        { ".html", "text/html; charset=utf-8" },
+        { ".js", "application/javascript; charset=utf-8" },
+        { ".mjs", "application/javascript; charset=utf-8" },
+        { ".css", "text/css; charset=utf-8" },
+        { ".json", "application/json; charset=utf-8" },
+        { ".wasm", "application/wasm" },
+        { ".png", "image/png" },
+        { ".jpg", "image/jpeg" },
+        { ".jpeg", "image/jpeg" },
+        { ".svg", "image/svg+xml" },
+        { ".ico", "image/x-icon" },
+        { ".ttf", "font/ttf" },
+        { ".otf", "font/otf" },
+        { ".woff", "font/woff" },
+        { ".woff2", "font/woff2" },
+        { ".map", "application/json; charset=utf-8" }
+    };
+
+    public static void Run(int port, string webRoot) {
+        string fullRoot = Path.GetFullPath(webRoot);
+        string fullRootPrefix = fullRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        TcpListener listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        try {
+            while (true) {
+                TcpClient client = listener.AcceptTcpClient();
+                ThreadPool.QueueUserWorkItem(delegate(object state) {
+                    HandleClient((TcpClient)state, fullRoot, fullRootPrefix);
+                }, client);
+            }
+        } finally {
+            listener.Stop();
+        }
+    }
+
+    private static void HandleClient(TcpClient client, string fullRoot, string fullRootPrefix) {
+        try {
+            client.ReceiveTimeout = 5000;
+            client.SendTimeout = 15000;
+            using (NetworkStream stream = client.GetStream())
+            using (StreamReader reader = new StreamReader(stream, Encoding.ASCII, false, 4096, true)) {
+                string requestLine = reader.ReadLine();
+                if (string.IsNullOrWhiteSpace(requestLine)) return;
+                while (true) {
+                    string hdr = reader.ReadLine();
+                    if (string.IsNullOrEmpty(hdr)) break;
+                }
+
+                string[] parts = requestLine.Split(' ');
+                string method = parts.Length >= 1 ? parts[0].ToUpperInvariant() : "GET";
+                string rawTarget = parts.Length >= 2 ? parts[1] : "/";
+                int qIdx = rawTarget.IndexOf('?');
+                string pathPart = qIdx >= 0 ? rawTarget.Substring(0, qIdx) : rawTarget;
+                string pathOnly = Uri.UnescapeDataString(pathPart).TrimStart('/');
+                if (string.IsNullOrEmpty(pathOnly)) pathOnly = "index.html";
+
+                string safeRel = pathOnly.Replace('/', Path.DirectorySeparatorChar);
+                string candidate = Path.GetFullPath(Path.Combine(fullRoot, safeRel));
+
+                string statusLine;
+                byte[] body;
+                string contentType;
+                string cacheHeader;
+
+                bool insideRoot = candidate.Equals(fullRoot, StringComparison.OrdinalIgnoreCase)
+                    || candidate.StartsWith(fullRootPrefix, StringComparison.OrdinalIgnoreCase);
+
+                if (!insideRoot) {
+                    statusLine = "HTTP/1.1 403 Forbidden";
+                    body = Encoding.UTF8.GetBytes("Forbidden");
+                    contentType = "text/plain; charset=utf-8";
+                    cacheHeader = "no-store";
+                } else {
+                    if (!File.Exists(candidate)) {
+                        candidate = Path.Combine(fullRoot, "index.html");
+                        contentType = "text/html; charset=utf-8";
+                        cacheHeader = "no-cache, no-store, must-revalidate";
+                    } else {
+                        string ext = Path.GetExtension(candidate);
+                        if (!MimeTypes.TryGetValue(ext, out contentType)) {
+                            contentType = "application/octet-stream";
+                        }
+                        bool isImmutableAsset =
+                            ext.Equals(".wasm", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".otf", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".woff", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".woff2", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".svg", StringComparison.OrdinalIgnoreCase) ||
+                            ext.Equals(".ico", StringComparison.OrdinalIgnoreCase) ||
+                            safeRel.StartsWith("canvaskit" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                        cacheHeader = isImmutableAsset
+                            ? "public, max-age=86400"
+                            : "no-cache, no-store, must-revalidate";
+                    }
+                    statusLine = "HTTP/1.1 200 OK";
+                    body = File.ReadAllBytes(candidate);
+                }
+
+                string headers = statusLine + "\r\nContent-Type: " + contentType
+                    + "\r\nContent-Length: " + body.Length
+                    + "\r\nCache-Control: " + cacheHeader
+                    + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
+                byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
+                stream.Write(headerBytes, 0, headerBytes.Length);
+                if (method != "HEAD" && body.Length > 0) {
+                    stream.Write(body, 0, body.Length);
+                }
+                stream.Flush();
+            }
+        } catch {
+        } finally {
+            try { client.Close(); } catch {}
+        }
+    }
+}
+'@
 
 $serverTemplate = @'
 param(
@@ -87,99 +312,13 @@ finally {
     $probe.Dispose()
 }
 
-$mimeTypes = @{
-    '.html' = 'text/html; charset=utf-8'
-    '.js'   = 'application/javascript; charset=utf-8'
-    '.mjs'  = 'application/javascript; charset=utf-8'
-    '.css'  = 'text/css; charset=utf-8'
-    '.json' = 'application/json; charset=utf-8'
-    '.wasm' = 'application/wasm'
-    '.png'  = 'image/png'
-    '.jpg'  = 'image/jpeg'
-    '.jpeg' = 'image/jpeg'
-    '.svg'  = 'image/svg+xml'
-    '.ico'  = 'image/x-icon'
-    '.ttf'  = 'font/ttf'
-    '.otf'  = 'font/otf'
-    '.woff' = 'font/woff'
-    '.woff2'= 'font/woff2'
-    '.map'  = 'application/json; charset=utf-8'
+$serverCode = '__SERVER_CODE__'
+
+if (-not ([System.Management.Automation.PSTypeName]'PythaOneStaticServer').Type) {
+    Add-Type -TypeDefinition $serverCode -Language CSharp
 }
 
-$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
-$listener.Start()
-
-try {
-    while ($true) {
-        $client = $listener.AcceptTcpClient()
-        try {
-            $client.ReceiveTimeout = 5000
-            $client.SendTimeout = 15000
-            $stream = $client.GetStream()
-            $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::ASCII, $false, 4096, $true)
-            $requestLine = $reader.ReadLine()
-            if ([string]::IsNullOrWhiteSpace($requestLine)) {
-                $client.Close()
-                continue
-            }
-            while ($true) {
-                $hdr = $reader.ReadLine()
-                if ([string]::IsNullOrEmpty($hdr)) { break }
-            }
-
-            $parts = $requestLine.Split(' ')
-            $method = if ($parts.Length -ge 1) { $parts[0].ToUpperInvariant() } else { 'GET' }
-            $rawTarget = if ($parts.Length -ge 2) { $parts[1] } else { '/' }
-            $pathOnly = ($rawTarget.Split('?')[0])
-            $pathOnly = [System.Uri]::UnescapeDataString($pathOnly).TrimStart('/')
-            if ([string]::IsNullOrEmpty($pathOnly)) { $pathOnly = 'index.html' }
-
-            $safeRel = $pathOnly.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-            $fullWebRoot = [System.IO.Path]::GetFullPath($WebRoot)
-            $fullWebRootPrefix = $fullWebRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-            $candidate = [System.IO.Path]::GetFullPath((Join-Path $fullWebRoot $safeRel))
-
-            if (-not ($candidate.Equals($fullWebRoot, [System.StringComparison]::OrdinalIgnoreCase) -or $candidate.StartsWith($fullWebRootPrefix, [System.StringComparison]::OrdinalIgnoreCase))) {
-                $statusLine = "HTTP/1.1 403 Forbidden"
-                $body = [System.Text.Encoding]::UTF8.GetBytes("Forbidden")
-                $contentType = "text/plain; charset=utf-8"
-                $cacheHeader = "no-store"
-            } elseif (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-                $candidate = Join-Path $fullWebRoot 'index.html'
-                $statusLine = "HTTP/1.1 200 OK"
-                $body = [System.IO.File]::ReadAllBytes($candidate)
-                $contentType = "text/html; charset=utf-8"
-                $cacheHeader = "no-cache, no-store, must-revalidate"
-            } else {
-                $statusLine = "HTTP/1.1 200 OK"
-                $body = [System.IO.File]::ReadAllBytes($candidate)
-                $ext = [System.IO.Path]::GetExtension($candidate).ToLowerInvariant()
-                $contentType = if ($mimeTypes.ContainsKey($ext)) { $mimeTypes[$ext] } else { 'application/octet-stream' }
-                $leafName = [System.IO.Path]::GetFileName($candidate).ToLowerInvariant()
-                $cacheHeader = if ($leafName -in @('index.html', 'version.json', 'flutter_bootstrap.js', 'sw.js', 'manifest.json')) {
-                    "no-cache, no-store, must-revalidate"
-                } else {
-                    "public, max-age=3600"
-                }
-            }
-
-            if ($method -eq 'HEAD') { $sendBody = @() } else { $sendBody = $body }
-
-            $headersText = "$statusLine`r`nContent-Type: $contentType`r`nContent-Length: $($body.Length)`r`nCache-Control: $cacheHeader`r`nAccess-Control-Allow-Origin: *`r`nConnection: close`r`n`r`n"
-            $headerBytes = [System.Text.Encoding]::ASCII.GetBytes($headersText)
-            $stream.Write($headerBytes, 0, $headerBytes.Length)
-            if ($sendBody.Length -gt 0) {
-                $stream.Write($sendBody, 0, $sendBody.Length)
-            }
-            $stream.Flush()
-        } catch {}
-        finally {
-            try { $client.Close() } catch {}
-        }
-    }
-} finally {
-    $listener.Stop()
-}
+[PythaOneStaticServer]::Run($Port, $WebRoot)
 '@
 
 $launchVbsTemplate = @'
@@ -260,18 +399,24 @@ set "DEST=%LOCALAPPDATA%\PythaOne\__APP_FOLDER__"
 echo Installing __DISPLAY_NAME__...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "$src = $env:SRC.TrimEnd('\'); $dest = $env:DEST; " ^
+  "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + $dest + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
   "if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest -Force | Out-Null }; " ^
+  "Remove-Item (Join-Path $dest 'web') -Recurse -Force -ErrorAction SilentlyContinue; " ^
+  "Remove-Item (Join-Path $dest 'app*.ico'), (Join-Path $dest 'Uninstall_PythaOne_*.bat') -Force -ErrorAction SilentlyContinue; " ^
+  "foreach ($c in @('Default\Cache', 'Default\Code Cache', 'Default\GPUCache', 'Default\Service Worker', 'Default\Favicons', 'Default\Favicons-journal')) { Remove-Item (Join-Path (Join-Path $dest 'profile') $c) -Recurse -Force -ErrorAction SilentlyContinue }; " ^
   "Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force -Exclude 'Install_*.bat'; " ^
   "$ws = New-Object -ComObject WScript.Shell; " ^
   "$desktop = [Environment]::GetFolderPath('Desktop'); " ^
-  "$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PythaOne'; " ^
+  "$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Talim'; " ^
   "if (-not (Test-Path $startMenu)) { New-Item -ItemType Directory -Path $startMenu -Force | Out-Null }; " ^
+  "$oldStartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PythaOne'; " ^
+  "Remove-Item (Join-Path $desktop 'PythaOne Admin Dashboard.lnk'), (Join-Path $desktop 'PythaOne SaaS Console.lnk'), (Join-Path $oldStartMenu 'PythaOne Admin Dashboard.lnk'), (Join-Path $oldStartMenu 'PythaOne SaaS Console.lnk') -Force -ErrorAction SilentlyContinue; " ^
   "foreach ($dir in @($desktop, $startMenu)) { " ^
   "  $s = $ws.CreateShortcut((Join-Path $dir '__DISPLAY_NAME__.lnk')); " ^
   "  $s.TargetPath = 'wscript.exe'; " ^
   "  $q = [char]34; $s.Arguments = $q + (Join-Path $dest 'launch.vbs') + $q; " ^
   "  $s.WorkingDirectory = $dest; " ^
-  "  $s.IconLocation = (Join-Path $dest 'app.ico') + ',0'; " ^
+  "  $s.IconLocation = (Join-Path $dest '__ICON_FILE__') + ',0'; " ^
   "  $s.Description = '__DESCRIPTION__'; " ^
   "  $s.Save(); " ^
   "}"
@@ -282,9 +427,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
+if exist "%SystemRoot%\System32\ie4uinit.exe" (
+  "%SystemRoot%\System32\ie4uinit.exe" -show >nul 2>&1
+)
+
 echo.
 echo __DISPLAY_NAME__ installed successfully!
-echo Shortcuts added to Desktop and Start Menu ^> PythaOne.
+echo Shortcuts added to Desktop and Start Menu ^> Talim.
 '@
 
 $uninstallBatTemplate = @'
@@ -295,7 +444,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "$dest = $env:DEST; " ^
   "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + $dest + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
   "$desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) '__DISPLAY_NAME__.lnk'; " ^
-  "$startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'PythaOne\__DISPLAY_NAME__.lnk'; " ^
+  "$startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Talim\__DISPLAY_NAME__.lnk'; " ^
   "Remove-Item $desktopLnk, $startLnk -Force -ErrorAction SilentlyContinue; " ^
   "if (Test-Path $dest) { Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue }"
 echo __DISPLAY_NAME__ uninstalled.
@@ -310,37 +459,38 @@ How to install on ANY Windows 10 / Windows 11 PC:
 2. Double-click: __INSTALL_BAT__
 3. Launch "__DISPLAY_NAME__" from your Desktop or Start Menu.
 
-Remote HTTPS Auto-Update Mode (optional):
-- By default this package launches offline-bundled web assets locally on http://127.0.0.1:__PORT__.
-- Once deployed to an HTTPS URL (Vercel / Cloudflare Pages / Netlify), put that URL in app_url.txt
-  inside %LOCALAPPDATA%\PythaOne\__APP_FOLDER__\app_url.txt (or here before running Install) to
-  automatically receive live builds without reinstalling.
+Configured Launch Target (app_url.txt): __APP_URL__
+- When set to an https:// URL, this desktop app automatically loads live updates without reinstalling.
+- To switch back to offline-bundled assets on http://127.0.0.1:__PORT__, set app_url.txt inside
+  %LOCALAPPDATA%\PythaOne\__APP_FOLDER__\app_url.txt to: local
 '@
 
 $apps = @(
     @{
         Key         = 'admin_dashboard'
-        PackageDir  = 'PythaOne_Admin_Dashboard_Setup'
-        ZipName     = 'PythaOne_Admin_Dashboard_Windows.zip'
+        PackageDir  = 'Talim_Admin_Dashboard_Setup'
+        ZipName     = 'Talim_Admin_Dashboard_Windows.zip'
         AppFolder   = 'AdminDashboard'
-        DisplayName = 'PythaOne Admin Dashboard'
-        Description = 'PythaOne School Administration Dashboard'
-        InstallBat  = 'Install_PythaOne_Admin.bat'
-        UninstallBat= 'Uninstall_PythaOne_Admin.bat'
+        DisplayName = 'Talim'
+        Description = 'Talim - Administration Dashboard'
+        InstallBat  = 'Install_Talim_Admin.bat'
+        UninstallBat= 'Uninstall_Talim_Admin.bat'
         Port        = '58411'
+        AppUrl      = $AdminAppUrl
         BuildWeb    = Join-Path $repoRoot 'admin_dashboard\build\web'
         IconPng     = Join-Path $repoRoot 'admin_dashboard\web\icons\Icon-512.png'
     },
     @{
         Key         = 'platform_console'
-        PackageDir  = 'PythaOne_SaaS_Console_Setup'
-        ZipName     = 'PythaOne_SaaS_Console_Windows.zip'
+        PackageDir  = 'Taalim_Console_Dashboard_Setup'
+        ZipName     = 'Taalim_Console_Dashboard_Windows.zip'
         AppFolder   = 'SaaSConsole'
-        DisplayName = 'PythaOne SaaS Console'
-        Description = 'PythaOne Super Admin SaaS Console'
-        InstallBat  = 'Install_PythaOne_Console.bat'
-        UninstallBat= 'Uninstall_PythaOne_Console.bat'
+        DisplayName = 'Taalim Console Dashboard'
+        Description = 'Taalim Console Dashboard - Super Admin SaaS'
+        InstallBat  = 'Install_Taalim_Console.bat'
+        UninstallBat= 'Uninstall_Taalim_Console.bat'
         Port        = '58412'
+        AppUrl      = $ConsoleAppUrl
         BuildWeb    = Join-Path $repoRoot 'platform_console\build\web'
         IconPng     = Join-Path $repoRoot 'platform_console\web\icons\Icon-512.png'
     }
@@ -361,8 +511,11 @@ foreach ($app in $apps) {
 
     $webDest = Join-Path $pkgDir 'web'
     Copy-Item -Path $app.BuildWeb -Destination $webDest -Recurse -Force
+    $vercelMeta = Join-Path $webDest '.vercel'
+    if (Test-Path $vercelMeta) { Remove-Item $vercelMeta -Recurse -Force }
 
-    Convert-PngToIco -PngPath $app.IconPng -IcoPath (Join-Path $pkgDir 'app.ico')
+    $icoPath = [MultiSizeIconBuilder]::BuildHashedIco($app.IconPng, $pkgDir, 'app')
+    $icoFileName = [System.IO.Path]::GetFileName($icoPath)
 
     $tokens = @{
         '__PORT__'         = $app.Port
@@ -370,6 +523,9 @@ foreach ($app in $apps) {
         '__DISPLAY_NAME__' = $app.DisplayName
         '__DESCRIPTION__'  = $app.Description
         '__INSTALL_BAT__'  = $app.InstallBat
+        '__APP_URL__'      = $app.AppUrl
+        '__ICON_FILE__'    = $icoFileName
+        '__SERVER_CODE__'  = $serverCSharp.Replace("'", "''")
     }
 
     function Apply-Tokens([string]$text) {
@@ -383,7 +539,7 @@ foreach ($app in $apps) {
     [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.InstallBat), (Apply-Tokens $installBatTemplate), [System.Text.Encoding]::ASCII)
     [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.UninstallBat), (Apply-Tokens $uninstallBatTemplate), [System.Text.Encoding]::ASCII)
     [System.IO.File]::WriteAllText((Join-Path $pkgDir 'README.txt'), (Apply-Tokens $readmeTemplate), [System.Text.Encoding]::UTF8)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'app_url.txt'), 'local', [System.Text.Encoding]::ASCII)
+    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'app_url.txt'), $app.AppUrl, [System.Text.Encoding]::ASCII)
 
     $zipPath = Join-Path $distRoot $app.ZipName
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
@@ -397,12 +553,19 @@ foreach ($app in $apps) {
     }
 
     if (-not $SkipInstallOnThisPc) {
-        # Stop any previously running local server for this app before copying
         $destInstallDir = Join-Path $env:LOCALAPPDATA "PythaOne\$($app.AppFolder)"
         Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$destInstallDir*" } | ForEach-Object {
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
         }
         Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$(Join-Path $pkgDir $app.InstallBat)`"" -Wait -NoNewWindow
-        Write-Output "Installed $($app.DisplayName) to $destInstallDir"
+        Write-Output "Installed $($app.DisplayName) to $destInstallDir (icon: $icoFileName)"
+    }
+}
+
+if (-not $SkipInstallOnThisPc) {
+    $shellNotifySig = '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);'
+    $shellNotifyType = Add-Type -MemberDefinition $shellNotifySig -Name 'Win32ShellNotify' -Namespace 'Win32' -PassThru -ErrorAction SilentlyContinue
+    if ($shellNotifyType) {
+        $shellNotifyType::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
     }
 }

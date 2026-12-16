@@ -1,9 +1,10 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../data/models/academic_models.dart';
 import '../../data/services/school_data_seeder.dart';
-import 'auth_provider.dart';
 
 // ==================== STATE ====================
 class GradeLevelsState {
@@ -112,135 +113,119 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
   @override
   Future<GradeLevelsState> build() async => _load();
 
-  Future<String?> _getSchoolId(dynamic supabase) async {
-    final authUser = ref.read(authProvider).user;
-    if (authUser?.schoolId != null) return authUser!.schoolId;
-    final userId = SupabaseConfig.client.auth.currentUser?.id;
-    if (userId == null) return null;
-    try {
-      final userResp = await supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', userId)
-          .maybeSingle();
-      return userResp?['school_id'] as String?;
-    } catch (_) {
-      return null;
-    }
+  Future<String?> _getSchoolId(dynamic supabase) {
+    return SchoolContext.resolveSchoolIdNullable(SupabaseConfig.client, ref);
   }
 
   Future<GradeLevelsState> _load() async {
     final supabase = SupabaseConfig.adminClient;
     final schoolId = await _getSchoolId(supabase);
 
-    // Auto-seed default Tunisian Collège/Lycée data if school is clean
+    // Ensure baseline academic_years / buildings / subjects / curriculum without
+    // blocking grade-level UI loads (seeder itself memoizes per schoolId).
     if (schoolId != null) {
+      unawaited(SchoolDataSeeder.seedSchool(client: supabase, schoolId: schoolId));
+    }
+
+    Future<List<dynamic>> safeList(Future<dynamic> future, String label) async {
       try {
-        await SchoolDataSeeder.seedSchool(client: supabase, schoolId: schoolId);
+        final res = await future;
+        return (res as List?) ?? const [];
       } catch (e) {
-        debugPrint('GradeLevels: Auto-seeding check failed: $e');
+        debugPrint('GradeLevels: Failed to load $label: $e');
+        return const [];
       }
     }
 
-    // Load niveaux (grade levels) with their sections via niveau_sections
-    final gradesResp = await supabase
-        .from('niveaux')
-        .select('''
-          *,
-          niveau_sections(
-            sections(*)
-          )
-        ''')
-        .eq('is_active', true)
-        .order('display_order');
-    
-    debugPrint('GradeLevels: Loaded ${(gradesResp as List).length} niveaux');
+    final results = await Future.wait<List<dynamic>>([
+      safeList(
+        supabase
+            .from('niveaux')
+            .select('''
+              *,
+              niveau_sections(
+                sections(*)
+              )
+            ''')
+            .eq('is_active', true)
+            .order('display_order'),
+        'niveaux',
+      ),
+      if (schoolId != null)
+        safeList(
+          supabase
+              .from('classes')
+              .select('id, name, section_id, niveau_id, sections(name)')
+              .eq('school_id', schoolId)
+              .eq('is_active', true),
+          'school classes',
+        )
+      else
+        Future.value(const []),
+      if (schoolId != null)
+        safeList(
+          supabase
+              .from('enrollments')
+              .select('class_id')
+              .eq('school_id', schoolId)
+              .eq('is_active', true),
+          'enrollments',
+        )
+      else
+        Future.value(const []),
+      safeList(
+        supabase
+            .from('sections')
+            .select()
+            .eq('is_active', true)
+            .order('display_order'),
+        'sections',
+      ),
+      safeList(
+        supabase
+            .from('exam_types')
+            .select()
+            .eq('is_active', true)
+            .order('name'),
+        'exam_types',
+      ),
+    ]);
 
-    // ── Load classes strictly for the current school ──
-    List<Map<String, dynamic>> schoolClasses = [];
-    if (schoolId != null) {
-      try {
-        final classesResp = await supabase
-            .from('classes')
-            .select('id, name, section_id, niveau_id, sections(name)')
-            .eq('school_id', schoolId)
-            .eq('is_active', true);
-        schoolClasses = (classesResp as List)
-            .map((c) => Map<String, dynamic>.from(c as Map))
-            .toList();
-      } catch (e) {
-        debugPrint('GradeLevels: Failed to load school classes: $e');
-      }
-    }
+    final gradesResp = results[0]
+        .map((g) => Map<String, dynamic>.from(g as Map))
+        .toList();
+    final schoolClasses = results[1]
+        .map((c) => Map<String, dynamic>.from(c as Map))
+        .toList();
 
-    // Group classes into each niveau
-    for (final g in (gradesResp as List)) {
-      final nid = g['id'] as String;
-      g['classes'] = schoolClasses.where((c) => c['niveau_id'] == nid).toList();
-    }
-
-    // ── Fetch student counts per class via enrollments ──
-    final allClassIds = <String>[];
-    for (final g in gradesResp) {
-      final classes = g['classes'] as List? ?? [];
-      for (final c in classes) {
-        if (c['id'] != null) allClassIds.add(c['id'] as String);
-      }
-    }
     final Map<String, int> classStudentCounts = {};
-    if (allClassIds.isNotEmpty) {
-      try {
-        final enrollResp = await supabase
-            .from('enrollments')
-            .select('class_id')
-            .inFilter('class_id', allClassIds)
-            .eq('is_active', true);
-        for (final e in (enrollResp as List)) {
-          final cid = e['class_id'] as String;
-          classStudentCounts[cid] = (classStudentCounts[cid] ?? 0) + 1;
-        }
-      } catch (e) {
-        debugPrint('GradeLevels: Failed to fetch enrollment counts: $e');
+    for (final e in results[2]) {
+      final cid = e['class_id'] as String?;
+      if (cid != null) {
+        classStudentCounts[cid] = (classStudentCounts[cid] ?? 0) + 1;
       }
     }
-    debugPrint('GradeLevels: Student counts per class: $classStudentCounts');
 
-    // Inject student_count into each class JSON before parsing
+    // Group classes and student counts into each niveau
     for (final g in gradesResp) {
-      final classes = g['classes'] as List? ?? [];
-      for (final c in classes) {
+      final nid = g['id'] as String;
+      final classesForNiveau =
+          schoolClasses.where((c) => c['niveau_id'] == nid).toList();
+      for (final c in classesForNiveau) {
         c['student_count'] = classStudentCounts[c['id']] ?? 0;
       }
+      g['classes'] = classesForNiveau;
     }
 
-    final grades = (gradesResp as List)
+    final grades = gradesResp
         .map((g) => GradeLevelModel.fromJson(g))
         .toList();
-
-    // Load all sections
-    final sectionsResp = await supabase
-        .from('sections')
-        .select()
-        .eq('is_active', true)
-        .order('display_order');
-    final sections = (sectionsResp as List)
+    final sections = results[3]
         .map((s) => SectionModel.fromJson(s))
         .toList();
-
-    // Load exam types
-    List<ExamTypeModel> examTypes = [];
-    try {
-      final examTypesResp = await supabase
-          .from('exam_types')
-          .select()
-          .eq('is_active', true)
-          .order('name');
-      examTypes = (examTypesResp as List)
-          .map((e) => ExamTypeModel.fromJson(e))
-          .toList();
-    } catch (e) {
-      // exam_types table might not exist
-    }
+    final examTypes = results[4]
+        .map((e) => ExamTypeModel.fromJson(e))
+        .toList();
 
     return GradeLevelsState(
       gradeLevels: grades,

@@ -915,7 +915,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
   /// Dedicated picture preview card for messages with attached image(s)
   Widget _buildImageCardPreview(StudentAnnouncement message) {
     final imageAttachments = message.attachments
-        .where((att) => _isImageFile(att.fileUrl))
+        .where((att) => _isImageAttachment(att))
         .toList();
     if (imageAttachments.isEmpty) return const SizedBox.shrink();
 
@@ -1084,11 +1084,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     final isRead = ref.watch(readAnnouncementsProvider).contains(message.id);
     // Check for non-image attachments (documents)
     final hasDocumentAttachment = message.attachments.any(
-      (att) => !_isImageFile(att.fileUrl),
+      (att) => !_isImageAttachment(att),
     );
     // Count images
     final imageCount = message.attachments.where(
-      (att) => _isImageFile(att.fileUrl),
+      (att) => _isImageAttachment(att),
     ).length;
 
     return Padding(
@@ -1333,7 +1333,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
 
   Widget _buildAttachmentPreview(String url, String? name) {
     final l10n = AppLocalizations.of(context);
-    final isImage = _isImageFile(url);
+    final isImage = _isImageFile(url, fileName: name);
 
     return BouncingWrapper(
       behavior: HitTestBehavior.opaque,
@@ -1477,19 +1477,37 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     );
   }
 
-  bool _isImageFile(String url) {
-    final clean = url.split('?').first.split('#').first.toLowerCase();
-    return clean.endsWith('.jpg') ||
-        clean.endsWith('.jpeg') ||
-        clean.endsWith('.png') ||
-        clean.endsWith('.gif') ||
-        clean.endsWith('.webp') ||
-        clean.endsWith('.bmp');
+  bool _isImageAttachment(dynamic att) {
+    return _isImageFile(
+      att.fileUrl as String,
+      fileName: att.fileName as String?,
+      fileType: att.fileType as String?,
+    );
+  }
+
+  bool _isImageFile(String url, {String? fileName, String? fileType}) {
+    if (fileType != null && fileType.toLowerCase().startsWith('image/')) {
+      return true;
+    }
+    final cleanUrl = url.split('?').first.split('#').first.toLowerCase();
+    const exts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic'];
+    if (exts.any(cleanUrl.endsWith)) return true;
+    if (fileName != null && exts.any(fileName.trim().toLowerCase().endsWith)) {
+      return true;
+    }
+    final uri = Uri.tryParse(url);
+    final host = uri?.host.toLowerCase() ?? '';
+    if (host.contains('images.unsplash.com') ||
+        host.contains('plus.unsplash.com')) {
+      return true;
+    }
+    final fmt = uri?.queryParameters['fm']?.toLowerCase();
+    return fmt == 'jpg' || fmt == 'jpeg' || fmt == 'png' || fmt == 'webp';
   }
 
   Widget _buildDetailAttachment(String url, String? name) {
     final l10n = AppLocalizations.of(context);
-    final isImage = _isImageFile(url);
+    final isImage = _isImageFile(url, fileName: name);
     final fileName = _getCleanFileName(name, url);
 
     if (isImage) {

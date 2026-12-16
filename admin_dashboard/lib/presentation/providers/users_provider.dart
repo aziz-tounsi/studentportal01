@@ -6,6 +6,7 @@ import '../../data/models/class_model.dart';
 import '../../data/models/school_models.dart';
 import '../../data/services/user_management_service.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
 
 final usersProvider = AsyncNotifierProvider<UsersNotifier, UsersState>(
@@ -93,30 +94,34 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) return UsersState();
 
-      final userResp = await _supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', userId)
-          .single();
-      final schoolId = userResp['school_id'];
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(_supabase, ref);
+      if (schoolId == null) return UsersState();
 
-      // Get users with their current class name, niveau, and section via enrollments
+      // Get users, classes, and school groups in parallel (single round-trip)
       // Super admins belong to the platform console and must never appear in school dashboard
-      final usersResp = await _supabase
-          .from('users')
-          .select(
-            '*, enrollments:enrollments(class_id, classes:classes(name, niveau_id, section_id, niveaux:niveaux(code, name), sections:sections(code)))',
-          )
-          .eq('school_id', schoolId)
-          .neq('role', 'super_admin')
-          .order('full_name');
+      final results = await Future.wait<List<dynamic>>([
+        _supabase
+            .from('users')
+            .select(
+              '*, enrollments:enrollments(class_id, classes:classes(name, niveau_id, section_id, niveaux:niveaux(code, name), sections:sections(code)))',
+            )
+            .eq('school_id', schoolId)
+            .neq('role', 'super_admin')
+            .order('full_name'),
+        _supabase
+            .from('classes')
+            .select('*, niveaux:niveaux(name, code), sections:sections(name, code)')
+            .eq('school_id', schoolId)
+            .order('name'),
+        _supabase
+            .from('groups')
+            .select()
+            .eq('school_id', schoolId),
+      ]);
 
-      final classesResp = await _supabase
-          .from('classes')
-          .select('*, niveaux:niveaux(name, code), sections:sections(name, code)')
-          .eq('school_id', schoolId)
-          .order('name');
-      final groupsResp = await _supabase.from('groups').select();
+      final usersResp = results[0];
+      final classesResp = results[1];
+      final groupsResp = results[2];
 
       // Parse users and extract class name, niveau, and section from enrollment
       final users = (usersResp as List)

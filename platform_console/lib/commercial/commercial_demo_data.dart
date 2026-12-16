@@ -35,7 +35,7 @@ class CommercialDemoData {
           'price_tnd_yearly': 18000.0,
           'max_students': 1500,
           'ai_budget_included_usd': 100.0,
-          'features': ['Marque Blanche Totale', 'Assistant NOVA 120 msgs/j', '100 Go', 'Support Dédié 24/7'],
+          'features': ['Marque Blanche Totale', 'Assistant Timo 120 msgs/j', '100 Go', 'Support Dédié 24/7'],
         },
       ];
 

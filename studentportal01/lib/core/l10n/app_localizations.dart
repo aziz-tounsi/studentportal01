@@ -33,7 +33,7 @@ class AppLocalizations {
   static final Map<String, Map<String, String>> _localizedValues = {
     'en': {
       // App
-      'app_name': 'Student Portal',
+      'app_name': 'Talim',
       'welcome': 'Welcome',
       'logout': 'Logout',
       'settings': 'Settings',
@@ -323,7 +323,7 @@ class AppLocalizations {
 
       // About
       'about_desc':
-          'Student Portal is your comprehensive academic companion, designed to help you stay connected with your school and manage your academic journey effectively.',
+          'Talim is your comprehensive academic companion, designed to help you stay connected with your school and manage your academic journey effectively.',
       'features': 'Features',
       'feature_academic_tracking_title': 'Smart Academic Tracking',
       'feature_academic_tracking_desc':
@@ -340,7 +340,7 @@ class AppLocalizations {
       'feature_financial_title': 'Financial & Payment Tracking',
       'feature_financial_desc':
           'Transparent tuition management, upcoming installments and payment receipts',
-      'feature_ai_title': 'NOVA AI & Direct Assistance',
+      'feature_ai_title': 'Timo AI & Direct Assistance',
       'feature_ai_desc':
           '24/7 intelligent academic assistant and direct school suggestions box',
       'feature_announcements': 'Real-time announcements and messages',
@@ -361,6 +361,7 @@ class AppLocalizations {
       'personal_info_title': 'Personal Information',
       'student_code_copied': 'Student code copied!',
       'email_copied': 'Email copied to clipboard!',
+      'phone_copied': 'Phone number copied to clipboard!',
       'settings_subtitle': 'Preferences & Customization',
       'notifications_alerts': 'Notifications & Alerts',
       'notif_grades_title': 'Grades & Evaluations',
@@ -398,6 +399,14 @@ class AppLocalizations {
       'mon_profil': 'My Profile',
       'profil_subtitle': 'Personal account & information',
       'app_version': 'Version',
+      'privacy_policy_subtitle': 'Data usage & security disclosures',
+      'privacy_policy_body':
+          'Talim only collects and displays academic data provided by your school (profile, grades, absences, timetable, payments, announcements, documents, and attachments you submit).\n\nPush notification tokens are used strictly for school alerts. Face ID / fingerprint lock stays on your device. Talim contains no advertising SDKs and does not sell or track your data across third-party apps.',
+      'account_data_deletion': 'Account & Data Deletion',
+      'account_data_deletion_subtitle': 'Manage or request removal of your account',
+      'account_data_deletion_body':
+          'Student accounts and official school records are managed by your educational institution. To request modification or permanent deletion of your account and personal attachments, please contact your school administration via the Contact Administration screen.',
+      'contact_administration': 'Contact Administration',
       'developed_with_love': 'Application developed with ❤️',
           'student_card_title': 'STUDENT\nCARD',
       'card_name': 'Name',
@@ -531,7 +540,7 @@ class AppLocalizations {
       'exam_project': 'Project',
       'exam_oral': 'Oral Exam',
       'exam_generic': 'Exam',
-      'welcome_portal': 'Welcome to EduPortal',
+      'welcome_portal': 'Welcome to Talim',
       'email_address': 'Email address',
       'email_hint': 'your@email.com',
       'email_required': 'Please enter your email',
@@ -625,7 +634,7 @@ class AppLocalizations {
       'at_general': 'General',
 
       // AI Chat
-      'ai_assistant_name': 'NOVA',
+      'ai_assistant_name': 'Timo',
       'ai_assistant_role': 'Student Assistant',
       'ai_thinking': 'Thinking...',
       'ai_welcome_message': 'Hello, how can I help you today?',
@@ -646,7 +655,7 @@ class AppLocalizations {
     },
     'fr': {
       // App
-      'app_name': 'Portail Étudiant',
+      'app_name': 'Talim',
       'welcome': 'Bienvenue',
       'logout': 'Déconnexion',
       'settings': 'Paramètres',
@@ -937,7 +946,7 @@ class AppLocalizations {
 
       // About
       'about_desc':
-          'Le Portail Étudiant est votre compagnon académique complet, conçu pour vous aider à rester connecté avec votre école et à gérer efficacement votre parcours académique.',
+          'Talim est votre compagnon académique complet, conçu pour vous aider à rester connecté avec votre école et à gérer efficacement votre parcours académique.',
       'features': 'Fonctionnalités',
       'feature_academic_tracking_title': 'Suivi Académique Intelligent',
       'feature_academic_tracking_desc':
@@ -954,7 +963,7 @@ class AppLocalizations {
       'feature_financial_title': 'Suivi Financier & Échéanciers',
       'feature_financial_desc':
           'Transparence totale des règlements, échéances de paiement et reçus',
-      'feature_ai_title': 'Assistant IA NOVA & Boîte à Idées',
+      'feature_ai_title': 'Assistant IA Timo & Boîte à Idées',
       'feature_ai_desc':
           'Assistance intelligente 24h/24 et canal direct de suggestions avec l\'administration',
       'feature_announcements': 'Annonces et messages en temps réel',
@@ -975,6 +984,7 @@ class AppLocalizations {
       'personal_info_title': 'Informations Personnelles',
       'student_code_copied': 'Code étudiant copié !',
       'email_copied': 'Email copié dans le presse-papiers !',
+      'phone_copied': 'Numéro de téléphone copié dans le presse-papiers !',
       'settings_subtitle': 'Préférences et personnalisation',
       'notifications_alerts': 'Notifications & Alertes',
       'notif_grades_title': 'Notes & Évaluations',
@@ -1012,6 +1022,14 @@ class AppLocalizations {
       'mon_profil': 'Mon Profil',
       'profil_subtitle': 'Compte personnel & informations',
       'app_version': 'Version',
+      'privacy_policy_subtitle': 'Utilisation des données et sécurité',
+      'privacy_policy_body':
+          'Talim affiche uniquement les données scolaires fournies par votre établissement (profil, notes, absences, emploi du temps, paiements, annonces, documents et pièces jointes envoyées).\n\nLe jeton de notification sert uniquement aux alertes scolaires. Le verrouillage Face ID / empreinte reste sur votre appareil. Talim ne contient aucune publicité et ne vend ni ne suit vos données entre applications.',
+      'account_data_deletion': 'Compte et suppression des données',
+      'account_data_deletion_subtitle': 'Gérer ou demander la suppression du compte',
+      'account_data_deletion_body':
+          'Les comptes élèves et dossiers scolaires officiels sont gérés par votre établissement. Pour demander la modification ou la suppression définitive de votre compte et de vos pièces jointes, veuillez contacter l\'administration de votre école via la page Contacter l\'administration.',
+      'contact_administration': 'Contacter l\'administration',
       'developed_with_love': 'Application développée avec ❤️',
       'student_card_title': "CARTE\nD'ÉTUDIANT",
       'card_name': 'Nom',
@@ -1145,7 +1163,7 @@ class AppLocalizations {
       'exam_project': 'Projet',
       'exam_oral': 'Examen Oral',
       'exam_generic': 'Examen',
-      'welcome_portal': 'Bienvenue sur EduPortail',
+      'welcome_portal': 'Bienvenue sur Talim',
       'email_address': 'Adresse e-mail',
       'email_hint': 'votre@email.com',
       'email_required': 'Veuillez entrer votre email',
@@ -1239,7 +1257,7 @@ class AppLocalizations {
       'at_general': 'Général',
 
       // AI Chat
-      'ai_assistant_name': 'NOVA',
+      'ai_assistant_name': 'Timo',
       'ai_assistant_role': 'Assistant Étudiant',
       'ai_thinking': 'Réfléchit...',
       'ai_welcome_message': 'Bonjour, comment puis-je vous aider aujourd\'hui ?',
@@ -1260,7 +1278,7 @@ class AppLocalizations {
     },
     'ar': {
       // App
-      'app_name': 'بوابة الطالب',
+      'app_name': 'Talim',
       'welcome': 'مرحباً',
       'logout': 'تسجيل الخروج',
       'settings': 'الإعدادات',
@@ -1541,7 +1559,7 @@ class AppLocalizations {
 
       // About
       'about_desc':
-          'بوابة الطالب هي رفيقك الأكاديمي الشامل، مصممة لمساعدتك على البقاء على اتصال بمدرستك وإدارة مسيرتك الأكاديمية بفعالية.',
+          'Talim هو رفيقك الأكاديمي الشامل، مصمم لمساعدتك على البقاء على اتصال بمدرستك وإدارة مسيرتك الأكاديمية بفعالية.',
       'features': 'المميزات',
       'feature_academic_tracking_title': 'متابعة أكاديمية ذكية',
       'feature_academic_tracking_desc':
@@ -1581,6 +1599,7 @@ class AppLocalizations {
       'personal_info_title': 'المعلومات الشخصية',
       'student_code_copied': 'تم نسخ رمز الطالب!',
       'email_copied': 'تم نسخ البريد الإلكتروني!',
+      'phone_copied': 'تم نسخ رقم الهاتف!',
       'settings_subtitle': 'التفضيلات والتخصيص',
       'notifications_alerts': 'الإشعارات والتنبيهات',
       'notif_grades_title': 'النقاط والتقييمات',
@@ -1618,6 +1637,14 @@ class AppLocalizations {
       'mon_profil': 'ملفي الشخصي',
       'profil_subtitle': 'الحساب الشخصي والمعلومات',
       'app_version': 'الإصدار',
+      'privacy_policy_subtitle': 'استخدام البيانات والأمان',
+      'privacy_policy_body':
+          'يعرض تطبيق Talim فقط البيانات الدراسية المقدمة من مؤسستك التعليمية (الملف الشخصي، الأعداد، الغيابات، جدول الأوقات، المدفوعات، الإعلانات، الوثائق والمرفقات التي ترسلها).\n\nتُستخدم رموز الإشعارات لتنبيهات المدرسة فقط، ويبقى قفل البصمة أو Face ID على جهازك. لا يحتوي التطبيق على إعلانات ولا يبيع أو يتتبع بياناتك.',
+      'account_data_deletion': 'الحساب وحذف البيانات',
+      'account_data_deletion_subtitle': 'إدارة أو طلب حذف الحساب',
+      'account_data_deletion_body':
+          'تُدار حسابات التلاميذ والسجلات المدرسية من طرف مؤسستك التعليمية. لطلب تعديل أو حذف نهائي لحسابك ومرفقاتك الشخصية، يرجى التواصل مع إدارة المدرسة عبر صفحة الاتصال بالإدارة.',
+      'contact_administration': 'الاتصال بالإدارة',
       'developed_with_love': 'تطبيق طُوِّر بـ ❤️',
       'student_card_title': 'بطاقة الطالب',
       'card_name': 'الاسم',
@@ -1751,7 +1778,7 @@ class AppLocalizations {
       'exam_project': 'مشروع',
       'exam_oral': 'شفاهي',
       'exam_generic': 'امتحان',
-      'welcome_portal': 'مرحباً بكم في البوابة التعليمية',
+      'welcome_portal': 'مرحباً بكم في Talim',
       'email_address': 'البريد الإلكتروني',
       'email_hint': 'votre@email.com',
       'email_required': 'الرجاء إدخال البريد الإلكتروني',
@@ -1845,7 +1872,7 @@ class AppLocalizations {
       'at_general': 'عام',
 
       // AI Chat
-      'ai_assistant_name': 'نوفا',
+      'ai_assistant_name': 'Timo',
       'ai_assistant_role': 'المساعد الأكاديمي الذكي',
       'ai_thinking': 'يفكّر...',
       'ai_welcome_message': 'مرحباً، كيف يمكنني مساعدتك اليوم؟',
@@ -2133,6 +2160,7 @@ class AppLocalizations {
   String get personalInfoTitle => translate('personal_info_title');
   String get studentCodeCopied => translate('student_code_copied');
   String get emailCopied => translate('email_copied');
+  String get phoneCopied => translate('phone_copied');
 
   // Settings new
   String get settingsSubtitle => translate('settings_subtitle');

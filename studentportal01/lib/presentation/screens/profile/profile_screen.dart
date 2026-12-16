@@ -41,6 +41,33 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isUploadingPhoto = false;
 
+  void _copyToClipboard(BuildContext context, String text, String message) {
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 1),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  Widget _buildCopyBadge(Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(Icons.copy_rounded, size: 16, color: color),
+      ),
+    );
+  }
+
   Future<void> _pickAndUploadPhoto(ImageSource source) async {
     if (_isUploadingPhoto) return;
 
@@ -302,26 +329,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     label: l10n.studentCode,
                     value: effectiveUser.studentCode ?? 'Non défini',
                     color: const Color(0xFF6366F1),
+                    onTap: effectiveUser.studentCode != null
+                        ? () => _copyToClipboard(
+                              context,
+                              effectiveUser.studentCode!,
+                              l10n.studentCodeCopied,
+                            )
+                        : null,
                     trailing: effectiveUser.studentCode != null
-                        ? GestureDetector(
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(text: effectiveUser.studentCode!));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(l10n.studentCodeCopied),
-                                  duration: const Duration(seconds: 1),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1).withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFF6366F1)),
+                        ? _buildCopyBadge(
+                            const Color(0xFF6366F1),
+                            () => _copyToClipboard(
+                              context,
+                              effectiveUser.studentCode!,
+                              l10n.studentCodeCopied,
                             ),
                           )
                         : null,
@@ -332,40 +353,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     value: effectiveUser.email.isNotEmpty ? effectiveUser.email : '-',
                     color: const Color(0xFF10B981),
                     onTap: effectiveUser.email.isNotEmpty
-                        ? () {
-                            Clipboard.setData(ClipboardData(text: effectiveUser.email));
-                            HapticFeedback.lightImpact();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(l10n.emailCopied),
-                                duration: const Duration(seconds: 1),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                            );
-                          }
+                        ? () => _copyToClipboard(
+                              context,
+                              effectiveUser.email,
+                              l10n.emailCopied,
+                            )
                         : null,
                     trailing: effectiveUser.email.isNotEmpty
-                        ? GestureDetector(
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(text: effectiveUser.email));
-                              HapticFeedback.lightImpact();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(l10n.emailCopied),
-                                  duration: const Duration(seconds: 1),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFF10B981)),
+                        ? _buildCopyBadge(
+                            const Color(0xFF10B981),
+                            () => _copyToClipboard(
+                              context,
+                              effectiveUser.email,
+                              l10n.emailCopied,
                             ),
                           )
                         : null,
@@ -376,6 +376,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       label: l10n.phone,
                       value: '\u200E${effectiveUser.phone!}',
                       color: const Color(0xFFF59E0B),
+                      onTap: () => _copyToClipboard(
+                        context,
+                        effectiveUser.phone!,
+                        l10n.phoneCopied,
+                      ),
+                      trailing: _buildCopyBadge(
+                        const Color(0xFFF59E0B),
+                        () => _copyToClipboard(
+                          context,
+                          effectiveUser.phone!,
+                          l10n.phoneCopied,
+                        ),
+                      ),
                     ),
                   if (effectiveUser.dateOfBirth != null)
                     _InfoItem(

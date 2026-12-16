@@ -129,7 +129,7 @@ class PlatformConsoleApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'PythaOne SaaS Console',
+      title: 'Taalim Console Dashboard',
       debugShowCheckedModeBanner: false,
       theme: ConsoleTheme.lightTheme,
       routerConfig: _router,

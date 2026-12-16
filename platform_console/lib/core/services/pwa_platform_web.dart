@@ -44,3 +44,9 @@ void registerPwaListener(VoidCallback onChanged) {
     }
   } catch (_) {}
 }
+
+void openExternalUrl(String url) {
+  try {
+    globalContext.callMethod<JSAny?>('open'.toJS, url.toJS, '_blank'.toJS);
+  } catch (_) {}
+}

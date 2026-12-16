@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1793,10 +1792,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
   Future<void> _deleteAbsence(AbsenceModel absence) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1859,7 +1856,6 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
@@ -1977,10 +1973,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
     final count = _selectedAbsences.length;
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2043,7 +2037,6 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;

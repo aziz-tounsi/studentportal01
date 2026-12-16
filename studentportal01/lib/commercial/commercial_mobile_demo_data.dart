@@ -694,8 +694,8 @@ class CommercialMobileDemoData {
     ),
     StudentAnnouncement(
       id: 'notif-03',
-      title: 'Assistant Nova : Fiche de Révision Disponible',
-      body: 'Nova a généré un récapitulatif interactif sur les Fonctions Logarithmiques et les Équations Différentielles.',
+      title: 'Assistant Timo : Fiche de Révision Disponible',
+      body: 'Timo a généré un récapitulatif interactif sur les Fonctions Logarithmiques et les Équations Différentielles.',
       announcementType: 'ai',
       isImportant: false,
       isPinned: false,

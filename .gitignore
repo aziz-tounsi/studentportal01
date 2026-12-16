@@ -12,3 +12,6 @@ skills-lock.json
 .DS_Store
 Thumbs.db
 supabase/.temp/
+**/android/key.properties
+*.jks
+*.keystore

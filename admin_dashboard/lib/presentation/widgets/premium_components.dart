@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../presentation/widgets/ios_loader.dart';
@@ -7,7 +6,7 @@ import '../../presentation/widgets/ios_loader.dart';
 // ░░░  AURORA GLASS — Premium UI Components  ░░░
 // ═══════════════════════════════════════════════════════════════════
 
-/// Frosted-glass page header with blur effect
+/// Clean frosted page header without heavy live blur readback
 class PremiumPageHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -26,20 +25,17 @@ class PremiumPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          height: 80,
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.85),
-            border: Border(
-              bottom: BorderSide(color: AppColors.border.withOpacity(0.4)),
-            ),
-          ),
-          child: Row(
-            children: [
+    return Container(
+      height: 80,
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.96),
+        border: Border(
+          bottom: BorderSide(color: AppColors.border.withOpacity(0.45)),
+        ),
+      ),
+      child: Row(
+        children: [
               Container(
                 width: 46,
                 height: 46,
@@ -100,13 +96,11 @@ class PremiumPageHeader extends StatelessWidget {
                 ),
             ],
           ),
-        ),
-      ),
     );
   }
 }
 
-/// Glass-morphism card with hover glow
+/// Elevated card with crisp hover border highlight
 class PremiumCard extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -130,26 +124,41 @@ class _PremiumCardState extends State<PremiumCard> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: widget.hoverEffect ? (_) => setState(() => _isHovered = true) : null,
-      onExit: widget.hoverEffect ? (_) => setState(() => _isHovered = false) : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
+    final content = RepaintBoundary(child: widget.child);
+    if (!widget.hoverEffect) {
+      return Container(
         margin: widget.margin,
         padding: widget.padding ?? const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(_isHovered ? 1.0 : 0.92),
+          color: Colors.white.withOpacity(0.95),
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          boxShadow: _isHovered ? AppShadows.cardHover : AppShadows.card,
+          boxShadow: AppShadows.card,
+          border: Border.all(color: AppColors.border.withOpacity(0.4)),
+        ),
+        child: content,
+      );
+    }
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 90),
+        curve: Curves.easeOut,
+        margin: widget.margin,
+        padding: widget.padding ?? const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: _isHovered ? Colors.white : Colors.white.withOpacity(0.94),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          boxShadow: AppShadows.card,
           border: Border.all(
             color: _isHovered
-                ? AppColors.primary.withOpacity(0.15)
+                ? AppColors.primary.withOpacity(0.22)
                 : AppColors.border.withOpacity(0.4),
             width: 1,
           ),
         ),
-        child: widget.child,
+        child: content,
       ),
     );
   }
@@ -188,7 +197,7 @@ class _PremiumActionButtonState extends State<PremiumActionButton> {
         onEnter: (_) => setState(() => _isHovered = true),
         onExit: (_) => setState(() => _isHovered = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 80),
           decoration: BoxDecoration(
             color: _isHovered ? AppColors.primary.withOpacity(0.06) : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadius.md),
@@ -230,7 +239,7 @@ class _PremiumActionButtonState extends State<PremiumActionButton> {
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 80),
         decoration: BoxDecoration(
           gradient: widget.gradient ?? AppColors.primaryGradient,
           borderRadius: BorderRadius.circular(AppRadius.md),

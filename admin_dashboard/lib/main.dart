@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,8 +37,25 @@ void main() async {
   };
 
   await initializeDateFormatting('fr_FR', null);
-  await SupabaseConfig.initialize();
-  runApp(const ProviderScope(child: AdminApp()));
+
+  ProviderContainer? providerContainer;
+  await SupabaseConfig.initialize(
+    onForceDisconnect: (reason) {
+      Future.microtask(() {
+        providerContainer
+            ?.read(authProvider.notifier)
+            .handleServerRevocation(reason);
+      });
+    },
+  );
+
+  providerContainer = ProviderContainer();
+  runApp(
+    UncontrolledProviderScope(
+      container: providerContainer,
+      child: const AdminApp(),
+    ),
+  );
 }
 
 class AdminApp extends ConsumerWidget {
@@ -46,9 +64,10 @@ class AdminApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
+    final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'Admin Dashboard',
+      title: 'Talim',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       routerConfig: router,
@@ -64,10 +83,34 @@ class AdminApp extends ConsumerWidget {
       locale: const Locale('fr', 'FR'),
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
-        return Column(
+        bool hasSession = false;
+        try {
+          hasSession = SupabaseConfig.client.auth.currentSession != null;
+        } catch (_) {}
+
+        final isSchoolSuspended =
+            (authState.isAuthenticated || hasSession) &&
+            authState.isSchoolSuspended;
+
+        // Drop the entire dashboard completely: white screen with centered suspension card only
+        if (isSchoolSuspended) {
+          return const _AdminSchoolSuspendedScreen();
+        }
+
+        // Opaque white guard during initial session verification (keeps router mounted during signIn)
+        final awaitingStartupVerification =
+            !authState.accessVerified && (hasSession || authState.isAuthenticated);
+
+        return Stack(
           children: [
-            const PwaUpdateBanner(),
-            Expanded(child: _buildGuardedBody(content, authState)),
+            Column(
+              children: [
+                const PwaUpdateBanner(),
+                Expanded(child: _buildGuardedBody(content, authState)),
+              ],
+            ),
+            if (awaitingStartupVerification)
+              const Positioned.fill(child: _AdminStartupGuardScreen()),
           ],
         );
       },
@@ -76,12 +119,6 @@ class AdminApp extends ConsumerWidget {
 
   Widget _buildGuardedBody(Widget content, AdminAuthState authState) {
     if (!authState.isAuthenticated) return content;
-
-    // When school is suspended by the super admin:
-    // The entire admin dashboard is completely gone and replaced by the centered suspension screen
-    if (authState.isSchoolSuspended && authState.user?.role != 'super_admin') {
-      return const _AdminSchoolSuspendedScreen();
-    }
 
     // First-login forced permanent password setup
     if (authState.user?.forcePasswordChange == true) {
@@ -315,6 +352,64 @@ class _ForcedPasswordChangeScreenState
   }
 }
 
+class _AdminStartupGuardScreen extends StatelessWidget {
+  const _AdminStartupGuardScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFDB0081).withValues(alpha: 0.22),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Talim',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+                letterSpacing: -0.4,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFDB0081)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AdminSchoolSuspendedScreen extends ConsumerStatefulWidget {
   const _AdminSchoolSuspendedScreen();
 
@@ -327,6 +422,23 @@ class _AdminSchoolSuspendedScreenState
     extends ConsumerState<_AdminSchoolSuspendedScreen> {
   bool _isChecking = false;
   String? _feedbackMessage;
+  Timer? _autoVerifyTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoVerifyTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!_isChecking && mounted) {
+        ref.read(authProvider.notifier).checkSchoolStatus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoVerifyTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _handleReload() async {
     if (_isChecking) return;
@@ -341,7 +453,7 @@ class _AdminSchoolSuspendedScreenState
       if (!mounted) return;
       if (!isActivated) {
         setState(() {
-          _feedbackMessage = 'L\'établissement est toujours hors service.';
+          _feedbackMessage = 'Cette école est toujours suspendue.';
         });
       }
     } catch (_) {
@@ -362,24 +474,24 @@ class _AdminSchoolSuspendedScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
+              constraints: const BoxConstraints(maxWidth: 380),
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 20,
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 24,
                       offset: const Offset(0, 8),
                     ),
                   ],
@@ -387,10 +499,9 @@ class _AdminSchoolSuspendedScreenState
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Icon matching student app suspended icon exactly
                     Container(
-                      width: 56,
-                      height: 56,
+                      width: 54,
+                      height: 54,
                       decoration: BoxDecoration(
                         color: const Color(0xFFFEF2F2),
                         borderRadius: BorderRadius.circular(16),
@@ -398,13 +509,13 @@ class _AdminSchoolSuspendedScreenState
                       ),
                       child: const Icon(
                         Icons.domain_disabled_rounded,
-                        size: 30,
+                        size: 28,
                         color: Color(0xFFDC2626),
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     const Text(
-                      'Établissement hors service',
+                      'École suspendue',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 18,
@@ -415,7 +526,7 @@ class _AdminSchoolSuspendedScreenState
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Cet établissement est actuellement hors service. L\'accès au tableau de bord est temporairement suspendu.',
+                      'Cet établissement est actuellement suspendu. L\'accès au tableau de bord administrateur est temporairement désactivé.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
@@ -427,34 +538,67 @@ class _AdminSchoolSuspendedScreenState
                     // Single reload button to verify if service is reactivated
                     SizedBox(
                       width: double.infinity,
-                      height: 42,
-                      child: ElevatedButton.icon(
+                      height: 44,
+                      child: ElevatedButton(
                         onPressed: _isChecking ? null : _handleReload,
-                        icon: _isChecking
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.white,
-                                  ),
-                                ),
-                              )
-                            : const Icon(Icons.refresh_rounded, size: 18),
-                        label: Text(
-                          _isChecking ? 'Vérification...' : 'Actualiser',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF6D4CF6),
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFF8B5CF6),
+                          disabledForegroundColor: Colors.white,
                           elevation: 0,
+                          alignment: Alignment.center,
+                          minimumSize: const Size(double.infinity, 44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 0,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Center(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              if (_isChecking) ...[
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Vérification...',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ] else ...[
+                                const Icon(Icons.refresh_rounded, size: 18),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Actualiser',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ),

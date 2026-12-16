@@ -605,10 +605,8 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -732,7 +730,6 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2033,9 +2030,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withOpacity(0.12),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
@@ -2107,7 +2102,6 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2132,9 +2126,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withOpacity(0.12),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
@@ -2213,7 +2205,6 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2693,10 +2684,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
               Positioned.fill(
                 child: GestureDetector(
                   onTap: () => Navigator.of(ctx).pop(),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                    child: Container(color: Colors.black.withOpacity(0.3)),
-                  ),
+                  child: Container(color: Colors.black.withOpacity(0.40)),
                 ),
               ),
               // Dialog

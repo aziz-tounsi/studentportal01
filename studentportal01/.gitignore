@@ -48,3 +48,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Release signing secrets (Play Store & App Store)
+/android/key.properties
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision

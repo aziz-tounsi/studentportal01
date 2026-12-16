@@ -17,7 +17,7 @@ class _UpdateReadyPwaManager extends PwaManager {
 }
 
 void main() {
-  testWidgets('PwaUpdateBanner and PwaSidebarActions show update and install controls cleanly',
+  testWidgets('PwaUpdateBanner and PwaSettingsCard show update and install controls cleanly',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -26,20 +26,24 @@ void main() {
         ],
         child: const MaterialApp(
           home: Scaffold(
-            body: Column(
-              children: [
-                PwaUpdateBanner(forceWebUi: true),
-                PwaSidebarActions(forceWebUi: true),
-              ],
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  PwaUpdateBanner(forceWebUi: true),
+                  PwaSettingsCard(forceWebUi: true),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
 
-    expect(find.text('Mettre à jour'), findsOneWidget);
+    expect(find.text('Mettre à jour'), findsNWidgets(2));
     expect(find.text('Installer sur PC'), findsOneWidget);
-    expect(find.text('Mise à jour prête'), findsOneWidget);
+    expect(find.text('Mise à jour prête (1.0.1+2)'), findsOneWidget);
+    expect(find.text('v1.0.0+1'), findsNothing);
+    expect(find.text('App PC • v1.0.0+1'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

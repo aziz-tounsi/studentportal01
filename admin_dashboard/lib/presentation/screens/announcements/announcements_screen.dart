@@ -1,6 +1,5 @@
 // ignore_for_file: deprecated_member_use, unused_element, unnecessary_underscores, avoid_web_libraries_in_flutter, unused_local_variable, unused_field, unnecessary_non_null_assertion, prefer_final_fields, unused_element_parameter
 import 'dart:async';
-import 'dart:ui';
 import 'dart:html' as html;
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
@@ -720,10 +719,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
         child: Stack(
           children: [
             // Full-app purple backdrop
-            BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-              child: Container(color: Colors.black.withOpacity(0.30)),
-            ),
+            Container(color: Colors.black.withOpacity(0.40)),
             // Panel from right
             Positioned(
               top: 0,
@@ -1328,18 +1324,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
                   onPressed: () => setState(() => _showFilters = !_showFilters),
                 ),
                 const SizedBox(width: 8),
-                _buildHeaderIconButton(
-                  icon: Icons.file_download_outlined,
-                  tooltip: 'Télécharger CSV',
-                  onPressed: _downloadCSV,
-                ),
-                const SizedBox(width: 8),
-                _buildHeaderIconButton(
-                  icon: Icons.print_outlined,
-                  tooltip: 'Imprimer',
-                  onPressed: _printPage,
-                ),
-                const SizedBox(width: 8),
                 UndoRedoToolbarButtons(
                   scope: 'announcements',
                   onUndo: _handleUndo,
@@ -1570,10 +1554,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   void _bulkDeleteConfirm() {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1639,7 +1621,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2581,10 +2562,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   void _confirmDelete(BuildContext context, AnnouncementModel a) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2650,7 +2629,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2671,10 +2649,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _AnnouncementComposerDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => _AnnouncementComposerDialog(
           announcement: announcement,
           initialScope: initialScope,
           preSelectedStudentId: preSelectedStudentId,
@@ -2683,7 +2659,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             Navigator.pop(ctx);
           },
         ),
-      ),
     );
   }
 }
@@ -8299,12 +8274,13 @@ class _SkeletonDocCardState extends State<_SkeletonDocCard>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, child) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: AppColors.slate50,
             borderRadius: BorderRadius.circular(10),
@@ -8349,6 +8325,7 @@ class _SkeletonDocCardState extends State<_SkeletonDocCard>
           ),
         );
       },
-    );
+    ),
+  );
   }
 }

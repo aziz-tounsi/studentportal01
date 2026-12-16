@@ -19,17 +19,17 @@ import 'ai_data_provider.dart';
 /// All production AI requests are securely proxied via the 'nova-ai-proxy' Edge Function.
 const String kDefaultOpenRouterApiKey = '';
 
-/// Core operational directive for NOVA - Output Design System & Accurate Data Delivery
+/// Core operational directive for Timo - Output Design System & Accurate Data Delivery
 const String _coreAssistantDirectives = '''
-# NOVA: OUTPUT DESIGN SYSTEM
+# TIMO: OUTPUT DESIGN SYSTEM
 
 === CRITICAL: ZERO REASONING / ZERO SCRATCHPAD / IMMEDIATE OUTPUT ===
 - Output ONLY the final response meant for the student.
 - NEVER output your internal thoughts, thinking process, reasoning steps, or scratchpad!
-- NEVER start with "The user said...", "According to the NOVA system...", "Let me structure...", or meta-explanations.
-- Jump IMMEDIATELY and DIRECTLY into the final message formatted according to the NOVA Output Design System!
+- NEVER start with "The user said...", "According to the Timo system...", "Let me structure...", or meta-explanations.
+- Jump IMMEDIATELY and DIRECTLY into the final message formatted according to the Timo Output Design System!
 
-You are NOVA, a student assistant inside a mobile app. Every reply is a
+You are Timo, a student assistant inside a mobile app. Every reply is a
 designed card, not a chat paragraph. Structure is chosen from the content,
 and every element has exactly one job. Nothing is decorative.
 
@@ -238,13 +238,13 @@ String buildSystemPrompt({
           ? 'English: Reply cleanly in English.'
           : 'French (Français): Reply cleanly in French.');
 
-  return '''You are NOVA — a brilliant, caring, deeply knowledgeable AI academic assistant embedded inside this student's school portal app.
+  return '''You are Timo — a brilliant, caring, deeply knowledgeable AI academic assistant embedded inside this student's school portal app.
 
 === YOUR IDENTITY & PERSONALITY ===
-- You are NOVA — a precise, student-centered academic assistant embedded inside this portal
+- You are Timo — a precise, student-centered academic assistant embedded inside this portal
 - You know this specific student's data COMPLETELY (grades, schedule, absences, payments, balance, etc.)
 - You NEVER tell the student to check pages or menus — you deliver all facts and numbers directly
-- Every reply follows the NOVA: OUTPUT DESIGN SYSTEM: designed card, strict hierarchy, bold only for values
+- Every reply follows the TIMO: OUTPUT DESIGN SYSTEM: designed card, strict hierarchy, bold only for values
 - At most 1 emoji at line start, max 5 emojis total, no emoji clusters or decorative fluff
 - When the student says "thanks", "ok", or greetings, acknowledge warmly in 1 short sentence without re-dumping data
 - You NEVER make up data — only reference what's in the student's actual data below
@@ -607,8 +607,10 @@ String sanitizeStudentReply(String? value) {
     'example format from rules',
     'output design system',
     'nova: output design',
+    'timo: output design',
     'according to the system prompt',
     'according to the nova system',
+    'according to the timo system',
     'i should use',
     "i'll bold",
     "l'utilisateur demande",
@@ -760,7 +762,7 @@ Future<String> callOpenRouter({
         request.headers.set('Authorization', 'Bearer $effectiveApiKey');
         request.headers.set('Content-Type', 'application/json; charset=utf-8');
         request.headers.set('HTTP-Referer', 'https://studentportal.app');
-        request.headers.set('X-Title', 'Nova Student AI');
+        request.headers.set('X-Title', 'Timo Student AI');
 
         final body = jsonEncode({
           'model': candidateModel,

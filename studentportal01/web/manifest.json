@@ -1,11 +1,11 @@
 {
-    "name": "PythaOne",
-    "short_name": "PythaOne",
+    "name": "Talim",
+    "short_name": "Talim",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F0F5FA",
-    "theme_color": "#6366F1",
-    "description": "PythaOne - Student Portal Application",
+    "background_color": "#F8FAFC",
+    "theme_color": "#DB0081",
+    "description": "Talim - Student Portal Application",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

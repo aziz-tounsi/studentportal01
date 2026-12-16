@@ -197,7 +197,7 @@ class StudentPortalApp extends ConsumerWidget {
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: MaterialApp.router(
-        title: 'PythaOne',
+        title: 'Talim',
         debugShowCheckedModeBanner: false,
         theme: _applyLocaleFont(AppTheme.lightTheme, locale),
         darkTheme: _applyLocaleFont(AppTheme.lightTheme, locale),
@@ -214,13 +214,24 @@ class StudentPortalApp extends ConsumerWidget {
             maxScaleFactor: 1.10,
           );
 
+          bool hasSession = false;
+          try {
+            hasSession = Supabase.instance.client.auth.currentSession != null;
+          } catch (_) {}
+
           Widget body = child ?? const SizedBox.shrink();
           final isAccessLocked = authState.isAuthenticated && authState.isAccessLocked;
+          final awaitingStartupVerification =
+              !isAccessLocked && (hasSession || authState.isAuthenticated) && !authState.accessVerified;
+
           if (isAccessLocked) {
-            body = _AccessLockedScreen(
+            body = AccessLockedScreen(
               isSchoolSuspended: authState.schoolSuspended,
               onRefresh: () => ref.read(authProvider.notifier).refreshUserData(),
+              onSilentRefresh: () => ref.read(authProvider.notifier).checkAccessStatusSilently(),
             );
+          } else if (awaitingStartupVerification) {
+            body = const _StartupAccessGuardScreen();
           }
 
           return MediaQuery(
@@ -248,23 +259,103 @@ class StudentPortalApp extends ConsumerWidget {
   }
 }
 
-class _AccessLockedScreen extends StatefulWidget {
+class _StartupAccessGuardScreen extends StatelessWidget {
+  const _StartupAccessGuardScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFDB0081).withValues(alpha: 0.22),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Talim',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+                letterSpacing: -0.4,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFDB0081)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class AccessLockedScreen extends StatefulWidget {
   final bool isSchoolSuspended;
   final Future<bool> Function() onRefresh;
+  final Future<bool> Function()? onSilentRefresh;
 
-  const _AccessLockedScreen({
+  const AccessLockedScreen({
+    super.key,
     required this.isSchoolSuspended,
     required this.onRefresh,
+    this.onSilentRefresh,
   });
 
   @override
-  State<_AccessLockedScreen> createState() => _AccessLockedScreenState();
+  State<AccessLockedScreen> createState() => _AccessLockedScreenState();
 }
 
-class _AccessLockedScreenState extends State<_AccessLockedScreen> {
+class _AccessLockedScreenState extends State<AccessLockedScreen> {
   bool _isChecking = false;
   String? _feedbackMessage;
   bool _isError = false;
+  Timer? _autoVerifyTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onSilentRefresh != null) {
+      _autoVerifyTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+        if (!_isChecking && mounted) {
+          widget.onSilentRefresh?.call();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoVerifyTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _handleRefresh() async {
     if (_isChecking) return;
@@ -377,46 +468,64 @@ class _AccessLockedScreenState extends State<_AccessLockedScreen> {
                         disabledBackgroundColor: const Color(0xFF8B5CF6),
                         disabledForegroundColor: Colors.white,
                         elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        alignment: Alignment.center,
+                        minimumSize: const Size(double.infinity, 50),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_isChecking) ...[
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      child: Center(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (_isChecking) ...[
+                              const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Text(
-                              'Vérification en cours...',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                              const SizedBox(width: 10),
+                              const Flexible(
+                                child: Text(
+                                  'Vérification en cours...',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ] else ...[
-                            const Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'Vérifier mon accès',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                            ] else ...[
+                              const Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
+                              const SizedBox(width: 8),
+                              const Flexible(
+                                child: Text(
+                                  'Vérifier mon accès',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),

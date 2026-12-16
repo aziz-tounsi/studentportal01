@@ -41,6 +41,7 @@ class AuthState {
   final String? errorMessage;
   final bool accessDenied; // Non-student tried to login
   final bool schoolSuspended; // School SaaS subscription suspended
+  final bool accessVerified; // True once startup access check confirmed unlocked or locked
 
   AuthState({
     this.isLoading = false,
@@ -51,6 +52,7 @@ class AuthState {
     this.errorMessage,
     this.accessDenied = false,
     this.schoolSuspended = false,
+    this.accessVerified = false,
   });
 
   AuthState copyWith({
@@ -62,6 +64,7 @@ class AuthState {
     String? errorMessage,
     bool? accessDenied,
     bool? schoolSuspended,
+    bool? accessVerified,
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
@@ -72,6 +75,7 @@ class AuthState {
       errorMessage: errorMessage,
       accessDenied: accessDenied ?? this.accessDenied,
       schoolSuspended: schoolSuspended ?? this.schoolSuspended,
+      accessVerified: accessVerified ?? this.accessVerified,
     );
   }
 
@@ -88,14 +92,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
   RealtimeChannel? _userChannel;
   RealtimeChannel? _schoolChannel;
   RealtimeChannel? _schoolSubChannel;
+  String? _subscribedUserId;
+  String? _subscribedSchoolId;
   Future<void>? _activeLoadFuture;
   bool _queuedReload = false;
   DateTime? _lastRevocationVerifyAt;
+  String? _initialLoadStartedUserId;
 
   void _init() {
     debugPrint('AuthNotifier: Initializing...');
-    
-    // Immediately restore cached user if available for offline / instant launch
+
+    // Immediately restore cached user:
+    // - If cached state was already locked, keep accessVerified=true so AccessLockedScreen shows instantly.
+    // - If cached state was unlocked, keep accessVerified=false until server check finishes so suspended users never see HomeScreen flash.
     _loadCachedUserImmediately();
 
     _supabase.auth.onAuthStateChange.listen(
@@ -104,35 +113,43 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final session = data.session;
         debugPrint('AuthNotifier: Auth event: $event, hasSession: ${session != null}');
 
-        if (event == AuthChangeEvent.signedIn || event == AuthChangeEvent.initialSession) {
+        if (event == AuthChangeEvent.initialSession) {
           if (session != null) {
-            _loadUserData().then((_) {
-              // Only subscribe to realtime after user data is loaded
+            if (_initialLoadStartedUserId == session.user.id) {
+              _initialLoadStartedUserId = null;
+              return;
+            }
+            _loadUserData(silent: state.isAccessLocked).then((_) {
               _subscribeToUserChanges();
             });
           } else {
-            // Check if we have an offline cached user before giving up
             final cached = OfflineCacheService.instance.getMap('cached_user');
             if (cached == null) {
-              debugPrint('AuthNotifier: No session on $event');
-              state = AuthState(isLoading: false);
+              debugPrint('AuthNotifier: No session on initialSession');
+              state = AuthState(isLoading: false, accessVerified: true);
+            } else {
+              state = state.copyWith(isLoading: false, accessVerified: true);
             }
           }
-        } else if (event == AuthChangeEvent.signedOut) {
-          _unsubscribeFromUserChanges(); // Clean up subscription
-          state = AuthState();
-        } else if (event == AuthChangeEvent.tokenRefreshed) {
-          // Session refreshed, verify access status
+        } else if (event == AuthChangeEvent.signedIn) {
           if (session != null) {
-            _loadUserData(silent: state.user != null).then((_) {
+            _loadUserData(silent: state.isAccessLocked).then((_) {
+              _subscribeToUserChanges();
+            });
+          }
+        } else if (event == AuthChangeEvent.signedOut) {
+          _initialLoadStartedUserId = null;
+          _unsubscribeFromUserChanges();
+          state = AuthState(accessVerified: true);
+        } else if (event == AuthChangeEvent.tokenRefreshed) {
+          if (session != null) {
+            _loadUserData(silent: true).then((_) {
               _subscribeToUserChanges();
             });
           }
         }
       },
       onError: (error) {
-        // Silently ignore token refresh network errors — the app keeps working
-        // with the existing session until connectivity is restored.
         debugPrint('AuthNotifier: Auth stream error (network?): $error');
         if (!isSessionRevocationError(error)) {
           ConnectivityService.instance.reportNetworkError(error);
@@ -140,23 +157,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
       },
     );
 
-    // Check if already logged in (immediate check)
+    // Immediate startup check
     final session = _supabase.auth.currentSession;
     debugPrint('AuthNotifier: Initial session check: ${session != null}');
     if (session != null) {
-      _loadUserData().then((_) {
-        // Only subscribe to realtime after user data is loaded
+      _initialLoadStartedUserId = session.user.id;
+      _loadUserData(silent: state.isAccessLocked).then((_) {
         _subscribeToUserChanges();
       });
     } else {
-      // Wait for initialSession event, but set a timeout
       Future.delayed(const Duration(seconds: 2), () {
-        if (state.isLoading && !state.isAuthenticated) {
-          // Only mark unauthenticated if no cached user exists
+        if (!state.accessVerified && _supabase.auth.currentSession == null) {
           final cached = OfflineCacheService.instance.getMap('cached_user');
           if (cached == null) {
             debugPrint('AuthNotifier: Timeout waiting for session, marking as not authenticated');
-            state = AuthState(isLoading: false);
+            state = AuthState(isLoading: false, accessVerified: true);
+          } else {
+            state = state.copyWith(isLoading: false, accessVerified: true);
           }
         }
       });
@@ -180,30 +197,46 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final cachedSchoolSuspended =
             OfflineCacheService.instance.getBool('cached_school_suspended') ??
             (school != null && (!school.isActive || school.isSuspended));
+        final isCachedLocked = cachedSchoolSuspended || user.isSuspended;
 
         state = AuthState(
-          isLoading: false,
+          isLoading: !isCachedLocked,
           isAuthenticated: true,
           user: user,
           enrollment: enrollment,
           school: school,
           schoolSuspended: cachedSchoolSuspended,
+          accessVerified: isCachedLocked,
         );
-        debugPrint('AuthNotifier: Loaded cached user on startup: ${user.fullName}');
+        debugPrint('AuthNotifier: Loaded cached user on startup: ${user.fullName}, locked=$isCachedLocked');
       }
     } catch (e) {
       debugPrint('AuthNotifier: Error reading initial cached user: $e');
     }
   }
 
-  /// Subscribe to real-time changes for the current user
+  /// Subscribe to real-time changes for the current user and school
   void _subscribeToUserChanges() {
     try {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) return;
 
-      // Unsubscribe from previous channel if exists
+      final schoolId = state.user?.schoolId ??
+          OfflineCacheService.instance.getMap('cached_user')?['school_id']?.toString();
+
+      if (_subscribedUserId == userId &&
+          _userChannel != null &&
+          (schoolId == null ||
+              schoolId.isEmpty ||
+              (_subscribedSchoolId == schoolId &&
+                  _schoolChannel != null &&
+                  _schoolSubChannel != null))) {
+        return;
+      }
+
       _unsubscribeFromUserChanges();
+      _subscribedUserId = userId;
+      _subscribedSchoolId = schoolId;
 
       debugPrint('AuthNotifier: Subscribing to real-time updates for user $userId');
 
@@ -220,8 +253,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
             ),
             callback: (payload) {
               debugPrint('AuthNotifier: Real-time update received for user!');
-              debugPrint('AuthNotifier: New data: ${payload.newRecord}');
-
               final newData = payload.newRecord;
               if (newData.isEmpty) {
                 _loadUserData(silent: true);
@@ -230,21 +261,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
               if (state.user != null) {
                 try {
-                  final wasSuspended = state.user!.isSuspended;
+                  final wasLocked = state.isAccessLocked;
                   final merged = {
                     ...state.user!.toJson(),
                     ...newData,
                   };
                   final updatedUser = UserModel.fromJson(merged);
-                  state = state.copyWith(
-                    isAuthenticated: true,
-                    isLoading: false,
-                    user: updatedUser,
-                  );
-                  OfflineCacheService.instance.setJson('cached_user', updatedUser.toJson());
-                  debugPrint('AuthNotifier: User updated in real-time: ${updatedUser.fullName}, suspended=${updatedUser.isSuspended}');
-                  // If re-activated via realtime, re-run full verification to load enrollment/school cleanly.
-                  if (wasSuspended && !updatedUser.isSuspended) {
+
+                  // If suspended -> lock IMMEDIATELY on this frame.
+                  // If previously locked and user now appears active -> verify full access (school/subscription) before unlocking!
+                  if (updatedUser.isSuspended || !wasLocked) {
+                    state = state.copyWith(
+                      isAuthenticated: true,
+                      isLoading: false,
+                      user: updatedUser,
+                      accessVerified: true,
+                    );
+                    OfflineCacheService.instance.setJson('cached_user', updatedUser.toJson());
+                  } else {
                     _loadUserData(silent: true);
                   }
                 } catch (e) {
@@ -258,9 +292,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
           )
           .subscribe();
 
-      // Also subscribe to school changes if schoolId is known
-      final schoolId = state.user?.schoolId ??
-          OfflineCacheService.instance.getMap('cached_user')?['school_id']?.toString();
       if (schoolId != null && schoolId.isNotEmpty) {
         _schoolChannel = _supabase
             .channel('school_changes_$schoolId')
@@ -279,8 +310,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
                 final String? status = newSchool['status']?.toString();
                 final bool isSuspended = !isActive || status == 'suspended' || status == 'inactive';
                 debugPrint('AuthNotifier: Realtime school update: is_active=$isActive, status=$status');
-                state = state.copyWith(schoolSuspended: isSuspended);
-                OfflineCacheService.instance.setBool('cached_school_suspended', isSuspended);
+                if (isSuspended) {
+                  state = state.copyWith(schoolSuspended: true, accessVerified: true);
+                  OfflineCacheService.instance.setBool('cached_school_suspended', true);
+                } else {
+                  _loadUserData(silent: true);
+                }
               },
             )
             .subscribe();
@@ -301,8 +336,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
                 final status = newSub['status']?.toString();
                 final bool isSuspended = status == 'suspended';
                 debugPrint('AuthNotifier: Realtime school_subscription update: status=$status');
-                state = state.copyWith(schoolSuspended: isSuspended);
-                OfflineCacheService.instance.setBool('cached_school_suspended', isSuspended);
+                if (isSuspended) {
+                  state = state.copyWith(schoolSuspended: true, accessVerified: true);
+                  OfflineCacheService.instance.setBool('cached_school_suspended', true);
+                } else {
+                  _loadUserData(silent: true);
+                }
               },
             )
             .subscribe();
@@ -314,6 +353,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Unsubscribe from real-time changes
   void _unsubscribeFromUserChanges() {
+    _subscribedUserId = null;
+    _subscribedSchoolId = null;
     if (_userChannel != null) {
       debugPrint('AuthNotifier: Unsubscribing from real-time user updates');
       _supabase.removeChannel(_userChannel!);
@@ -410,6 +451,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       errorMessage: null,
       accessDenied: false,
       schoolSuspended: schoolSuspended,
+      accessVerified: true,
     );
 
     if (lockedUser != null) {
@@ -423,16 +465,58 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) {
       debugPrint('AuthProvider: No current user ID');
-      state = AuthState(isLoading: false);
+      state = AuthState(isLoading: false, accessVerified: true);
       return;
     }
 
     debugPrint('AuthProvider: Loading user data for $userId (silent=$silent)');
-    if (!silent) {
+    if (!silent && !state.isAccessLocked) {
       state = state.copyWith(isLoading: true);
     }
 
     try {
+      // 0. Fast authoritative access check FIRST (exempt from security_pre_request_guard).
+      // Prevents suspended accounts from hitting blocked REST tables or lagging/flashing HomeScreen.
+      bool rpcAccessConfirmedOpen = false;
+      try {
+        final accessCheck = await _supabase
+            .rpc('check_user_access_status')
+            .timeout(const Duration(seconds: 6));
+        if (accessCheck != null && accessCheck is Map) {
+          final isLocked = accessCheck['is_locked'] == true;
+          final reason = accessCheck['reason']?.toString();
+          if (isLocked && reason != 'user_not_found') {
+            final isSchoolSusp = reason == 'school_suspended';
+            if (state.user == null) {
+              try {
+                final rpcUser = await _supabase
+                    .rpc('get_current_user_data')
+                    .timeout(const Duration(seconds: 5));
+                if (rpcUser != null && rpcUser is Map) {
+                  final u = UserModel.fromJson(Map<String, dynamic>.from(rpcUser));
+                  OfflineCacheService.instance.setJson('cached_user', u.toJson());
+                }
+              } catch (_) {}
+            }
+            _applyServerSuspensionLock(
+              userId: userId,
+              schoolSuspended: isSchoolSusp,
+            );
+            ConnectivityService.instance.reportNetworkSuccess();
+            return;
+          }
+          if (accessCheck['is_locked'] == false) {
+            rpcAccessConfirmedOpen = true;
+          }
+        }
+      } catch (e) {
+        if (isSessionRevocationError(e)) {
+          _applyServerSuspensionLock(userId: userId, schoolSuspended: false);
+          return;
+        }
+        debugPrint('AuthProvider: Pre-check check_user_access_status failed: $e');
+      }
+
       // Load user profile - use explicit column selection to avoid 406 errors
       Map<String, dynamic>? userResponse;
       bool serverRevoked = false;
@@ -463,21 +547,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       if (userResponse == null) {
-        // Query authoritative access-status RPC to distinguish user suspension vs school suspension
+        // Query authoritative access-status RPC if pre-check didn't run cleanly
         bool rpcSaysLocked = false;
         bool rpcSaysSchoolSuspended = false;
-        try {
-          final accessCheck = await _supabase.rpc('check_user_access_status');
-          if (accessCheck != null && accessCheck is Map) {
-            rpcSaysLocked = accessCheck['is_locked'] == true;
-            final reason = accessCheck['reason']?.toString();
-            if (rpcSaysLocked && reason == 'school_suspended') {
-              rpcSaysSchoolSuspended = true;
+        if (!rpcAccessConfirmedOpen) {
+          try {
+            final accessCheck = await _supabase.rpc('check_user_access_status');
+            if (accessCheck != null && accessCheck is Map) {
+              rpcSaysLocked = accessCheck['is_locked'] == true;
+              final reason = accessCheck['reason']?.toString();
+              if (rpcSaysLocked && reason == 'school_suspended') {
+                rpcSaysSchoolSuspended = true;
+              }
             }
-          }
-        } catch (accessErr) {
-          if (isSessionRevocationError(accessErr)) {
-            serverRevoked = true;
+          } catch (accessErr) {
+            if (isSessionRevocationError(accessErr)) {
+              serverRevoked = true;
+            }
           }
         }
 
@@ -526,6 +612,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
             errorMessage: null,
             accessDenied: false,
             schoolSuspended: wasLocked ? (cachedSchoolSuspended || state.schoolSuspended) : false,
+            accessVerified: true,
           );
           ConnectivityService.instance.reportNetworkError('Server unreachable / offline');
           debugPrint('AuthProvider: Used offline cache for user profile (wasLocked=$wasLocked)');
@@ -534,8 +621,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
         state = AuthState(
           isLoading: false,
+          accessVerified: true,
           errorMessage: 'Profil utilisateur non trouvé. Veuillez contacter l\'administration.',
         );
+        return;
+      }
+
+      if (serverRevoked) {
+        _applyServerSuspensionLock(userId: userId, schoolSuspended: false);
         return;
       }
 
@@ -782,6 +875,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         errorMessage: null,
         accessDenied: false,
         schoolSuspended: schoolSuspended,
+        accessVerified: true,
       );
 
       // Save to persistent offline cache
@@ -843,6 +937,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           errorMessage: null,
           accessDenied: false,
           schoolSuspended: wasLocked ? (cachedSchoolSuspended || state.schoolSuspended) : false,
+          accessVerified: true,
         );
         debugPrint('AuthProvider: Preserved session from offline cache after error (wasLocked=$wasLocked)');
         return;
@@ -852,6 +947,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         isLoading: false,
         isAuthenticated: false,
         errorMessage: e.toString(),
+        accessVerified: true,
       );
     }
   }
@@ -867,6 +963,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       _applyServerSuspensionLock(userId: userId, schoolSuspended: false);
     }
 
+    if (_activeLoadFuture != null) {
+      await _activeLoadFuture;
+      return;
+    }
+
     final now = DateTime.now();
     if (_lastRevocationVerifyAt != null &&
         now.difference(_lastRevocationVerifyAt!) < const Duration(seconds: 2)) {
@@ -877,26 +978,37 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<bool> signIn(String email, String password) async {
-    state = state.copyWith(isLoading: true, errorMessage: null, accessDenied: false);
+    state = state.copyWith(
+      isLoading: true,
+      errorMessage: null,
+      accessDenied: false,
+      accessVerified: false,
+    );
 
     try {
       await _supabase.auth.signInWithPassword(
         email: email,
         password: password,
       );
-      // _loadUserData will be called by auth state listener
-      // Role check happens there
-      return true;
+      if (_activeLoadFuture != null) {
+        await _activeLoadFuture;
+      } else {
+        await _loadUserData();
+      }
+      _subscribeToUserChanges();
+      return !state.accessDenied && state.isAuthenticated;
     } on AuthException catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.message,
+        accessVerified: true,
       );
       return false;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
+        accessVerified: true,
       );
       return false;
     }
@@ -913,7 +1025,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
     } catch (_) {}
-    state = AuthState();
+    state = AuthState(accessVerified: true);
   }
 
   void clearError() {
@@ -922,9 +1034,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> refreshUserData() async {
     debugPrint('AuthProvider: Refreshing user data...');
-    // Force a fresh fetch by setting loading state
-    state = state.copyWith(isLoading: true);
-    await _loadUserData();
+    final keepLockedUi = state.isAccessLocked;
+    if (!keepLockedUi) {
+      state = state.copyWith(isLoading: true);
+    }
+    await _loadUserData(silent: keepLockedUi);
     final isLocked = state.isAccessLocked;
     debugPrint('AuthProvider: Refresh complete. isAccessLocked=$isLocked');
     return !isLocked;

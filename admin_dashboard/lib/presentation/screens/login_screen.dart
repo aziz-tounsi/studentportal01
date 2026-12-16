@@ -35,7 +35,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     super.initState();
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 240),
     );
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
@@ -255,7 +255,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'PythaOne',
+                                      'Talim',
                                       style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 24,
@@ -348,7 +348,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             const SizedBox(height: 16),
                             // Footer
                             Text(
-                              '© 2024 PythaOne. Tous droits réservés.',
+                              '© 2026 Talim. Tous droits réservés.',
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.25),
                                 fontSize: 12,
@@ -398,20 +398,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 if (size.width <= 900) ...[
                                   Center(
                                     child: Container(
-                                      width: 68,
-                                      height: 68,
                                       decoration: BoxDecoration(
-                                        gradient: AppColors.primaryGradient,
                                         borderRadius: BorderRadius.circular(AppRadius.lg),
                                         boxShadow: [
                                           BoxShadow(
-                                            color: AppColors.primary.withOpacity(0.35),
+                                            color: const Color(0xFFDB0081).withOpacity(0.28),
                                             blurRadius: 24,
                                             offset: const Offset(0, 10),
                                           ),
                                         ],
                                       ),
-                                      child: const Icon(Icons.hexagon_rounded, color: Colors.white, size: 32),
+                                      child: const SchoolLogoPreview(
+                                        logoUrl: null,
+                                        size: 68,
+                                        borderRadius: AppRadius.lg,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 28),
@@ -461,7 +462,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 _AuroraTextField(
                                   controller: _emailController,
                                   label: 'Adresse email',
-                                  hint: 'admin@pythaone.com',
+                                  hint: 'admin@talim.com',
                                   prefixIcon: Icons.alternate_email_rounded,
                                   keyboardType: TextInputType.emailAddress,
                                   textInputAction: TextInputAction.next,
@@ -608,9 +609,7 @@ class _AuroraFeatureCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
+      child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.06),
@@ -657,7 +656,6 @@ class _AuroraFeatureCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }

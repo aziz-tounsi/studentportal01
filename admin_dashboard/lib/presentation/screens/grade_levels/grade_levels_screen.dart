@@ -147,14 +147,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilterPanel = false),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 250),
+              duration: const Duration(milliseconds: 100),
               curve: Curves.easeOut,
               right: 0,
               top: 0,
@@ -1828,10 +1825,8 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1900,7 +1895,6 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1912,10 +1906,8 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1984,7 +1976,6 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -2288,11 +2279,8 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   Future<T?> _showBlurDialog<T>({required Widget Function(BuildContext) builder}) {
     return showDialog<T>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: builder(ctx),
-      ),
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => builder(ctx),
     );
   }
 

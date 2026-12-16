@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:student_portal/data/services/ai_service.dart';
 
 void main() {
-  group('NOVA AI Reply Sanitizer & History Hygiene', () {
+  group('Timo AI Reply Sanitizer & History Hygiene', () {
     test('strips closed reasoning tags and keeps final clean reply', () {
       const raw = '<think>Let me check the timetable.</think>\n## 📅 جدول الغد\n- **08:00-09:30** : Histoire · Salle 101';
       expect(
@@ -38,7 +38,7 @@ Looking at the timetable for Mercredi:
       expect(sanitizeStudentReply('thought\nLet me calculate tomorrow'), isEmpty);
     });
 
-    test('preserves valid French, Arabic, and English NOVA cards', () {
+    test('preserves valid French, Arabic, and English Timo cards', () {
       const validFr = '📊 Moyenne générale : **10.02/20** (Semestre 1, coeff 12.0)';
       const validAr = '## 📅 جدول الأوقات ليوم الأربعاء\n- **08:00 - 09:30** : Histoire · Salle 101';
       const validEn = '## 📊 Overall Average\n- **10.02/20** · Coeff **12.0**';

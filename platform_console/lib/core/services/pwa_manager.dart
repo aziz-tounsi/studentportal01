@@ -140,4 +140,9 @@ class PwaManager extends Notifier<PwaState> {
     if (!kIsWeb) return;
     await pwa_impl.reloadForPwaUpdate();
   }
+
+  static void openUrl(String url) {
+    if (!kIsWeb) return;
+    pwa_impl.openExternalUrl(url);
+  }
 }

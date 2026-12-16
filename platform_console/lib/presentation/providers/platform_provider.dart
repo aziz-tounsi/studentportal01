@@ -289,7 +289,7 @@ class PlatformNotifier extends Notifier<PlatformState> {
         }
       }
 
-      // Enrich bug reports with reporter's phone, email, etc.
+      // Enrich bug reports with reporter's phone, email, role, school, etc.
       try {
         final userIds = bugReports
             .map((b) => b['user_id'])
@@ -298,27 +298,38 @@ class PlatformNotifier extends Notifier<PlatformState> {
             .toSet()
             .toList();
 
+        Map<String, dynamic> userMap = {};
         if (userIds.isNotEmpty) {
           final usersData = await _supabase
               .from('users')
-              .select('id, full_name, phone, email, student_code, school_id, schools:school_id(name)')
+              .select('id, full_name, phone, email, student_code, role, school_id, schools:school_id(name)')
               .inFilter('id', userIds);
 
-          final userMap = {for (final u in usersData) u['id'].toString(): u};
-          bugReports = bugReports.map((b) {
-            final uid = b['user_id']?.toString();
-            final u = uid != null ? userMap[uid] : null;
-            final schoolObj = _extractMap(b['schools']) ?? _extractMap(u?['schools']);
-            return {
-              ...b,
-              'reporter_phone': u?['phone'] ?? b['reporter_phone'],
-              'reporter_email': u?['email'] ?? b['reporter_email'],
-              'student_name': b['student_name'] ?? u?['full_name'] ?? 'Utilisateur',
-              'student_code': b['student_code'] ?? u?['student_code'],
-              'school_name': schoolObj?['name'] ?? b['school_name'] ?? 'Non spécifié',
-            };
-          }).toList();
+          userMap = {for (final u in usersData) u['id'].toString(): u};
         }
+
+        bugReports = bugReports.map((b) {
+          final uid = b['user_id']?.toString();
+          final u = uid != null ? userMap[uid] : null;
+          final schoolObj = _extractMap(b['schools']) ?? _extractMap(u?['schools']);
+          final deviceInfo = _extractMap(b['device_info']);
+          final role = (u?['role'] ?? deviceInfo?['role'] ?? 'student').toString();
+          final source = (deviceInfo?['source'] ??
+                  ((role == 'admin' || role == 'owner' || role == 'staff')
+                      ? 'admin_dashboard'
+                      : 'student_app'))
+              .toString();
+          return {
+            ...b,
+            'reporter_phone': u?['phone'] ?? deviceInfo?['reporter_phone'] ?? b['reporter_phone'],
+            'reporter_email': u?['email'] ?? deviceInfo?['reporter_email'] ?? b['reporter_email'],
+            'reporter_role': role,
+            'reporter_source': source,
+            'student_name': b['student_name'] ?? u?['full_name'] ?? 'Utilisateur',
+            'student_code': b['student_code'] ?? u?['student_code'],
+            'school_name': schoolObj?['name'] ?? deviceInfo?['school_name'] ?? b['school_name'] ?? 'Non spécifié',
+          };
+        }).toList();
       } catch (_) {}
 
       // 8. Real AI Spend & KPIs (using safe _extractMap helper)

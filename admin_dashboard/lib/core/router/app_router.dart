@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../theme/app_theme.dart' show AppColors;
 import '../utils/error_messages.dart';
+import '../../presentation/providers/auth_provider.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/dashboard/dashboard_screen.dart';
 import '../../presentation/screens/users/users_screen.dart';
@@ -24,37 +26,70 @@ import '../../presentation/screens/documents/documents_screen.dart';
 import '../../presentation/screens/settings/settings_screen.dart';
 import '../../presentation/screens/settings/contact_info_screen.dart';
 import '../../presentation/screens/settings/school_info_screen.dart';
+import '../../presentation/screens/settings/report_bug_screen.dart';
 import '../../presentation/screens/settings/password_reset_requests_screen.dart';
 import '../../presentation/screens/structure/building_structure_screen.dart';
 import '../../presentation/screens/teachers/teacher_profile_screen.dart';
 import '../../presentation/screens/teachers/professors_screen.dart';
+import '../../presentation/widgets/admin_sidebar.dart';
 
-final router = GoRouter(
-  initialLocation: '/login',
-  debugLogDiagnostics: true, // Enable debug logging
-  errorBuilder: (context, state) {
-    debugPrint('GoRouter ERROR: ${state.error}');
-    debugPrint('GoRouter ERROR path: ${state.uri}');
-    final friendlyMsg = UserFriendlyError.format(
-      state.error,
-      fallback: 'The page you requested could not be found. Please return to the dashboard.',
-    );
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error, size: 64, color: AppColors.error),
-            const SizedBox(height: 16),
-            const Text('Page not found'),
-            const SizedBox(height: 8),
-            Text(friendlyMsg, style: TextStyle(color: AppColors.textSecondary)),
-          ],
+final routerProvider = Provider<GoRouter>((ref) {
+  final authRefresh = ValueNotifier<int>(0);
+  ref.onDispose(authRefresh.dispose);
+
+  ref.listen<AdminAuthState>(authProvider, (prev, next) {
+    if (prev?.isAuthenticated != next.isAuthenticated ||
+        prev?.accessVerified != next.accessVerified ||
+        prev?.isSchoolSuspended != next.isSchoolSuspended) {
+      authRefresh.value++;
+    }
+  });
+
+  final goRouter = GoRouter(
+    initialLocation: '/login',
+    refreshListenable: authRefresh,
+    redirect: (context, state) {
+      final authState = ref.read(authProvider);
+      if (!authState.accessVerified) return null;
+
+      final isOnLogin = state.matchedLocation == '/login';
+      if (!authState.isAuthenticated) {
+        return isOnLogin ? null : '/login';
+      }
+      if (isOnLogin) {
+        return '/';
+      }
+      return null;
+    },
+    errorBuilder: (context, state) {
+      debugPrint('GoRouter ERROR: ${state.error}');
+      debugPrint('GoRouter ERROR path: ${state.uri}');
+      final friendlyMsg = UserFriendlyError.format(
+        state.error,
+        fallback: 'The page you requested could not be found. Please return to the dashboard.',
+      );
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error, size: 64, color: AppColors.error),
+              const SizedBox(height: 16),
+              const Text('Page not found'),
+              const SizedBox(height: 8),
+              Text(friendlyMsg, style: TextStyle(color: AppColors.textSecondary)),
+            ],
+          ),
         ),
-      ),
-    );
-  },
-  routes: [
+      );
+    },
+    routes: _adminRoutes,
+  );
+  ref.onDispose(goRouter.dispose);
+  return goRouter;
+});
+
+final List<RouteBase> _adminRoutes = [
     GoRoute(path: '/login', pageBuilder: (_, _) => const NoTransitionPage(child: LoginScreen())),
     GoRoute(path: '/', pageBuilder: (_, _) => const NoTransitionPage(child: DashboardScreen())),
     GoRoute(path: '/dashboard', pageBuilder: (_, _) => const NoTransitionPage(child: DashboardScreen())),
@@ -65,7 +100,16 @@ final router = GoRouter(
     ),
     GoRoute(
       path: '/users/bulk-import',
-      pageBuilder: (_, _) => const NoTransitionPage(child: SimpleBulkImportScreen()),
+      pageBuilder: (_, _) => const NoTransitionPage(
+        child: Scaffold(
+          body: Row(
+            children: [
+              AdminSidebar(currentRoute: '/users'),
+              Expanded(child: SimpleBulkImportScreen()),
+            ],
+          ),
+        ),
+      ),
     ),
     GoRoute(path: '/classes', pageBuilder: (_, _) => const NoTransitionPage(child: ClassesScreen())),
     GoRoute(
@@ -133,6 +177,10 @@ final router = GoRouter(
       pageBuilder: (_, _) => const NoTransitionPage(child: SchoolInfoScreen()),
     ),
     GoRoute(
+      path: '/settings/report-bug',
+      pageBuilder: (_, _) => const NoTransitionPage(child: ReportBugScreen()),
+    ),
+    GoRoute(
       path: '/password-resets',
       pageBuilder: (_, _) => const NoTransitionPage(child: PasswordResetRequestsScreen()),
     ),
@@ -149,5 +197,4 @@ final router = GoRouter(
         child: UserProfileScreen(userId: state.pathParameters['userId']!),
       ),
     ),
-  ],
-);
+];

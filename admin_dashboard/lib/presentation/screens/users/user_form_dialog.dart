@@ -1,5 +1,4 @@
 import '../../../data/services/user_management_service.dart';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,8 @@ import '../../../data/models/user_model.dart';
 import '../../providers/users_provider.dart';
 import '../../providers/curriculum_provider.dart';
 import '../../providers/classes_provider.dart';
+import '../../../data/models/class_model.dart';
+import '../../../models/curriculum_models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../widgets/ios_loader.dart';
@@ -16,6 +17,50 @@ import '../../widgets/ios_loader.dart';
 class UserFormDialog extends ConsumerStatefulWidget {
   final UserModel? user;
   const UserFormDialog({super.key, this.user});
+
+  /// Normalizes legacy short section codes (T/E/I) to database section codes (ST/EG/SI).
+  static String? normalizeSectionCode(String? code, List<SectionModel> sections) {
+    if (code == null || code.isEmpty) return null;
+    final upper = code.toUpperCase();
+    const aliases = {'T': 'ST', 'E': 'EG', 'I': 'SI'};
+    final mapped = aliases[upper] ?? upper;
+    for (final s in sections) {
+      if (s.code.toUpperCase() == upper || s.code.toUpperCase() == mapped) {
+        return s.code;
+      }
+    }
+    return code;
+  }
+
+  /// Filters classes strictly to those belonging to the chosen [selectedNiveau] and [selectedSection].
+  static List<ClassModel> filterClassesForSelection({
+    required List<ClassModel> allClasses,
+    required NiveauModel? selectedNiveau,
+    required bool requiresFiliere,
+    required SectionModel? selectedSection,
+  }) {
+    if (selectedNiveau == null) return const [];
+    if (requiresFiliere && selectedSection == null) return const [];
+
+    return allClasses.where((c) {
+      final matchesNiveau =
+          (selectedNiveau.id.isNotEmpty && c.gradeLevelId == selectedNiveau.id) ||
+          c.gradeLevelName?.toLowerCase() == selectedNiveau.name.toLowerCase() ||
+          c.gradeLevelName?.toLowerCase() == selectedNiveau.shortName.toLowerCase();
+      if (!matchesNiveau) return false;
+
+      if (!requiresFiliere || selectedSection == null) {
+        return c.sectionId == null || (c.sectionName?.isEmpty ?? true);
+      }
+
+      return (selectedSection.id.isNotEmpty && c.sectionId == selectedSection.id) ||
+          (c.sectionName != null &&
+              c.sectionName!.toLowerCase() == selectedSection.name.toLowerCase()) ||
+          (c.section != null &&
+              c.section!.toLowerCase() == selectedSection.code.toLowerCase());
+    }).toList();
+  }
+
   @override
   ConsumerState<UserFormDialog> createState() => _UserFormDialogState();
 }
@@ -85,12 +130,17 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
       final supabase = Supabase.instance.client;
       final enrollment = await supabase
           .from('enrollments')
-          .select('class_id')
+          .select('class_id, classes(id, niveau_id, section_id, niveaux:niveaux(code), sections:sections(code))')
           .eq('user_id', widget.user!.id)
           .maybeSingle();
       if (enrollment != null && mounted) {
+        final classInfo = enrollment['classes'] as Map<String, dynamic>?;
+        final niveauInfo = classInfo?['niveaux'] as Map<String, dynamic>?;
+        final sectionInfo = classInfo?['sections'] as Map<String, dynamic>?;
         setState(() {
           _selectedClassId = enrollment['class_id'] as String?;
+          _selectedNiveauCode ??= niveauInfo?['code']?.toString();
+          _selectedSectionCode ??= sectionInfo?['code']?.toString();
         });
       }
     } catch (e) {
@@ -146,9 +196,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
     final curriculumState = ref.watch(curriculumProvider);
     final allNiveaux = curriculumState.whenOrNull(data: (s) => s.niveaux) ?? [];
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-      child: Dialog(
+    return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(20),
       child: Container(
@@ -225,57 +273,198 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                       _buildSectionHeader(Icons.school_outlined, 'Scolarité'),
                       const SizedBox(height: 20),
                       if (_selectedRole == 'student') ...[
-                        _buildPremiumDropdown<String?>(
-                          label: 'Niveau',
-                          value: _selectedNiveauCode,
-                          items: [
-                            const DropdownMenuItem(value: null, child: Text('Sélectionner un niveau')),
-                            ...allNiveaux.map((n) => DropdownMenuItem(value: n.code, child: Text(n.name))),
-                          ],
-                          onChanged: (v) => setState(() {
-                            _selectedNiveauCode = v;
-                            if (!niveauRequiresSection(v)) _selectedSectionCode = null;
-                          }),
-                        ),
-                        if (niveauRequiresSection(_selectedNiveauCode)) ...[
-                          const SizedBox(height: 16),
-                          _buildPremiumDropdown<String?>(
-                            label: 'Section',
-                            value: _selectedSectionCode,
-                            items: [
-                              const DropdownMenuItem(value: null, child: Text('Sélectionner une section')),
-                              ...sectionsList.map((s) => DropdownMenuItem(
-                                    value: s['code'] as String,
-                                    child: Text(s['name'] as String),
-                                  )),
-                            ],
-                            onChanged: (v) => setState(() => _selectedSectionCode = v),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
                         Consumer(
                           builder: (context, ref, _) {
                             final classesAsync = ref.watch(classesProvider);
-                            return classesAsync.when(
-                              loading: () => const LinearProgressIndicator(),
-                              error: (e, _) => Text(
-                                UserFriendlyError.format(
-                                  e,
-                                  fallback: 'Unable to load classes right now.',
-                                ),
-                              ),
-                              data: (classesState) {
-                                final classes = classesState.classes;
-                                return _buildPremiumDropdown<String?>(
-                                  label: 'Classe',
-                                  value: _selectedClassId,
-                                  items: [
-                                    const DropdownMenuItem(value: null, child: Text('Sélectionner une classe')),
-                                    ...classes.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))),
-                                  ],
-                                  onChanged: (v) => setState(() => _selectedClassId = v),
+                            final allClasses =
+                                classesAsync.whenOrNull(data: (s) => s.classes) ?? [];
+                            final allSections =
+                                curriculumState.whenOrNull(data: (s) => s.sections) ?? [];
+                            final sectionOptions = allSections.isNotEmpty
+                                ? allSections
+                                : sectionsList
+                                    .map(
+                                      (s) => SectionModel(
+                                        id: '',
+                                        code: s['code'] as String,
+                                        name: s['name'] as String,
+                                        shortName: s['short'] as String,
+                                        color: s['color'] as String?,
+                                      ),
+                                    )
+                                    .toList();
+
+                            final effectiveNiveauCode = allNiveaux.any(
+                              (n) => n.code == _selectedNiveauCode,
+                            )
+                                ? _selectedNiveauCode
+                                : null;
+                            final selectedNiveau = allNiveaux
+                                .where((n) => n.code == effectiveNiveauCode)
+                                .firstOrNull;
+
+                            final classesInNiveau = selectedNiveau == null
+                                ? allClasses
+                                : allClasses.where((c) {
+                                    return (selectedNiveau.id.isNotEmpty &&
+                                            c.gradeLevelId == selectedNiveau.id) ||
+                                        c.gradeLevelName?.toLowerCase() ==
+                                            selectedNiveau.name.toLowerCase() ||
+                                        c.gradeLevelName?.toLowerCase() ==
+                                            selectedNiveau.shortName.toLowerCase();
+                                  }).toList();
+
+                            final bool requiresFiliere = selectedNiveau != null &&
+                                (selectedNiveau.hasSections ||
+                                    niveauRequiresSection(selectedNiveau.code) ||
+                                    classesInNiveau.any((c) => c.sectionId != null));
+
+                            final normalizedSectionCode =
+                                UserFormDialog.normalizeSectionCode(
+                                  _selectedSectionCode,
+                                  sectionOptions,
                                 );
-                              },
+                            final effectiveSectionCode = (requiresFiliere &&
+                                    sectionOptions.any(
+                                      (s) => s.code == normalizedSectionCode,
+                                    ))
+                                ? normalizedSectionCode
+                                : null;
+                            final selectedSection = sectionOptions
+                                .where((s) => s.code == effectiveSectionCode)
+                                .firstOrNull;
+
+                            final canChooseClass = selectedNiveau != null &&
+                                (!requiresFiliere || selectedSection != null);
+
+                            final filteredClasses =
+                                UserFormDialog.filterClassesForSelection(
+                                  allClasses: allClasses,
+                                  selectedNiveau: selectedNiveau,
+                                  requiresFiliere: requiresFiliere,
+                                  selectedSection: selectedSection,
+                                );
+
+                            final effectiveClassId = filteredClasses.any(
+                              (c) => c.id == _selectedClassId,
+                            )
+                                ? _selectedClassId
+                                : null;
+
+                            String classPlaceholder;
+                            if (classesAsync.isLoading && allClasses.isEmpty) {
+                              classPlaceholder = 'Chargement des classes...';
+                            } else if (selectedNiveau == null) {
+                              classPlaceholder = 'Sélectionnez d\'abord un niveau';
+                            } else if (requiresFiliere && selectedSection == null) {
+                              classPlaceholder = 'Sélectionnez d\'abord une filière';
+                            } else if (filteredClasses.isEmpty) {
+                              classPlaceholder = requiresFiliere
+                                  ? 'Aucune classe pour ce niveau et cette filière'
+                                  : 'Aucune classe pour ce niveau';
+                            } else {
+                              classPlaceholder = 'Sélectionner une classe';
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildPremiumDropdown<String?>(
+                                  fieldKey: ValueKey('niveau_$effectiveNiveauCode'),
+                                  label: 'Niveau',
+                                  value: effectiveNiveauCode,
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: null,
+                                      child: Text('Sélectionner un niveau'),
+                                    ),
+                                    ...allNiveaux.map(
+                                      (n) => DropdownMenuItem(
+                                        value: n.code,
+                                        child: Text(n.name),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (v) => setState(() {
+                                    _selectedNiveauCode = v;
+                                    final nextNiveau = allNiveaux
+                                        .where((n) => n.code == v)
+                                        .firstOrNull;
+                                    final nextHasSections = nextNiveau != null &&
+                                        (nextNiveau.hasSections ||
+                                            niveauRequiresSection(nextNiveau.code));
+                                    if (!nextHasSections) {
+                                      _selectedSectionCode = null;
+                                    }
+                                    _selectedClassId = null;
+                                  }),
+                                ),
+                                if (requiresFiliere) ...[
+                                  const SizedBox(height: 16),
+                                  _buildPremiumDropdown<String?>(
+                                    fieldKey: ValueKey(
+                                      'filiere_${effectiveNiveauCode}_$effectiveSectionCode',
+                                    ),
+                                    label: 'Filière',
+                                    value: effectiveSectionCode,
+                                    items: [
+                                      const DropdownMenuItem(
+                                        value: null,
+                                        child: Text('Sélectionner une filière'),
+                                      ),
+                                      ...sectionOptions.map(
+                                        (s) => DropdownMenuItem(
+                                          value: s.code,
+                                          child: Text(s.name),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (v) => setState(() {
+                                      _selectedSectionCode = v;
+                                      _selectedClassId = null;
+                                    }),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                if (classesAsync.hasError)
+                                  Text(
+                                    UserFriendlyError.format(
+                                      classesAsync.error,
+                                      fallback: 'Unable to load classes right now.',
+                                    ),
+                                    style: const TextStyle(color: AppColors.error, fontSize: 13),
+                                  )
+                                else
+                                  _buildPremiumDropdown<String?>(
+                                    fieldKey: ValueKey(
+                                      'class_${effectiveNiveauCode}_${effectiveSectionCode}_${filteredClasses.length}_$effectiveClassId',
+                                    ),
+                                    label: 'Classe',
+                                    value: effectiveClassId,
+                                    items: [
+                                      DropdownMenuItem(
+                                        value: null,
+                                        child: Text(
+                                          classPlaceholder,
+                                          style: TextStyle(
+                                            color: filteredClasses.isEmpty
+                                                ? AppColors.textTertiary
+                                                : AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      ...filteredClasses.map(
+                                        (c) => DropdownMenuItem(
+                                          value: c.id,
+                                          child: Text(c.name),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (!canChooseClass || filteredClasses.isEmpty)
+                                        ? null
+                                        : (v) => setState(() => _selectedClassId = v),
+                                  ),
+                              ],
                             );
                           },
                         ),
@@ -363,7 +552,6 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
           ],
         ),
       ),
-    ),
     );
   }
 
@@ -530,7 +718,13 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
     );
   }
 
-  Widget _buildPremiumDropdown<T>({required String label, required T value, required List<DropdownMenuItem<T>> items, required ValueChanged<T?>? onChanged}) {
+  Widget _buildPremiumDropdown<T>({
+    Key? fieldKey,
+    required String label,
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?>? onChanged,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -538,12 +732,13 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
-            color: AppColors.slate50,
+            color: onChanged == null ? AppColors.slate100 : AppColors.slate50,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: AppColors.borderLight),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButtonFormField<T>(
+              key: fieldKey,
               value: value,
               items: items,
               onChanged: onChanged,

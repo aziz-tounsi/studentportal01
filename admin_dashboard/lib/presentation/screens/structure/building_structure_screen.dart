@@ -1,4 +1,3 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -405,7 +404,7 @@ class _BuildingStructureScreenState
     final isExpanded = _expandedBuildingId == building.id;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 110),
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -925,9 +924,7 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Dialog(
+        builder: (ctx, setDialogState) => Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1055,7 +1052,6 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
-        ),
       ),
     );
   }
@@ -1144,9 +1140,7 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Dialog(
+        builder: (ctx, setDialogState) => Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1346,7 +1340,6 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
-        ),
       ),
     );
   }
@@ -1517,9 +1510,7 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Dialog(
+        builder: (ctx, setDialogState) => Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1759,7 +1750,6 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
-        ),
       ),
     );
   }
@@ -1774,9 +1764,7 @@ class _BuildingStructureScreenState
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Dialog(
+      builder: (ctx) => Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.all(20),
           child: Container(
@@ -1899,7 +1887,6 @@ class _BuildingStructureScreenState
             ),
           ),
         ),
-      ),
     );
   }
 }

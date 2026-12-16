@@ -23,20 +23,38 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  static final NumberFormat _currencyFormat = NumberFormat.currency(
+    locale: 'fr_TN',
+    symbol: 'TND ',
+    decimalDigits: 0,
+  );
+  static final NumberFormat _decimalFormat = NumberFormat.decimalPattern();
+
   // Current real week days: 0: Lun .. 5: Sam
-  late int _selectedDayIndex;
-  int _selectedCalendarTab = 0; // 0: Séances, 1: Examens
-  String _selectedInterval = 'Mensuel'; // 'Hebdomadaire', 'Mensuel', 'Annuel'
-  int? _selectedChartIndex;
-  int? _selectedFiliereIndex;
-  int? _selectedCategoryIndex;
+  late final ValueNotifier<int> _selectedDayIndexNotifier;
+  final ValueNotifier<int> _selectedCalendarTabNotifier = ValueNotifier(0);
+  final ValueNotifier<String> _selectedIntervalNotifier = ValueNotifier('Mensuel');
+  final ValueNotifier<int?> _selectedChartIndexNotifier = ValueNotifier(null);
+  final ValueNotifier<int?> _selectedFiliereIndexNotifier = ValueNotifier(null);
+  final ValueNotifier<int?> _selectedCategoryIndexNotifier = ValueNotifier(null);
 
   @override
   void initState() {
     super.initState();
     // Default to today's day of week (1: Monday .. 6: Saturday, Sunday clamps to Saturday)
     final todayWeekday = DateTime.now().weekday; // 1 = Mon ... 7 = Sun
-    _selectedDayIndex = (todayWeekday - 1).clamp(0, 5);
+    _selectedDayIndexNotifier = ValueNotifier((todayWeekday - 1).clamp(0, 5));
+  }
+
+  @override
+  void dispose() {
+    _selectedDayIndexNotifier.dispose();
+    _selectedCalendarTabNotifier.dispose();
+    _selectedIntervalNotifier.dispose();
+    _selectedChartIndexNotifier.dispose();
+    _selectedFiliereIndexNotifier.dispose();
+    _selectedCategoryIndexNotifier.dispose();
+    super.dispose();
   }
 
   /// Calculates the 6 days of the current real week (Lun - Sam)
@@ -233,7 +251,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   Widget _buildDashboardBody(BuildContext context, AdminAuthState authState, DashboardState state) {
     final kpis = state.kpis;
-    final currencyFormat = NumberFormat.currency(locale: 'fr_TN', symbol: 'TND ', decimalDigits: 0);
+    final currencyFormat = _currencyFormat;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
@@ -386,7 +404,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   iconColor: stColor,
                   iconBgColor: stBg,
                   title: 'Total Inscriptions',
-                  value: NumberFormat.decimalPattern().format(totalSt),
+                  value: _decimalFormat.format(totalSt),
                   trend: totalSt > 0 ? (isStPerfect ? '100% actifs' : '$activeSt actifs') : '0 élève',
                   trendLabel: totalSt > 0
                       ? (isStPerfect
@@ -679,286 +697,338 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     DashboardState state,
     NumberFormat currencyFormat,
   ) {
-    final CashflowIntervalData activeData;
-    switch (_selectedInterval) {
-      case 'Hebdomadaire':
-        activeData = state.weeklyCashflow;
-        break;
-      case 'Annuel':
-        activeData = state.annualCashflow;
-        break;
-      case 'Mensuel':
-      default:
-        activeData = state.monthlyCashflow;
-        break;
-    }
+    return RepaintBoundary(
+      child: ValueListenableBuilder<String>(
+        valueListenable: _selectedIntervalNotifier,
+        builder: (context, selectedInterval, _) {
+          final CashflowIntervalData activeData;
+          switch (selectedInterval) {
+            case 'Hebdomadaire':
+              activeData = state.weeklyCashflow;
+              break;
+            case 'Annuel':
+              activeData = state.annualCashflow;
+              break;
+            case 'Mensuel':
+            default:
+              activeData = state.monthlyCashflow;
+              break;
+          }
 
-    final points = activeData.points;
-    final spots = points.map((p) => FlSpot(p.x, p.y)).toList();
-    final activeSpotIndex = _selectedChartIndex != null && _selectedChartIndex! < points.length
-        ? _selectedChartIndex!
-        : activeData.peakX.toInt().clamp(0, points.isEmpty ? 0 : points.length - 1);
+          final points = activeData.points;
+          final spots = points.map((p) => FlSpot(p.x, p.y)).toList();
 
-    final lineBarData = LineChartBarData(
-      spots: spots,
-      isCurved: true,
-      curveSmoothness: 0.35,
-      preventCurveOverShooting: true,
-      color: const Color(0xFF6D4CF6),
-      barWidth: 2.5,
-      isStrokeCapRound: true,
-      dotData: FlDotData(
-        show: true,
-        checkToShowDot: (spot, barData) => spot.x == activeSpotIndex.toDouble(),
-        getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
-          radius: 5,
-          color: const Color(0xFF6D4CF6),
-          strokeWidth: 2.5,
-          strokeColor: Colors.white,
-        ),
-      ),
-      belowBarData: BarAreaData(
-        show: true,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF6D4CF6).withValues(alpha: 0.16),
-            const Color(0xFF6D4CF6).withValues(alpha: 0.0),
-          ],
-        ),
-      ),
-    );
+          return ValueListenableBuilder<int?>(
+            valueListenable: _selectedChartIndexNotifier,
+            builder: (context, selectedChartIndex, _) {
+              final activeSpotIndex =
+                  selectedChartIndex != null && selectedChartIndex < points.length
+                      ? selectedChartIndex
+                      : activeData.peakX.toInt().clamp(
+                            0,
+                            points.isEmpty ? 0 : points.length - 1,
+                          );
 
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row with Pill Interval Selector and Styled 3-dots
-          Row(
-            children: [
-              InkWell(
-                onTap: () => context.go('/payments'),
-                borderRadius: BorderRadius.circular(8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text(
-                      'Flux de trésorerie',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              // Legend
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6D4CF6),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Collecté ${currencyFormat.format(activeData.totalCollected)}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              if (activeData.reimbursedAmount > 0) ...[
-                const SizedBox(width: 12),
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444),
-                    borderRadius: BorderRadius.circular(2),
+              final lineBarData = LineChartBarData(
+                spots: spots,
+                isCurved: true,
+                curveSmoothness: 0.35,
+                preventCurveOverShooting: true,
+                color: const Color(0xFF6D4CF6),
+                barWidth: 2.5,
+                isStrokeCapRound: true,
+                dotData: FlDotData(
+                  show: true,
+                  checkToShowDot: (spot, barData) =>
+                      spot.x == activeSpotIndex.toDouble(),
+                  getDotPainter: (spot, percent, barData, index) =>
+                      FlDotCirclePainter(
+                    radius: 5,
+                    color: const Color(0xFF6D4CF6),
+                    strokeWidth: 2.5,
+                    strokeColor: Colors.white,
                   ),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  'Remboursé ${currencyFormat.format(activeData.reimbursedAmount)}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ],
-              const Spacer(),
-
-              // Interval Selector: BORDERLESS MODERN PILL DESIGN
-              PopupMenuButton<String>(
-                onSelected: (val) {
-                  setState(() {
-                    _selectedInterval = val;
-                    _selectedChartIndex = null;
-                  });
-                },
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                elevation: 8,
-                shadowColor: Colors.black.withValues(alpha: 0.08),
-                color: Colors.white,
-                surfaceTintColor: Colors.transparent,
-                offset: const Offset(0, 36),
-                itemBuilder: (context) => [
-                  _buildPopupItem('Hebdomadaire', Icons.calendar_view_week_rounded, 'Hebdomadaire', const Color(0xFF6D4CF6)),
-                  _buildPopupItem('Mensuel', Icons.calendar_view_month_rounded, 'Mensuel', const Color(0xFF6D4CF6)),
-                  _buildPopupItem('Annuel', Icons.calendar_today_rounded, 'Annuel', const Color(0xFF6D4CF6)),
-                ],
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(20), // Borderless Pill!
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Intervalle : ',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                      ),
-                      Text(
-                        _selectedInterval,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF64748B)),
+                belowBarData: BarAreaData(
+                  show: true,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xFF6D4CF6).withValues(alpha: 0.16),
+                      const Color(0xFF6D4CF6).withValues(alpha: 0.0),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
+              );
 
-              // 3 Dots popup menu: Styled exactly like Users page
-              _buildDashboardThreeDots(
-                items: [
-                  _buildPopupItem('view', Icons.visibility_outlined, 'Voir les paiements', const Color(0xFF6D4CF6)),
-                  _buildPopupItem('refresh', Icons.sync_rounded, 'Actualiser les données', const Color(0xFF10B981)),
-                ],
-                onSelected: (val) {
-                  if (val == 'view') context.go('/payments');
-                  if (val == 'refresh') ref.read(dashboardProvider.notifier).refresh();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Live Line Chart Area — CLICK ANY PIXEL TO SHOW DETAILS (EXACT PIXEL CALCULATED)
-          SizedBox(
-            height: 230,
-            child: spots.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Aucune donnée pour cette période',
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              return Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF1F5F9)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.02),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
                     ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, chartConstraints) {
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapDown: (details) {
-                          // Clicking ANYWHERE on the chart computes the exact closest point
-                          const reservedLeft = 46.0;
-                          final plotW = chartConstraints.maxWidth - reservedLeft;
-                          if (plotW <= 0 || points.length <= 1) return;
-                          final localX = (details.localPosition.dx - reservedLeft).clamp(0.0, plotW);
-                          final fraction = (localX / plotW).clamp(0.0, 1.0);
-                          final idx = (fraction * (points.length - 1)).round();
-                          setState(() {
-                            _selectedChartIndex = idx;
-                          });
-                        },
-                        child: LineChart(
-                          LineChartData(
-                            showingTooltipIndicators: [
-                              ShowingTooltipIndicators([
-                                LineBarSpot(
-                                  lineBarData,
-                                  0,
-                                  spots[activeSpotIndex],
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header Row with Pill Interval Selector and Styled 3-dots
+                    Row(
+                      children: [
+                        InkWell(
+                          onTap: () => context.go('/payments'),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Text(
+                                'Flux de trésorerie',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
                                 ),
-                              ]),
-                            ],
-                            lineTouchData: LineTouchData(
-                              enabled: true,
-                              handleBuiltInTouches: true,
-                              touchSpotThreshold: 60,
-                              touchCallback: (event, touchResponse) {
-                                if (touchResponse?.lineBarSpots != null &&
-                                    touchResponse!.lineBarSpots!.isNotEmpty) {
-                                  final spot = touchResponse.lineBarSpots!.first;
-                                  if (_selectedChartIndex != spot.spotIndex) {
-                                    setState(() {
-                                      _selectedChartIndex = spot.spotIndex;
-                                    });
-                                  }
-                                }
-                              },
-                              touchTooltipData: LineTouchTooltipData(
-                                getTooltipColor: (_) => const Color(0xFF0F172A),
-                                fitInsideHorizontally: true,
-                                fitInsideVertically: true,
-                                getTooltipItems: (touchedSpots) {
-                                  return touchedSpots.map((spot) {
-                                    final idx = spot.spotIndex;
-                                    final point = (idx >= 0 && idx < points.length) ? points[idx] : null;
-                                    final amt = point?.amount ?? spot.y;
-                                    return LineTooltipItem(
-                                      '${currencyFormat.format(amt)}\n',
-                                      const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                      children: [
-                                        TextSpan(
-                                          text: point?.fullDate ?? '',
-                                          style: const TextStyle(
-                                            color: Color(0xFF94A3B8),
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  }).toList();
-                                },
                               ),
+                              SizedBox(width: 4),
+                              Icon(Icons.chevron_right_rounded,
+                                  size: 18, color: Color(0xFF94A3B8)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        // Legend
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6D4CF6),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Collecté ${currencyFormat.format(activeData.totalCollected)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        if (activeData.reimbursedAmount > 0) ...[
+                          const SizedBox(width: 12),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(2),
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Remboursé ${currencyFormat.format(activeData.reimbursedAmount)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+
+                        // Interval Selector: BORDERLESS MODERN PILL DESIGN
+                        PopupMenuButton<String>(
+                          onSelected: (val) {
+                            _selectedIntervalNotifier.value = val;
+                            _selectedChartIndexNotifier.value = null;
+                          },
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 8,
+                          shadowColor: Colors.black.withValues(alpha: 0.08),
+                          color: Colors.white,
+                          surfaceTintColor: Colors.transparent,
+                          offset: const Offset(0, 36),
+                          itemBuilder: (context) => [
+                            _buildPopupItem(
+                                'Hebdomadaire',
+                                Icons.calendar_view_week_rounded,
+                                'Hebdomadaire',
+                                const Color(0xFF6D4CF6)),
+                            _buildPopupItem(
+                                'Mensuel',
+                                Icons.calendar_view_month_rounded,
+                                'Mensuel',
+                                const Color(0xFF6D4CF6)),
+                            _buildPopupItem(
+                                'Annuel',
+                                Icons.calendar_today_rounded,
+                                'Annuel',
+                                const Color(0xFF6D4CF6)),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'Intervalle : ',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Color(0xFF64748B)),
+                                ),
+                                Text(
+                                  selectedInterval,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.keyboard_arrow_down_rounded,
+                                    size: 16, color: Color(0xFF64748B)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+
+                        // 3 Dots popup menu: Styled exactly like Users page
+                        _buildDashboardThreeDots(
+                          items: [
+                            _buildPopupItem(
+                                'view',
+                                Icons.visibility_outlined,
+                                'Voir les paiements',
+                                const Color(0xFF6D4CF6)),
+                            _buildPopupItem(
+                                'refresh',
+                                Icons.sync_rounded,
+                                'Actualiser les données',
+                                const Color(0xFF10B981)),
+                          ],
+                          onSelected: (val) {
+                            if (val == 'view') context.go('/payments');
+                            if (val == 'refresh') {
+                              ref.read(dashboardProvider.notifier).refresh();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Live Line Chart Area — CLICK ANY PIXEL TO SHOW DETAILS (EXACT PIXEL CALCULATED)
+                    SizedBox(
+                      height: 230,
+                      child: spots.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Aucune donnée pour cette période',
+                                style: TextStyle(
+                                    color: Color(0xFF94A3B8), fontSize: 13),
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, chartConstraints) {
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTapDown: (details) {
+                                    const reservedLeft = 46.0;
+                                    final plotW =
+                                        chartConstraints.maxWidth - reservedLeft;
+                                    if (plotW <= 0 || points.length <= 1) return;
+                                    final localX =
+                                        (details.localPosition.dx - reservedLeft)
+                                            .clamp(0.0, plotW);
+                                    final fraction =
+                                        (localX / plotW).clamp(0.0, 1.0);
+                                    final idx = (fraction * (points.length - 1))
+                                        .round();
+                                    _selectedChartIndexNotifier.value = idx;
+                                  },
+                                  child: LineChart(
+                                    LineChartData(
+                                      showingTooltipIndicators: [
+                                        ShowingTooltipIndicators([
+                                          LineBarSpot(
+                                            lineBarData,
+                                            0,
+                                            spots[activeSpotIndex],
+                                          ),
+                                        ]),
+                                      ],
+                                      lineTouchData: LineTouchData(
+                                        enabled: true,
+                                        handleBuiltInTouches: true,
+                                        touchSpotThreshold: 60,
+                                        touchCallback: (event, touchResponse) {
+                                          if (touchResponse?.lineBarSpots !=
+                                                  null &&
+                                              touchResponse!
+                                                  .lineBarSpots!.isNotEmpty) {
+                                            final spot = touchResponse
+                                                .lineBarSpots!.first;
+                                            if (_selectedChartIndexNotifier
+                                                    .value !=
+                                                spot.spotIndex) {
+                                              _selectedChartIndexNotifier
+                                                  .value = spot.spotIndex;
+                                            }
+                                          }
+                                        },
+                                        touchTooltipData: LineTouchTooltipData(
+                                          getTooltipColor: (_) =>
+                                              const Color(0xFF0F172A),
+                                          fitInsideHorizontally: true,
+                                          fitInsideVertically: true,
+                                          getTooltipItems: (touchedSpots) {
+                                            return touchedSpots.map((spot) {
+                                              final idx = spot.spotIndex;
+                                              final point = (idx >= 0 &&
+                                                      idx < points.length)
+                                                  ? points[idx]
+                                                  : null;
+                                              final amt =
+                                                  point?.amount ?? spot.y;
+                                              return LineTooltipItem(
+                                                '${currencyFormat.format(amt)}\n',
+                                                const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                                children: [
+                                                  TextSpan(
+                                                    text:
+                                                        point?.fullDate ?? '',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF94A3B8),
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            }).toList();
+                                          },
+                                        ),
+                                      ),
                             gridData: FlGridData(
                               show: true,
                               drawVerticalLine: false,
@@ -1041,12 +1111,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             maxY: activeData.maxY,
                             lineBarsData: [lineBarData],
                           ),
+                          duration: const Duration(milliseconds: 100),
                         ),
                       );
                     },
-                  ),
-          ),
-        ],
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -1063,20 +1139,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final categories = state.categories;
     final totalDue = state.kpis.totalPaymentsDue;
 
-    final selectedCategory = (_selectedCategoryIndex != null &&
-            _selectedCategoryIndex! < categories.length)
-        ? categories[_selectedCategoryIndex!]
-        : null;
+    return RepaintBoundary(
+      child: ValueListenableBuilder<int?>(
+        valueListenable: _selectedCategoryIndexNotifier,
+        builder: (context, selectedCategoryIndex, _) {
+          final selectedCategory = (selectedCategoryIndex != null &&
+                  selectedCategoryIndex < categories.length)
+              ? categories[selectedCategoryIndex]
+              : null;
 
-    final displayAmount = selectedCategory != null ? selectedCategory.amount : totalDue;
+          final displayAmount =
+              selectedCategory != null ? selectedCategory.amount : totalDue;
 
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-        boxShadow: [
+          return Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFF1F5F9)),
+              boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
@@ -1164,9 +1245,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const Spacer(),
                     InkWell(
                       onTap: () {
-                        setState(() {
-                          _selectedCategoryIndex = null;
-                        });
+                        _selectedCategoryIndexNotifier.value = null;
                       },
                       borderRadius: BorderRadius.circular(6),
                       child: Padding(
@@ -1257,20 +1336,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   : categories.asMap().entries.map((entry) {
                       final idx = entry.key;
                       final cat = entry.value;
-                      final isSelected = _selectedCategoryIndex == idx;
-                      final hasSelection = _selectedCategoryIndex != null;
+                      final isSelected = selectedCategoryIndex == idx;
+                      final hasSelection = selectedCategoryIndex != null;
 
                       return Expanded(
                         flex: (cat.percentage.toInt()).clamp(5, 100),
                         child: InkWell(
                           onTap: () {
-                            setState(() {
-                              _selectedCategoryIndex = (_selectedCategoryIndex == idx) ? null : idx;
-                            });
+                            _selectedCategoryIndexNotifier.value =
+                                (selectedCategoryIndex == idx) ? null : idx;
                           },
                           borderRadius: BorderRadius.circular(6),
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
+                            duration: const Duration(milliseconds: 100),
                             curve: Curves.easeOutCubic,
                             height: isSelected ? 24 : 14, // Zooms in when clicked!
                             margin: EdgeInsets.symmetric(horizontal: isSelected ? 2 : 1.5),
@@ -1310,19 +1388,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               children: categories.asMap().entries.map((entry) {
                 final idx = entry.key;
                 final cat = entry.value;
-                final isSelected = _selectedCategoryIndex == idx;
+                final isSelected = selectedCategoryIndex == idx;
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: InkWell(
                     onTap: () {
-                      setState(() {
-                        _selectedCategoryIndex = (_selectedCategoryIndex == idx) ? null : idx;
-                      });
+                      _selectedCategoryIndexNotifier.value =
+                          (selectedCategoryIndex == idx) ? null : idx;
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
+                      duration: const Duration(milliseconds: 100),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                       decoration: BoxDecoration(
                         color: isSelected
@@ -1369,7 +1446,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 );
               }).toList(),
             ),
-        ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1382,13 +1462,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final filieres = state.filieres;
     final totalStudents = state.kpis.totalStudents;
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-        boxShadow: [
+    return RepaintBoundary(
+      child: ValueListenableBuilder<int?>(
+        valueListenable: _selectedFiliereIndexNotifier,
+        builder: (context, selectedFiliereIndex, _) {
+          return Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFF1F5F9)),
+              boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
@@ -1457,9 +1541,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           if (event is FlTapUpEvent) {
                             final idx = pieTouchResponse.touchedSection!.touchedSectionIndex;
                             if (idx >= 0 && idx < filieres.length) {
-                              setState(() {
-                                _selectedFiliereIndex = (_selectedFiliereIndex == idx) ? null : idx;
-                              });
+                              _selectedFiliereIndexNotifier.value =
+                                  (selectedFiliereIndex == idx) ? null : idx;
                             }
                           }
                         },
@@ -1479,8 +1562,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           : filieres.asMap().entries.map((entry) {
                               final idx = entry.key;
                               final f = entry.value;
-                              final isSelected = _selectedFiliereIndex == idx;
-                              final hasSelection = _selectedFiliereIndex != null;
+                              final isSelected = selectedFiliereIndex == idx;
+                              final hasSelection = selectedFiliereIndex != null;
 
                               return PieChartSectionData(
                                 value: f.percentage > 0 ? f.percentage : 1,
@@ -1497,6 +1580,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               );
                             }).toList(),
                     ),
+                    duration: const Duration(milliseconds: 100),
                   ),
 
                 // Center Text (Shows selected partition value & info on click)
@@ -1505,21 +1589,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (_selectedFiliereIndex != null &&
-                          _selectedFiliereIndex! < filieres.length) ...[
+                      if (selectedFiliereIndex != null &&
+                          selectedFiliereIndex < filieres.length) ...[
                         Text(
-                          '${filieres[_selectedFiliereIndex!].count}',
+                          '${filieres[selectedFiliereIndex].count}',
                           style: TextStyle(
                             fontSize: 18,
                             height: 1.0,
                             fontWeight: FontWeight.w800,
-                            color: Color(filieres[_selectedFiliereIndex!].colorValue),
+                            color: Color(filieres[selectedFiliereIndex].colorValue),
                             letterSpacing: -0.5,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${filieres[_selectedFiliereIndex!].percentage.toInt()}%',
+                          '${filieres[selectedFiliereIndex].percentage.toInt()}%',
                           style: const TextStyle(
                             fontSize: 10,
                             height: 1.0,
@@ -1531,7 +1615,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 2),
                           child: Text(
-                            filieres[_selectedFiliereIndex!].label,
+                            filieres[selectedFiliereIndex].label,
                             style: const TextStyle(
                               fontSize: 9,
                               height: 1.05,
@@ -1595,12 +1679,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       Expanded(
                         child: _buildCleanFiliereItem(
                           filieres[i],
-                          isSelected: _selectedFiliereIndex == i,
+                          isSelected: selectedFiliereIndex == i,
                           onTap: () {
-                            setState(() {
-                              _selectedFiliereIndex =
-                                  (_selectedFiliereIndex == i) ? null : i;
-                            });
+                            _selectedFiliereIndexNotifier.value =
+                                (selectedFiliereIndex == i) ? null : i;
                           },
                         ),
                       ),
@@ -1609,12 +1691,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         Expanded(
                           child: _buildCleanFiliereItem(
                             filieres[i + 1],
-                            isSelected: _selectedFiliereIndex == (i + 1),
+                            isSelected: selectedFiliereIndex == (i + 1),
                             onTap: () {
-                              setState(() {
-                                _selectedFiliereIndex =
-                                    (_selectedFiliereIndex == (i + 1)) ? null : (i + 1);
-                              });
+                              _selectedFiliereIndexNotifier.value =
+                                  (selectedFiliereIndex == (i + 1)) ? null : (i + 1);
                             },
                           ),
                         ),
@@ -1625,7 +1705,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ],
               ],
             ),
-        ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1639,7 +1722,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 100),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
           color: isSelected
@@ -1694,245 +1777,295 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget _buildCalendarScheduleCard(BuildContext context, DashboardState state) {
     // Current real week days
     final days = _getCurrentWeekDays();
-    final currentDow = days[_selectedDayIndex.clamp(0, days.length - 1)]['dow'] as int;
-    final isExamTab = _selectedCalendarTab == 1;
 
-    // Filter events for selected day & selected tab (séances vs examens)
-    final filteredEvents = state.events.where((e) {
-      final matchesDay = e.dayOfWeek == currentDow;
-      final matchesType = isExamTab ? e.isExam : !e.isExam;
-      return matchesDay && matchesType;
-    }).toList();
+    return RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: _selectedDayIndexNotifier,
+        builder: (context, selectedDayIndex, _) {
+          return ValueListenableBuilder<int>(
+            valueListenable: _selectedCalendarTabNotifier,
+            builder: (context, selectedCalendarTab, _) {
+              final currentDow =
+                  days[selectedDayIndex.clamp(0, days.length - 1)]['dow'] as int;
+              final isExamTab = selectedCalendarTab == 1;
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row with styled 3-dots
-          Row(
-            children: [
-              InkWell(
-                onTap: () => context.go('/timetables'),
-                borderRadius: BorderRadius.circular(8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text(
-                      'Calendrier & Séances',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                        letterSpacing: -0.3,
-                      ),
+              // Filter events for selected day & selected tab (séances vs examens)
+              final filteredEvents = state.events.where((e) {
+                final matchesDay = e.dayOfWeek == currentDow;
+                final matchesType = isExamTab ? e.isExam : !e.isExam;
+                return matchesDay && matchesType;
+              }).toList();
+
+              return Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF1F5F9)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.02),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
                     ),
-                    SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
                   ],
                 ),
-              ),
-              const Spacer(),
-              _buildDashboardThreeDots(
-                items: [
-                  _buildPopupItem('view', Icons.visibility_outlined, 'Voir tout l\'emploi du temps', const Color(0xFF6D4CF6)),
-                  _buildPopupItem('refresh', Icons.sync_rounded, 'Actualiser', const Color(0xFF10B981)),
-                ],
-                onSelected: (val) {
-                  if (val == 'view') context.go('/timetables');
-                  if (val == 'refresh') ref.read(dashboardProvider.notifier).refresh();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Day Carousel Selector — CURRENT REAL WEEK, PILL SHAPE & BORDERLESS
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9), // Borderless soft pill container
-              borderRadius: BorderRadius.circular(30), // Pill!
-            ),
-            child: Row(
-              children: [
-                for (int i = 0; i < days.length; i++) ...[
-                  Expanded(
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: () => setState(() => _selectedDayIndex = i),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _selectedDayIndex == i ? const Color(0xFF6D4CF6) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(24), // Pill inside!
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header Row with styled 3-dots
+                    Row(
+                      children: [
+                        InkWell(
+                          onTap: () => context.go('/timetables'),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Text(
+                                'Calendrier & Séances',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(Icons.chevron_right_rounded,
+                                  size: 18, color: Color(0xFF94A3B8)),
+                            ],
                           ),
-                          child: Center(
-                            child: Text(
-                              '${days[i]['day']} ${days[i]['num']}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: _selectedDayIndex == i ? FontWeight.w700 : FontWeight.w500,
-                                color: _selectedDayIndex == i ? Colors.white : const Color(0xFF64748B),
+                        ),
+                        const Spacer(),
+                        _buildDashboardThreeDots(
+                          items: [
+                            _buildPopupItem(
+                                'view',
+                                Icons.visibility_outlined,
+                                'Voir tout l\'emploi du temps',
+                                const Color(0xFF6D4CF6)),
+                            _buildPopupItem('refresh', Icons.sync_rounded,
+                                'Actualiser', const Color(0xFF10B981)),
+                          ],
+                          onSelected: (val) {
+                            if (val == 'view') context.go('/timetables');
+                            if (val == 'refresh') {
+                              ref.read(dashboardProvider.notifier).refresh();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Day Carousel Selector — CURRENT REAL WEEK, PILL SHAPE & BORDERLESS
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: Row(
+                        children: [
+                          for (int i = 0; i < days.length; i++) ...[
+                            Expanded(
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: GestureDetector(
+                                  onTap: () =>
+                                      _selectedDayIndexNotifier.value = i,
+                                  child: Container(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: selectedDayIndex == i
+                                          ? const Color(0xFF6D4CF6)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        '${days[i]['day']} ${days[i]['num']}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: selectedDayIndex == i
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: selectedDayIndex == i
+                                              ? Colors.white
+                                              : const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (i < days.length - 1) const SizedBox(width: 2),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Tabs: Séances vs Examens
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () =>
+                                  _selectedCalendarTabNotifier.value = 0,
+                              child: Container(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: selectedCalendarTab == 0
+                                          ? const Color(0xFF6D4CF6)
+                                          : Colors.transparent,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.class_outlined,
+                                      size: 15,
+                                      color: selectedCalendarTab == 0
+                                          ? const Color(0xFF6D4CF6)
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Séances',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: selectedCalendarTab == 0
+                                            ? const Color(0xFF6D4CF6)
+                                            : const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  if (i < days.length - 1) const SizedBox(width: 2),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Tabs: Séances (Science Icon, NO TRUCK/CAR) vs Examens
-          Row(
-            children: [
-              Expanded(
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedCalendarTab = 0),
-                    child: Container(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: _selectedCalendarTab == 0 ? const Color(0xFF6D4CF6) : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.class_outlined,
-                            size: 15,
-                            color: _selectedCalendarTab == 0 ? const Color(0xFF6D4CF6) : const Color(0xFF94A3B8),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Séances',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _selectedCalendarTab == 0 ? const Color(0xFF6D4CF6) : const Color(0xFF64748B),
+                        Expanded(
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () =>
+                                  _selectedCalendarTabNotifier.value = 1,
+                              child: Container(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: selectedCalendarTab == 1
+                                          ? const Color(0xFF6D4CF6)
+                                          : Colors.transparent,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.assignment_outlined,
+                                      size: 15,
+                                      color: selectedCalendarTab == 1
+                                          ? const Color(0xFF6D4CF6)
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Examens',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: selectedCalendarTab == 1
+                                            ? const Color(0xFF6D4CF6)
+                                            : const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedCalendarTab = 1),
-                    child: Container(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: _selectedCalendarTab == 1 ? const Color(0xFF6D4CF6) : Colors.transparent,
-                            width: 2,
-                          ),
                         ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.assignment_outlined,
-                            size: 15,
-                            color: _selectedCalendarTab == 1 ? const Color(0xFF6D4CF6) : const Color(0xFF94A3B8),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Examens',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _selectedCalendarTab == 1 ? const Color(0xFF6D4CF6) : const Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
+                    const SizedBox(height: 12),
 
-          // Event List
-          if (filteredEvents.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isExamTab ? Icons.assignment_outlined : Icons.event_note_rounded,
-                    size: 26,
-                    color: const Color(0xFFCBD5E1),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    isExamTab ? 'Aucun examen programmé ce jour' : 'Aucune séance programmée ce jour',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF64748B),
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 3),
-                  const Text(
-                    'Les cours et examens s\'afficheront dès leur programmation',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF94A3B8),
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            )
-          else
-            Column(
-              children: filteredEvents.take(2).map((evt) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _buildEventCard(evt),
-                );
-              }).toList(),
-            ),
-        ],
+                    // Event List
+                    if (filteredEvents.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 24, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isExamTab
+                                  ? Icons.assignment_outlined
+                                  : Icons.event_note_rounded,
+                              size: 26,
+                              color: const Color(0xFFCBD5E1),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              isExamTab
+                                  ? 'Aucun examen programmé ce jour'
+                                  : 'Aucune séance programmée ce jour',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF64748B),
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 3),
+                            const Text(
+                              'Les cours et examens s\'afficheront dès leur programmation',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF94A3B8),
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Column(
+                        children: filteredEvents.take(2).map((evt) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _buildEventCard(evt),
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

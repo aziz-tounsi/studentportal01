@@ -206,7 +206,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
             children: [
               Expanded(
                 child: _buildMetricCard(
-                  title: 'Consommation IA (NOVA)',
+                  title: 'Consommation IA (Timo)',
                   value: '\$${spentUsd.toStringAsFixed(2)} / \$${budgetUsd.toStringAsFixed(2)}',
                   subtitle: '${(tokens / 1000).toStringAsFixed(1)}k tokens utilisés ce mois',
                   icon: Icons.auto_awesome,

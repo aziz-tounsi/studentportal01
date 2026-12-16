@@ -36,32 +36,19 @@ class _StatCardState extends State<StatCard> {
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
+        duration: const Duration(milliseconds: 80),
+        curve: Curves.easeOut,
         width: 240,
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(_isHovered ? 1.0 : 0.92),
+          color: _isHovered ? Colors.white : Colors.white.withOpacity(0.95),
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(
             color: _isHovered
-                ? widget.color.withOpacity(0.18)
-                : AppColors.border.withOpacity(0.4),
+                ? widget.color.withOpacity(0.28)
+                : AppColors.border.withOpacity(0.45),
           ),
-          boxShadow: _isHovered
-              ? [
-                  BoxShadow(
-                    color: widget.color.withOpacity(0.12),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : AppShadows.card,
+          boxShadow: AppShadows.card,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

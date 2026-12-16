@@ -57,8 +57,8 @@ class UserModel {
       phone: json['phone'] as String?,
       photoUrl: json['photo_url'] as String?,
       studentCode: json['student_code'] as String?,
-      dateOfBirth: json['date_of_birth'] != null 
-          ? DateTime.parse(json['date_of_birth'] as String)
+      dateOfBirth: json['date_of_birth'] != null
+          ? DateTime.tryParse(json['date_of_birth'].toString())
           : null,
       address: json['address'] as String?,
       gender: json['gender'] as String?,
@@ -71,8 +71,12 @@ class UserModel {
       isActive: json['is_active'] as bool? ?? true,
       accountStatus: json['account_status'] as String? ?? 'active',
       forcePasswordChange: json['force_password_change'] as bool? ?? false,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
+      createdAt:
+          DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now(),
+      updatedAt:
+          DateTime.tryParse(json['updated_at']?.toString() ?? '') ??
+          DateTime.now(),
     );
   }
 

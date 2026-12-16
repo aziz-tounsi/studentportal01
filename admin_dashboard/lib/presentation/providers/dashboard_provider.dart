@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
 import '../../data/models/dashboard_models.dart';
 
@@ -83,13 +84,7 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) return _buildFallbackState();
 
-      final userResp = await _supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', userId)
-          .maybeSingle();
-
-      final schoolId = userResp?['school_id'] as String?;
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(_supabase, ref);
       if (schoolId == null) return _buildFallbackState();
 
       // Parallel data fetching for performance

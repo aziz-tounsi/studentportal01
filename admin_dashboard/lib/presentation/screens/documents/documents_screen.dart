@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:html' as html;
 import 'dart:typed_data';
-import 'dart:ui';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +14,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../data/models/class_model.dart';
 import '../../../data/models/academic_models.dart';
-import '../../../data/models/school_models.dart' show GroupModel;
 import '../../../data/models/user_model.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/documents_provider.dart';
@@ -335,10 +333,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   void _confirmDeleteSingle(Document d) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -444,7 +440,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -452,10 +447,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     if (_selectedIds.isEmpty) return;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -563,7 +556,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -575,11 +567,9 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     int targetSemester = semesters.first.number;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
+      barrierColor: Colors.black.withOpacity(0.42),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-          child: AlertDialog(
+        builder: (ctx, setModalState) => AlertDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -729,7 +719,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -737,11 +726,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   void _showAddOrEditModal({Document? editDoc}) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _DocumentFormDialog(editDoc: editDoc),
-      ),
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => _DocumentFormDialog(editDoc: editDoc),
     );
   }
 
@@ -1784,14 +1770,17 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
 
           // Title / Document Header
           const Expanded(
-            flex: 4,
-            child: Text(
-              'DOCUMENT / TITRE',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textTertiary,
-                letterSpacing: 0.5,
+            flex: 5,
+            child: Padding(
+              padding: EdgeInsets.only(right: 28),
+              child: Text(
+                'DOCUMENT / TITRE',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textTertiary,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -1799,13 +1788,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Type Header
           const Expanded(
             flex: 2,
-            child: Text(
-              'TYPE',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textTertiary,
-                letterSpacing: 0.5,
+            child: Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Text(
+                'TYPE',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textTertiary,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -1813,13 +1805,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Target (Class or Dedicated Student)
           const Expanded(
             flex: 2,
-            child: Text(
-              'DESTINATAIRE',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textTertiary,
-                letterSpacing: 0.5,
+            child: Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Text(
+                'DESTINATAIRE',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textTertiary,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -1827,13 +1822,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Date Header
           const Expanded(
             flex: 2,
-            child: Text(
-              'DATE D\'AJOUT',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textTertiary,
-                letterSpacing: 0.5,
+            child: Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Text(
+                'DATE D\'AJOUT',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textTertiary,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -1912,66 +1910,72 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
 
             // File Icon + Title + Description preview
             Expanded(
-              flex: 4,
-              child: Row(
-                children: [
-                  _buildFileTypeIcon(ext),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          d.title,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (d.cleanDescription.isNotEmpty) ...[
-                          const SizedBox(height: 2),
+              flex: 5,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 28),
+                child: Row(
+                  children: [
+                    _buildFileTypeIcon(ext),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            d.cleanDescription,
+                            d.title,
                             style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textTertiary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
+                          if (d.cleanDescription.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              d.cleanDescription,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textTertiary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
 
             // Type Badge
             Expanded(
               flex: 2,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _getTypeColor(d.category).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    AcademicDocumentType.getLabel(d.category),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: _getTypeColor(d.category),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _getTypeColor(d.category).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      AcademicDocumentType.getLabel(d.category),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _getTypeColor(d.category),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
@@ -1980,160 +1984,138 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             // Destinataire (Individual, Multi-Student Group, Class Group, Class, or Entire School)
             Expanded(
               flex: 2,
-              child: d.isMultiStudent
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEEF2FF),
-                            borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: d.isMultiStudent
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.groups_outlined,
+                            size: 16,
+                            color: AppColors.textSecondary,
                           ),
-                          child: const Icon(
-                            Icons.groups_rounded,
-                            size: 15,
-                            color: Color(0xFF4F46E5),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Groupe (${d.targetStudents.length} élèves)',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF4F46E5),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Groupe (${d.targetStudents.length} élèves)',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                d.targetStudents.map((s) => s.name).take(2).join(', ') +
-                                    (d.targetStudents.length > 2 ? '…' : ''),
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.textTertiary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  : d.isStudentDedicated
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Builder(
-                              builder: (_) {
-                                final student = _findStudent(d.studentId);
-                                return UserAvatar(
-                                  name: d.studentName ??
-                                      student?.fullName ??
-                                      'Étudiant',
-                                  photoUrl: student?.photoUrl,
-                                  gender: student?.gender,
-                                  radius: 12,
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    d.studentName ?? 'Étudiant',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF6D4CF6),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  if (d.studentCode != null &&
-                                      d.studentCode!.isNotEmpty)
-                                    Text(
-                                      d.studentCode!,
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        color: AppColors.textTertiary,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : d.isGroupDedicated
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEEF2FF),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                d.targetLabel,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF4F46E5),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            )
-                          : (d.className != null && d.className!.isNotEmpty)
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    d.className!,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: Color(0xFF475569),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                )
-                              : const Text(
-                                  'Toute l\'école',
-                                  style: TextStyle(
-                                    fontSize: 12,
+                                Text(
+                                  d.targetStudents.map((s) => s.name).take(2).join(', ') +
+                                      (d.targetStudents.length > 2 ? '…' : ''),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
                                     color: AppColors.textTertiary,
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    : d.isStudentDedicated
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Builder(
+                                builder: (_) {
+                                  final student = _findStudent(d.studentId);
+                                  return UserAvatar(
+                                    name: d.studentName ??
+                                        student?.fullName ??
+                                        'Étudiant',
+                                    photoUrl: student?.photoUrl,
+                                    gender: student?.gender,
+                                    radius: 12,
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      d.studentName ?? 'Étudiant',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (d.studentCode != null &&
+                                        d.studentCode!.isNotEmpty)
+                                      Text(
+                                        d.studentCode!,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          color: AppColors.textTertiary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : d.isGroupDedicated
+                            ? Text(
+                                d.targetLabel,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textPrimary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              )
+                            : (d.className != null && d.className!.isNotEmpty)
+                                ? Text(
+                                    d.className!,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : const Text(
+                                    'Toute l\'école',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+              ),
             ),
 
             // Date
             Expanded(
               flex: 2,
-              child: Text(
-                formattedDate,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  formattedDate,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ),
@@ -2527,10 +2509,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Blurred Backdrop
           GestureDetector(
             onTap: () => setState(() => _showFilterDrawer = false),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-              child: Container(color: Colors.black.withOpacity(0.2)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
 
           // Slide-over Drawer Panel
@@ -3026,10 +3005,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Blurred Backdrop
           GestureDetector(
             onTap: () => setState(() => _selectedDocForDetail = null),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-              child: Container(color: Colors.black.withOpacity(0.2)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
 
           // Drawer Panel
@@ -3465,12 +3441,14 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
   late TextEditingController _groupStudentSearchController;
 
   String _selectedCategory = 'administrative';
+  String? _selectedClassNiveauId;
+  String? _selectedClassSectionId;
   String? _selectedClassId;
   String? _selectedGroupId;
 
   // Target mode: 'all' | 'class' | 'group' | 'student'
   String _targetMode = 'all';
-  // Group sub-mode: 'students' (custom selection of people) | 'class_group' (academic GroupModel)
+  // Group mode uses student selection
   String _groupSubMode = 'students';
 
   // Selected Single Student & Multi-Student Group
@@ -3478,8 +3456,9 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
   bool _clearedExistingStudent = false;
   final List<DocumentRecipientStudent> _selectedGroupStudents = [];
 
-  // Rich targeting metadata matching Announcements composer UI/UX
+  // Rich targeting metadata
   bool _metaLoading = true;
+  List<Map<String, dynamic>> _niveauxMeta = [];
   List<Map<String, dynamic>> _classesMeta = [];
   List<Map<String, dynamic>> _groupsMeta = [];
   List<Map<String, dynamic>> _studentsMeta = [];
@@ -3523,7 +3502,7 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         _selectedGroupStudents.addAll(d.targetStudents);
       } else if (d.isGroupDedicated) {
         _targetMode = 'group';
-        _groupSubMode = 'class_group';
+        _groupSubMode = 'students';
       } else if (d.isStudentDedicated) {
         _targetMode = 'student';
       } else if (d.classId != null && d.classId!.isNotEmpty) {
@@ -3552,14 +3531,18 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
 
       final niveauxFuture = supabase
           .from('niveaux')
-          .select('id, name, display_order')
+          .select('id, name, display_order, has_sections, niveau_sections(sections(id, name, code))')
+          .eq('is_active', true)
+          .order('display_order')
           .catchError((_) => <dynamic>[]);
       final classesFuture = (schoolId != null && schoolId.isNotEmpty
               ? supabase
                   .from('classes')
-                  .select('id, name, level, niveau_id')
+                  .select('id, name, level, niveau_id, section_id, sections:section_id(id, name, code)')
                   .eq('school_id', schoolId)
-              : supabase.from('classes').select('id, name, level, niveau_id'))
+              : supabase
+                  .from('classes')
+                  .select('id, name, level, niveau_id, section_id, sections:section_id(id, name, code)'))
           .order('name')
           .catchError((_) => <dynamic>[]);
       final groupsFuture = supabase
@@ -3666,10 +3649,23 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         };
       }).toList();
 
+      String? initialNiveauId = _selectedClassNiveauId;
+      String? initialSectionId = _selectedClassSectionId;
+      if (_selectedClassId != null && initialNiveauId == null) {
+        final matched = classById[_selectedClassId!];
+        if (matched != null) {
+          initialNiveauId = matched['niveau_id']?.toString();
+          initialSectionId = matched['section_id']?.toString();
+        }
+      }
+
       setState(() {
+        _niveauxMeta = niveauxList;
         _classesMeta = enrichedClasses;
         _groupsMeta = enrichedGroups;
         _studentsMeta = enrichedStudents;
+        _selectedClassNiveauId = initialNiveauId;
+        _selectedClassSectionId = initialSectionId;
         _metaLoading = false;
       });
     } catch (_) {
@@ -4368,25 +4364,16 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
                       ),
                       const SizedBox(height: 18),
 
-                      // Destinataire du document (Même logique et UI/UX que les annonces)
+                      // Destinataire du document
                       _buildFieldLabel('DESTINATAIRE DU DOCUMENT *'),
                       const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Flexible(child: _buildAudienceSelector()),
-                          const SizedBox(width: 10),
-                          _buildAudienceBadge(),
-                        ],
-                      ),
+                      _buildAudienceSelector(),
                       const SizedBox(height: 16),
 
-                      if (_targetMode == 'all') ...[
-                        _buildGlobalAudienceNotice(),
-                        const SizedBox(height: 18),
-                      ] else if (_targetMode == 'class') ...[
+                      if (_targetMode == 'class') ...[
                         _buildClassSelector(classes),
                       ] else if (_targetMode == 'group') ...[
-                        _buildGroupSelector(classes, allStudents),
+                        _buildGroupSelector(allStudents),
                       ] else if (_targetMode == 'student') ...[
                         _buildStudentSelector(allStudents, chosenStudent),
                       ],
@@ -4816,7 +4803,9 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         onTap: () => setState(() {
           _targetMode = value;
           _formError = null;
-          if (value != 'class' && value != 'group') {
+          if (value != 'class') {
+            _selectedClassNiveauId = null;
+            _selectedClassSectionId = null;
             _selectedClassId = null;
           }
           if (value != 'group') {
@@ -4855,110 +4844,6 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
     );
   }
 
-  Widget _buildAudienceBadge() {
-    IconData icon;
-    String text;
-    Color color;
-    Color bg;
-
-    switch (_targetMode) {
-      case 'class':
-        icon = Icons.class_outlined;
-        text = 'Classe';
-        color = AppColors.secondary;
-        bg = AppColors.secondary.withOpacity(0.1);
-        break;
-      case 'group':
-        icon = Icons.groups_rounded;
-        text = _groupSubMode == 'students'
-            ? '${_selectedGroupStudents.length} personne(s)'
-            : 'Groupe de classe';
-        color = AppColors.primary;
-        bg = AppColors.primary.withOpacity(0.1);
-        break;
-      case 'student':
-        icon = Icons.person_outline_rounded;
-        text = 'Élève ciblé';
-        color = const Color(0xFF6D4CF6);
-        bg = const Color(0xFF6D4CF6).withOpacity(0.1);
-        break;
-      case 'all':
-      default:
-        icon = Icons.public_rounded;
-        text = 'Toute l\'école';
-        color = AppColors.success;
-        bg = AppColors.successSoft;
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGlobalAudienceNotice() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.successSoft.withOpacity(0.7),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.success.withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: AppColors.success.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.public, size: 18, color: AppColors.success),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Toute l\'école (Diffusion globale)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Ce document sera visible par tous les étudiants de l\'établissement.',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   List<Map<String, dynamic>> _resolvedClassEntries(List<ClassModel> fallbackClasses) {
     if (_classesMeta.isNotEmpty) return _classesMeta;
     return fallbackClasses
@@ -4966,394 +4851,363 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
               'id': c.id,
               'name': c.name,
               'level': c.level,
+              'niveau_id': c.gradeLevelId,
               'niveaux': c.gradeLevelName != null
-                  ? {'name': c.gradeLevelName, 'display_order': 999}
+                  ? {
+                      'id': c.gradeLevelId,
+                      'name': c.gradeLevelName,
+                      'display_order': 999,
+                    }
+                  : null,
+              'section_id': c.sectionId,
+              'sections': c.sectionName != null
+                  ? {'id': c.sectionId, 'name': c.sectionName}
                   : null,
               'student_count': c.studentCount,
             })
         .toList();
   }
 
+  String _classNiveauKey(Map<String, dynamic> c) {
+    final nid = c['niveau_id']?.toString();
+    if (nid != null && nid.isNotEmpty) return nid;
+    final lvl = c['level']?.toString().trim() ?? '';
+    return lvl.isNotEmpty ? '__level_$lvl' : '__no_niveau__';
+  }
+
   Widget _buildClassSelector(List<ClassModel> fallbackClasses) {
     final classEntries = _resolvedClassEntries(fallbackClasses);
+    final gradeLevels =
+        ref.watch(gradeLevelsProvider).value?.gradeLevels ?? <GradeLevelModel>[];
 
-    // Group classes by niveau cleanly (matching Announcements composer)
-    final Map<String, List<Map<String, dynamic>>> groupedClasses = {};
-    final Map<String, int> niveauOrder = {};
+    // Build neutral niveau metadata combining gradeLevelsProvider + _niveauxMeta + classes
+    final Map<String, ({String id, String name, int order, Map<String, String> sections})>
+        allNiveauxMap = {};
 
-    for (final c in classEntries) {
-      final niveau = c['niveaux'] as Map<String, dynamic>?;
-      final niveauName =
-          niveau?['name'] as String? ?? c['level'] as String? ?? 'Sans niveau';
-      final displayOrder = niveau?['display_order'] as int? ?? 999;
-      groupedClasses.putIfAbsent(niveauName, () => []).add(c);
-      niveauOrder[niveauName] = displayOrder;
+    for (final g in gradeLevels) {
+      allNiveauxMap[g.id] = (
+        id: g.id,
+        name: g.name,
+        order: g.orderIndex,
+        sections: {for (final s in g.sections) s.id: s.name},
+      );
     }
 
-    final sortedNiveaux = groupedClasses.keys.toList()
-      ..sort((a, b) => (niveauOrder[a] ?? 999).compareTo(niveauOrder[b] ?? 999));
-
-    final List<DropdownMenuItem<String>> items = [];
-    for (final niveauName in sortedNiveaux) {
-      final list = groupedClasses[niveauName]!;
-      final totalStudents = list.fold<int>(
-        0,
-        (sum, c) => sum + (c['student_count'] as int? ?? 0),
-      );
-
-      items.add(
-        DropdownMenuItem<String>(
-          enabled: false,
-          value: 'header_$niveauName',
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.border.withOpacity(0.5)),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.school, size: 14, color: AppColors.primary),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    niveauName.toUpperCase(),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primary,
-                      fontSize: 11,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        AppColors.primary.withOpacity(0.1),
-                        AppColors.primary.withOpacity(0.05),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.people_alt_outlined,
-                        size: 12,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$totalStudents',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      for (final c in list) {
-        final studentCount = c['student_count'] as int? ?? 0;
-        items.add(
-          DropdownMenuItem<String>(
-            value: c['id'] as String,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withOpacity(0.5),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      c['name'] as String? ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.slate100,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.person_outline,
-                          size: 12,
-                          color: AppColors.slate500,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$studentCount',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.slate600,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+    if (allNiveauxMap.isEmpty) {
+      for (final n in _niveauxMeta) {
+        final nid = n['id']?.toString() ?? '';
+        if (nid.isEmpty) continue;
+        final secs = <String, String>{};
+        final ns = n['niveau_sections'];
+        if (ns is List) {
+          for (final item in ns) {
+            final sec = item is Map ? item['sections'] : null;
+            if (sec is Map && sec['id'] != null && sec['name'] != null) {
+              secs[sec['id'].toString()] = sec['name'].toString();
+            }
+          }
+        }
+        allNiveauxMap[nid] = (
+          id: nid,
+          name: (n['name'] ?? '').toString(),
+          order: (n['display_order'] as int?) ?? 999,
+          sections: secs,
         );
       }
     }
 
-    final validClassId = (_selectedClassId != null &&
-            classEntries.any((c) => c['id'] == _selectedClassId))
-        ? _selectedClassId
-        : null;
-
-    String? selectedClassName;
-    int? selectedStudentCount;
-    if (validClassId != null) {
-      for (final c in classEntries) {
-        if (c['id'] == validClassId) {
-          selectedClassName = c['name'] as String?;
-          selectedStudentCount = c['student_count'] as int?;
-          break;
-        }
+    for (final c in classEntries) {
+      final key = _classNiveauKey(c);
+      if (!allNiveauxMap.containsKey(key)) {
+        final nivMap = c['niveaux'] as Map<String, dynamic>?;
+        final label = nivMap?['name']?.toString() ??
+            c['level']?.toString().trim() ??
+            'Sans niveau';
+        final order = (nivMap?['display_order'] as int?) ?? 999;
+        allNiveauxMap[key] = (
+          id: key,
+          name: label.isNotEmpty ? label : 'Sans niveau',
+          order: order,
+          sections: <String, String>{},
+        );
       }
     }
+
+    final classNiveauKeys = classEntries.map(_classNiveauKey).toSet();
+    final availableNiveaux = allNiveauxMap.values
+        .where(
+          (n) => classNiveauKeys.isEmpty || classNiveauKeys.contains(n.id),
+        )
+        .toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+
+    // Resolve active selection gracefully (preserving edit mode state)
+    Map<String, dynamic>? currentClassEntry;
+    if (_selectedClassId != null) {
+      currentClassEntry = classEntries
+          .where((c) => c['id']?.toString() == _selectedClassId)
+          .firstOrNull;
+    }
+
+    String? effectiveNiveauId = _selectedClassNiveauId;
+    if (effectiveNiveauId == null && currentClassEntry != null) {
+      effectiveNiveauId = _classNiveauKey(currentClassEntry);
+    }
+    if (effectiveNiveauId != null &&
+        !availableNiveaux.any((n) => n.id == effectiveNiveauId)) {
+      effectiveNiveauId = null;
+    }
+
+    final classesInNiveau = effectiveNiveauId == null
+        ? const <Map<String, dynamic>>[]
+        : classEntries
+            .where((c) => _classNiveauKey(c) == effectiveNiveauId)
+            .toList();
+
+    // Derive available filières (sections) for the chosen niveau
+    final Map<String, String> classSectionsForNiveau = {};
+    for (final c in classesInNiveau) {
+      final sid = c['section_id']?.toString();
+      final secMap = c['sections'] as Map<String, dynamic>?;
+      final sname = secMap?['name']?.toString();
+      if (sid != null && sid.isNotEmpty && sname != null && sname.isNotEmpty) {
+        classSectionsForNiveau[sid] = sname;
+      }
+    }
+
+    final selectedNiveauInfo = effectiveNiveauId == null
+        ? null
+        : availableNiveaux.where((n) => n.id == effectiveNiveauId).firstOrNull;
+
+    final Map<String, String> sectionsForNiveau =
+        classSectionsForNiveau.isNotEmpty
+            ? Map<String, String>.from(classSectionsForNiveau)
+            : Map<String, String>.from(
+                selectedNiveauInfo?.sections ?? const <String, String>{},
+              );
+
+    if (sectionsForNiveau.isNotEmpty &&
+        classesInNiveau.any((c) => (c['section_id']?.toString() ?? '').isEmpty)) {
+      sectionsForNiveau['__no_section__'] = 'Tronc commun';
+    }
+
+    final bool hasSections = effectiveNiveauId != null && sectionsForNiveau.isNotEmpty;
+
+    String? effectiveSectionId = _selectedClassSectionId;
+    if (hasSections && effectiveSectionId == null && currentClassEntry != null) {
+      final sid = currentClassEntry['section_id']?.toString() ?? '';
+      effectiveSectionId = sid.isNotEmpty ? sid : '__no_section__';
+    }
+    if (effectiveSectionId != null &&
+        !sectionsForNiveau.containsKey(effectiveSectionId)) {
+      effectiveSectionId = null;
+    }
+
+    final List<Map<String, dynamic>> filteredClasses;
+    if (effectiveNiveauId == null) {
+      filteredClasses = const [];
+    } else if (hasSections) {
+      if (effectiveSectionId == null) {
+        filteredClasses = const [];
+      } else {
+        filteredClasses = classesInNiveau.where((c) {
+          final sid = c['section_id']?.toString() ?? '';
+          return (sid.isNotEmpty ? sid : '__no_section__') == effectiveSectionId;
+        }).toList();
+      }
+    } else {
+      filteredClasses = classesInNiveau;
+    }
+
+    final String? validClassId = (_selectedClassId != null &&
+            filteredClasses.any((c) => c['id']?.toString() == _selectedClassId))
+        ? _selectedClassId
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel('CLASSE DESTINATAIRE *'),
-        const SizedBox(height: 8),
         if (_metaLoading && classEntries.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: const Row(
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Row(
               children: [
-                IosLoader.small(color: AppColors.secondary),
+                IosLoader.small(color: AppColors.textSecondary),
                 SizedBox(width: 12),
                 Text(
                   'Chargement des classes...',
-                  style: TextStyle(fontSize: 13, color: AppColors.slate400),
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                 ),
               ],
             ),
           )
         else if (classEntries.isEmpty)
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.warningSoft,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.warning.withOpacity(0.2)),
+              color: AppColors.slate50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
             ),
-            child: const Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Aucune classe disponible pour le moment.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.warning,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
+            child: const Text(
+              'Aucune classe disponible pour le moment.',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
             ),
           )
         else ...[
-          if (validClassId != null && selectedClassName != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppColors.secondary.withOpacity(0.08),
-                    AppColors.secondary.withOpacity(0.03),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.check_circle,
-                      color: AppColors.secondary,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          selectedClassName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.secondary,
-                            fontSize: 14,
-                          ),
-                        ),
-                        if (selectedStudentCount != null)
-                          Text(
-                            '$selectedStudentCount élève(s) dans cette classe',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.secondary.withOpacity(0.75),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _selectedClassId = null),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondary.withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.close, size: 16, color: AppColors.secondary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          // 1. Niveau
+          _buildFieldLabel('NIVEAU *'),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            value: validClassId,
+            value: effectiveNiveauId,
             decoration: _styledSelectorDecoration(
-              hint: 'Rechercher et sélectionner une classe...',
-              prefixIcon: Icons.class_outlined,
+              hint: 'Sélectionner un niveau...',
+              prefixIcon: Icons.layers_outlined,
             ),
-            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+            style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
             borderRadius: BorderRadius.circular(10),
             isExpanded: true,
-            menuMaxHeight: 420,
-            items: items,
+            menuMaxHeight: 360,
+            items: availableNiveaux
+                .map(
+                  (n) => DropdownMenuItem<String>(
+                    value: n.id,
+                    child: Text(
+                      n.name,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
             onChanged: (v) {
-              if (v != null && !v.startsWith('header_')) {
-                setState(() {
-                  _selectedClassId = v;
-                  _formError = null;
-                });
-              }
+              setState(() {
+                _selectedClassNiveauId = v;
+                _selectedClassSectionId = null;
+                _selectedClassId = null;
+                _formError = null;
+              });
             },
           ),
+
+          // 2. Filière (shown once a niveau with filières is selected)
+          if (hasSections) ...[
+            const SizedBox(height: 14),
+            _buildFieldLabel('FILIÈRE *'),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: effectiveSectionId,
+              decoration: _styledSelectorDecoration(
+                hint: 'Sélectionner une filière...',
+                prefixIcon: Icons.account_tree_outlined,
+              ),
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+              borderRadius: BorderRadius.circular(10),
+              isExpanded: true,
+              menuMaxHeight: 360,
+              items: sectionsForNiveau.entries
+                  .map(
+                    (e) => DropdownMenuItem<String>(
+                      value: e.key,
+                      child: Text(
+                        e.value,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) {
+                setState(() {
+                  _selectedClassSectionId = v;
+                  _selectedClassId = null;
+                  _formError = null;
+                });
+              },
+            ),
+          ],
+
+          // 3. Classe (shown once niveau [+ filière if applicable] is selected)
+          if (effectiveNiveauId != null &&
+              (!hasSections || effectiveSectionId != null)) ...[
+            const SizedBox(height: 14),
+            _buildFieldLabel('CLASSE *'),
+            const SizedBox(height: 8),
+            if (filteredClasses.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.slate50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Text(
+                  'Aucune classe disponible pour cette sélection.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              )
+            else
+              DropdownButtonFormField<String>(
+                value: validClassId,
+                decoration: _styledSelectorDecoration(
+                  hint: 'Sélectionner une classe...',
+                  prefixIcon: Icons.class_outlined,
+                ),
+                style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+                borderRadius: BorderRadius.circular(10),
+                isExpanded: true,
+                menuMaxHeight: 360,
+                items: filteredClasses
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c['id']?.toString(),
+                        child: Text(
+                          (c['name'] ?? '').toString(),
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  setState(() {
+                    _selectedClassId = v;
+                    _formError = null;
+                  });
+                },
+              ),
+          ],
         ],
         const SizedBox(height: 18),
       ],
     );
   }
 
-  Widget _buildGroupSelector(
-    List<ClassModel> fallbackClasses,
-    List<UserModel> fallbackStudents,
-  ) {
+  Widget _buildGroupSelector(List<UserModel> fallbackStudents) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel('TYPE DE GROUPE DESTINATAIRE *'),
+        _buildFieldLabel('SÉLECTIONNER LES ÉTUDIANTS *'),
         const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppColors.slate100.withOpacity(0.8),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildGroupSubModeTab('students', 'Sélection de personnes'),
-              _buildGroupSubModeTab('class_group', 'Groupe de classe'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (_groupSubMode == 'students')
-          _buildStudentMultiSelector(fallbackStudents)
-        else
-          _buildClassGroupDropdown(fallbackClasses),
+        _buildStudentMultiSelector(fallbackStudents),
       ],
-    );
-  }
-
-  Widget _buildGroupSubModeTab(String value, String label) {
-    final selected = _groupSubMode == value;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => setState(() {
-          _groupSubMode = value;
-          _formError = null;
-        }),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? AppColors.textPrimary : AppColors.textTertiary,
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -5507,30 +5361,15 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
                 : null,
           ),
         ),
-        if (controller.text.isNotEmpty) ...[
+        if (controller.text.isNotEmpty && filtered.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: filtered.isNotEmpty
-                      ? AppColors.secondary.withOpacity(0.1)
-                      : AppColors.slate100,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  filtered.isEmpty
-                      ? 'Aucun résultat'
-                      : '${filtered.length} résultat(s)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: filtered.isNotEmpty ? AppColors.secondary : AppColors.slate400,
-                  ),
-                ),
-              ),
-            ],
+          Text(
+            '${filtered.length} résultat(s)',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           Container(
@@ -5547,26 +5386,7 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
                 ),
               ],
             ),
-            child: filtered.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.search_off, size: 36, color: AppColors.slate300),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Aucun élève trouvé pour "$query"',
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  )
-                : ClipRRect(
+            child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: ListView.separated(
                       shrinkWrap: true,
@@ -5773,275 +5593,6 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
             });
           },
         ),
-        if (_selectedGroupStudents.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, size: 14, color: AppColors.textTertiary),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Recherchez et cliquez sur les élèves pour composer le groupe destinataire.',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 18),
-      ],
-    );
-  }
-
-  Widget _buildClassGroupDropdown(List<ClassModel> fallbackClasses) {
-    final groupsState = ref.watch(groupsProvider);
-    final classMap = {for (final c in fallbackClasses) c.id: c.name};
-
-    final groupEntries = _groupsMeta.isNotEmpty
-        ? _groupsMeta
-        : (groupsState.value?.groups ?? <GroupModel>[])
-            .map((g) => <String, dynamic>{
-                  'id': g.id,
-                  'class_id': g.classId,
-                  'name': g.name,
-                  'class_name': classMap[g.classId] ?? 'Classe',
-                  'student_count': g.studentsCount ?? 0,
-                })
-            .toList();
-
-    final groupedByClass = <String, List<Map<String, dynamic>>>{};
-    for (final g in groupEntries) {
-      final cname = (g['class_name'] ?? 'Sans classe').toString();
-      groupedByClass.putIfAbsent(cname, () => []).add(g);
-    }
-    final sortedClassNames = groupedByClass.keys.toList()..sort();
-
-    final items = <DropdownMenuItem<String>>[];
-    for (final cname in sortedClassNames) {
-      final list = groupedByClass[cname]!;
-      items.add(
-        DropdownMenuItem<String>(
-          enabled: false,
-          value: 'header_$cname',
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.border.withOpacity(0.5)),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.class_outlined, size: 14, color: AppColors.primary),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    cname.toUpperCase(),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primary,
-                      fontSize: 11,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      for (final g in list) {
-        final count = g['student_count'] as int? ?? 0;
-        items.add(
-          DropdownMenuItem<String>(
-            value: g['id'] as String,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withOpacity(0.5),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      (g['name'] ?? '').toString(),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.slate100,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.person_outline, size: 12, color: AppColors.slate500),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$count',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.slate600,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }
-    }
-
-    final validGroupId = (_selectedGroupId != null &&
-            groupEntries.any((g) => g['id'] == _selectedGroupId))
-        ? _selectedGroupId
-        : null;
-    final selectedGroup = validGroupId == null
-        ? null
-        : groupEntries.where((g) => g['id'] == validGroupId).firstOrNull;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_metaLoading && groupEntries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Row(
-              children: [
-                IosLoader.small(color: AppColors.secondary),
-                SizedBox(width: 12),
-                Text(
-                  'Chargement des groupes...',
-                  style: TextStyle(fontSize: 13, color: AppColors.slate400),
-                ),
-              ],
-            ),
-          )
-        else if (groupEntries.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.warningSoft,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.warning.withOpacity(0.2)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.info_outline_rounded, color: AppColors.warning, size: 20),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Aucun groupe de classe configuré. Utilisez « Sélection de personnes » ci-dessus pour cibler un groupe d\'élèves.',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.warning, fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ],
-            ),
-          )
-        else ...[
-          if (selectedGroup != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppColors.primary.withOpacity(0.08),
-                    AppColors.primary.withOpacity(0.03),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.groups_rounded, color: AppColors.primary, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${selectedGroup['class_name']} • ${selectedGroup['name']}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Text(
-                          '${selectedGroup['student_count'] ?? 0} élève(s) dans ce groupe',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.primary.withOpacity(0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _selectedGroupId = null),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.close, size: 16, color: AppColors.primary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          DropdownButtonFormField<String>(
-            value: validGroupId,
-            decoration: _styledSelectorDecoration(
-              hint: 'Rechercher et sélectionner un groupe...',
-              prefixIcon: Icons.groups_outlined,
-            ),
-            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-            borderRadius: BorderRadius.circular(10),
-            isExpanded: true,
-            menuMaxHeight: 400,
-            items: items,
-            onChanged: (v) {
-              if (v != null && !v.startsWith('header_')) {
-                setState(() {
-                  _selectedGroupId = v;
-                  _formError = null;
-                });
-              }
-            },
-          ),
-        ],
         const SizedBox(height: 18),
       ],
     );
@@ -6129,20 +5680,6 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
             });
           },
         ),
-        if (selectedId == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, size: 14, color: AppColors.textTertiary),
-                SizedBox(width: 6),
-                Text(
-                  'Recherchez et sélectionnez un étudiant destinataire.',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          ),
         const SizedBox(height: 18),
       ],
     );
@@ -6301,56 +5838,58 @@ class _SkeletonDocCardState extends State<_SkeletonDocCard>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.slate50,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.slate200.withOpacity(_animation.value),
-                  borderRadius: BorderRadius.circular(8),
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, child) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.slate50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate200.withOpacity(_animation.value),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 140,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: AppColors.slate200.withOpacity(_animation.value),
-                        borderRadius: BorderRadius.circular(4),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 140,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: AppColors.slate200.withOpacity(_animation.value),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      width: 60,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: AppColors.slate200.withOpacity(_animation.value),
-                        borderRadius: BorderRadius.circular(4),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: 60,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: AppColors.slate200.withOpacity(_animation.value),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

@@ -26,11 +26,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Functional Settings state
-  bool _notifGrades = true;
-  bool _notifSchedule = true;
-  bool _notifAbsences = true;
-  bool _notifAnnouncements = true;
-
   bool _biometricLock = false;
   bool _autoDownloadWifi = true;
   bool _cacheCleared = false;
@@ -120,6 +115,77 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         backgroundColor: const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
+      ),
+    );
+  }
+
+  void _showLegalInfoDialog({
+    required String title,
+    required String body,
+    required IconData icon,
+    required Color accentColor,
+    bool showContactAdmin = false,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: accentColor, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: ArabicTypography.headerStyle(
+                  dialogCtx,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            body,
+            style: ArabicTypography.bodyStyle(
+              dialogCtx,
+              fontSize: 14,
+              color: const Color(0xFF334155),
+              height: 1.5,
+            ),
+          ),
+        ),
+        actions: [
+          if (showContactAdmin)
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                context.push('/contact');
+              },
+              child: Text(
+                l10n.translate('contact_administration'),
+                style: TextStyle(color: accentColor, fontWeight: FontWeight.w700),
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(
+              l10n.closeLabel,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -560,49 +626,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Section 2: Notifications & Alertes
-                  _SettingsCard(
-                    title: l10n.notificationsAlerts,
-                    children: [
-                      _SettingsSwitchRow(
-                        icon: Icons.grade_rounded,
-                        iconColor: const Color(0xFFF59E0B),
-                        title: l10n.notifGradesTitle,
-                        subtitle: l10n.notifGradesSubtitle,
-                        value: _notifGrades,
-                        onChanged: (v) => setState(() => _notifGrades = v),
-                      ),
-                      const Divider(color: Color(0xFFF1F5F9), height: 22),
-                      _SettingsSwitchRow(
-                        icon: Icons.calendar_today_rounded,
-                        iconColor: const Color(0xFF3B82F6),
-                        title: l10n.notifTimetableTitle,
-                        subtitle: l10n.notifTimetableSubtitle,
-                        value: _notifSchedule,
-                        onChanged: (v) => setState(() => _notifSchedule = v),
-                      ),
-                      const Divider(color: Color(0xFFF1F5F9), height: 22),
-                      _SettingsSwitchRow(
-                        icon: Icons.event_busy_rounded,
-                        iconColor: const Color(0xFFEF4444),
-                        title: l10n.notifAbsencesTitle,
-                        subtitle: l10n.notifAbsencesSubtitle,
-                        value: _notifAbsences,
-                        onChanged: (v) => setState(() => _notifAbsences = v),
-                      ),
-                      const Divider(color: Color(0xFFF1F5F9), height: 22),
-                      _SettingsSwitchRow(
-                        icon: Icons.campaign_rounded,
-                        iconColor: const Color(0xFF10B981),
-                        title: l10n.notifAnnouncementsTitle,
-                        subtitle: l10n.notifAnnouncementsSubtitle,
-                        value: _notifAnnouncements,
-                        onChanged: (v) => setState(() => _notifAnnouncements = v),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
                   // Section 3: Sécurité & Accès
                   _SettingsCard(
                     title: l10n.securityAccess,
@@ -679,10 +702,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const Divider(color: Color(0xFFF1F5F9), height: 22),
                       _SettingsActionRow(
+                        icon: Icons.privacy_tip_outlined,
+                        iconColor: const Color(0xFF2563EB),
+                        title: l10n.translate('privacy_policy'),
+                        subtitle: l10n.translate('privacy_policy_subtitle'),
+                        onTap: () => _showLegalInfoDialog(
+                          title: l10n.translate('privacy_policy'),
+                          body: l10n.translate('privacy_policy_body'),
+                          icon: Icons.privacy_tip_outlined,
+                          accentColor: const Color(0xFF2563EB),
+                        ),
+                      ),
+                      const Divider(color: Color(0xFFF1F5F9), height: 22),
+                      _SettingsActionRow(
+                        icon: Icons.manage_accounts_outlined,
+                        iconColor: const Color(0xFFDB0081),
+                        title: l10n.translate('account_data_deletion'),
+                        subtitle: l10n.translate('account_data_deletion_subtitle'),
+                        onTap: () => _showLegalInfoDialog(
+                          title: l10n.translate('account_data_deletion'),
+                          body: l10n.translate('account_data_deletion_body'),
+                          icon: Icons.manage_accounts_outlined,
+                          accentColor: const Color(0xFFDB0081),
+                          showContactAdmin: true,
+                        ),
+                      ),
+                      const Divider(color: Color(0xFFF1F5F9), height: 22),
+                      _SettingsActionRow(
                         icon: Icons.info_outline_rounded,
                         iconColor: const Color(0xFF8B5CF6),
                         title: l10n.appVersion,
-                        subtitle: 'Pythagore Student Portal',
+                        subtitle: 'Talim',
                         trailing: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(

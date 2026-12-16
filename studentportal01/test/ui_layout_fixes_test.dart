@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_portal/core/l10n/app_localizations.dart';
-import 'package:student_portal/presentation/providers/announcements_provider.dart';
-import 'package:student_portal/presentation/screens/documents/documents_screen.dart';
 import 'package:student_portal/data/models/document_model.dart';
+import 'package:student_portal/data/models/user_model.dart';
 import 'package:student_portal/data/services/core_data_service.dart';
+import 'package:student_portal/presentation/providers/announcements_provider.dart';
+import 'package:student_portal/presentation/providers/auth_provider.dart';
+import 'package:student_portal/presentation/providers/avatar_provider.dart';
+import 'package:student_portal/presentation/providers/locale_provider.dart';
+import 'package:student_portal/presentation/providers/school_provider.dart';
 import 'package:student_portal/presentation/providers/student_context_provider.dart';
+import 'package:student_portal/presentation/screens/documents/documents_screen.dart';
+import 'package:student_portal/presentation/screens/profile/profile_screen.dart';
+import 'package:student_portal/presentation/screens/settings/settings_screen.dart';
 import 'package:student_portal/presentation/widgets/bouncy_dropdown_selector.dart';
 import 'package:student_portal/presentation/widgets/bubble_nav_bar.dart';
 import 'package:student_portal/presentation/widgets/glass_card.dart';
@@ -232,4 +241,110 @@ void main() {
     // Subtitle sits cleanly below title without overlapping
     expect(subtitleRect.top, greaterThan(titleRect.bottom));
   });
+
+  testWidgets('ProfileScreen makes phone number copiable and shows localized toast', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    String? copiedText;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall methodCall) async {
+        if (methodCall.method == 'Clipboard.setData') {
+          copiedText = (methodCall.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final testUser = UserModel(
+      id: 'stu-1',
+      schoolId: 'school-1',
+      role: 'student',
+      fullName: 'Amira Ben Ali',
+      email: 'amira@example.com',
+      phone: '+216 22 333 444',
+      studentCode: 'STD-001',
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState(
+            isAuthenticated: true,
+            accessVerified: true,
+            user: testUser,
+          ))),
+          avatarProvider.overrideWith((_) => _TestAvatarNotifier()),
+          schoolProvider.overrideWith((_) async => null),
+          studentContextProvider.overrideWith((_) async => null),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: ProfileScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final phoneText = find.text('\u200E+216 22 333 444');
+    expect(phoneText, findsOneWidget);
+    final phoneCopyBadge = find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.copy_rounded && w.color == const Color(0xFFF59E0B),
+    );
+    expect(phoneCopyBadge, findsOneWidget);
+
+    await tester.tap(phoneCopyBadge);
+    await tester.pump();
+    expect(copiedText, '+216 22 333 444');
+    expect(find.text('Phone number copied to clipboard!'), findsOneWidget);
+  });
+
+  testWidgets('SettingsScreen hides Notifications & Alerts card while preserving core sections', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localeProvider.overrideWith((_) => _TestLocaleNotifier()),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Notifications & Alerts'), findsNothing);
+    expect(find.text('Grades & Evaluations'), findsNothing);
+    expect(find.text('Timetable & Courses'), findsNothing);
+    expect(find.text('Absences & Late'), findsNothing);
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('Security & Access'), findsOneWidget);
+  });
+}
+
+class _TestAuthNotifier extends StateNotifier<AuthState> implements AuthNotifier {
+  _TestAuthNotifier(super.state);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _TestAvatarNotifier extends StateNotifier<AvatarState> implements AvatarNotifier {
+  _TestAvatarNotifier() : super(const AvatarState());
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _TestLocaleNotifier extends StateNotifier<Locale> implements LocaleNotifier {
+  _TestLocaleNotifier() : super(const Locale('en'));
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

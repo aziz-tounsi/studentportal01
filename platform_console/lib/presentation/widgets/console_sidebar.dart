@@ -89,25 +89,22 @@ class ConsoleSidebar extends ConsumerWidget {
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF6D4CF6), Color(0xFF2563EB)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
                         borderRadius: BorderRadius.circular(13),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF6D4CF6).withValues(alpha: 0.35),
-                            blurRadius: 16,
+                            color: const Color(0xFFFF1F5A).withValues(alpha: 0.25),
+                            blurRadius: 14,
                             offset: const Offset(0, 4),
                           ),
                         ],
                       ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.shield_outlined,
-                          color: Colors.white,
-                          size: 22,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(13),
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          width: 42,
+                          height: 42,
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),

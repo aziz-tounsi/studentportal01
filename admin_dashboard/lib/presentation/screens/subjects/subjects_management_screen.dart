@@ -17,6 +17,7 @@ import '../../widgets/user_avatar.dart';
 import '../../widgets/modern_animated_switch.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../widgets/feedback_pill.dart';
+import '../../widgets/entity_bulk_import_views.dart';
 import '../../../data/models/academic_models.dart';
 import '../../../data/models/school_models.dart';
 import '../../../data/models/user_model.dart';
@@ -52,6 +53,7 @@ class _SubjectsManagementScreenState
 
   // ── Filter drawer state ──
   bool _showFilterDrawer = false;
+  bool _showBulkImport = false;
   final _filterSubjectSearch = TextEditingController();
   double _filterCoefMin = 1;
   double _filterCoefMax = 6;
@@ -235,42 +237,46 @@ class _SubjectsManagementScreenState
             children: [
               const AdminSidebar(currentRoute: '/subjects'),
               Expanded(
-                child: AnimatedOpacity(
-                  opacity: _showFilterDrawer ? 1.0 : 1.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: Column(
-                    children: [
-                      _buildTopBar(context),
-                      _buildTabBar(),
-                      Expanded(
-                        child: stateAsync.when(
-                          loading: () =>
-                              const SubjectsSkeletonLoader(),
-                          error: (e, _) => _buildErrorState(e),
-                          data: (state) => TabBarView(
-                            controller: _tabController,
-                            children: [
-                              _buildSubjectsTab(context, state),
-                              _buildAssignmentsTab(context, state),
-                            ],
-                          ),
+                child: _showBulkImport
+                    ? SubjectsBulkImportView(
+                        onBack: () {
+                          ref.invalidate(subjectsManagementProvider);
+                          setState(() => _showBulkImport = false);
+                        },
+                      )
+                    : AnimatedOpacity(
+                        opacity: _showFilterDrawer ? 1.0 : 1.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Column(
+                          children: [
+                            _buildTopBar(context),
+                            _buildTabBar(),
+                            Expanded(
+                              child: stateAsync.when(
+                                loading: () =>
+                                    const SubjectsSkeletonLoader(),
+                                error: (e, _) => _buildErrorState(e),
+                                data: (state) => TabBarView(
+                                  controller: _tabController,
+                                  children: [
+                                    _buildSubjectsTab(context, state),
+                                    _buildAssignmentsTab(context, state),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
               ),
             ],
           ),
           // Filter drawer overlay
-          if (_showFilterDrawer) ...[
+          if (_showFilterDrawer && !_showBulkImport) ...[
             // Blur overlay — full-app
             GestureDetector(
               onTap: () => setState(() => _showFilterDrawer = false),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                child: Container(color: Colors.black.withOpacity(0.28)),
-              ),
+              child: Container(color: Colors.black.withOpacity(0.40)),
             ),
             // Drawer
             Positioned(
@@ -286,7 +292,7 @@ class _SubjectsManagementScreenState
             ),
           ],
           // Floating selection bar for subjects
-          if (_selectedSubjectIds.isNotEmpty)
+          if (_selectedSubjectIds.isNotEmpty && !_showBulkImport)
             Positioned(
               bottom: 24,
               left: 0,
@@ -403,10 +409,8 @@ class _SubjectsManagementScreenState
               () async {
                 final confirm = await showDialog<bool>(
                   context: context,
-                  barrierColor: Colors.black.withOpacity(0.08),
-                  builder: (dCtx) => BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                    child: AlertDialog(
+                  barrierColor: Colors.black.withOpacity(0.42),
+                  builder: (dCtx) => AlertDialog(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       title: Row(
                         children: [
@@ -461,7 +465,6 @@ class _SubjectsManagementScreenState
                         ),
                       ],
                     ),
-                  ),
                 );
                 if (confirm == true) {
                   final ids = _selectedSubjectIds.toList();
@@ -650,6 +653,25 @@ class _SubjectsManagementScreenState
           ),
           const SizedBox(width: 8),
           const UndoRedoToolbarButtons(scope: 'subjects'),
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined, size: 20),
+            tooltip: 'Import en masse',
+            onPressed: () => setState(() {
+              _showBulkImport = true;
+              _showFilterDrawer = false;
+              _selectedSubjectIds.clear();
+              _selectedAssignmentIds.clear();
+            }),
+            color: AppColors.textTertiary,
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          ),
           const SizedBox(width: 12),
           SizedBox(
             height: 40,
@@ -2900,19 +2922,16 @@ class _SubjectsManagementScreenState
       barrierDismissible: true,
       barrierLabel: 'Close',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 350),
+      transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 6 * a1.value, sigmaY: 6 * a1.value),
-          child: FadeTransition(
+        return FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
               child: child,
             ),
-          ),
-        );
+          );
       },
       pageBuilder: (ctx, _, __) {
         final Set<String> selectedDetailIds = {};
@@ -3798,9 +3817,7 @@ class _SubjectsManagementScreenState
                                     () async {
                                       final confirm = await showDialog<bool>(
                                         context: ctx,
-                                        builder: (dCtx) => BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                                          child: AlertDialog(
+                                        builder: (dCtx) => AlertDialog(
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                             title: Row(
                                               children: [
@@ -3857,7 +3874,6 @@ class _SubjectsManagementScreenState
                                               ),
                                             ],
                                           ),
-                                        ),
                                       );
                                       if (confirm == true) {
                                         for (final aid in selectedDetailIds.toList()) {
@@ -4113,9 +4129,7 @@ class _SubjectsManagementScreenState
       context: context,
       barrierColor: Colors.transparent,
       builder: (ctx) {
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-          child: StatefulBuilder(
+        return StatefulBuilder(
           builder: (ctx, setDialogState) {
             // Fetch data from provider
             final stateAsync = ref.read(subjectsManagementProvider);
@@ -5465,7 +5479,6 @@ class _SubjectsManagementScreenState
                   ),
                 );
           },
-        ),
         );
       },
     );
@@ -5847,10 +5860,7 @@ class _SubjectsManagementScreenState
         builder: (ctx, setState) => Stack(
           children: [
             Positioned.fill(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                child: Container(color: Colors.black.withOpacity(0.28)),
-              ),
+              child: Container(color: Colors.black.withOpacity(0.40)),
             ),
             Center(
               child: Material(
@@ -6449,9 +6459,7 @@ class _SubjectsManagementScreenState
   void _confirmDeleteSubject(SubjectModel subject) {
     showDialog(
       context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6527,16 +6535,13 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
-      ),
     );
   }
 
   void _confirmDeleteAssignment(SubjectAssignmentModel assignment) {
     showDialog(
       context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6597,7 +6602,6 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -6605,9 +6609,7 @@ class _SubjectsManagementScreenState
     final count = _selectedAssignmentIds.length;
     showDialog(
       context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6678,7 +6680,6 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -7051,10 +7052,8 @@ class _SubjectsManagementScreenState
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: StatefulBuilder(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) {
             // Niveaux that require section selection
             final niveauxWithSectionsIds = state.gradeLevels
@@ -7465,7 +7464,6 @@ class _SubjectsManagementScreenState
             );
           },
         ),
-      ),
     );
   }
 
@@ -7499,10 +7497,8 @@ class _SubjectsManagementScreenState
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: StatefulBuilder(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) {
             return Center(
               child: Material(
@@ -7643,7 +7639,6 @@ class _SubjectsManagementScreenState
             );
           },
         ),
-      ),
     );
   }
 

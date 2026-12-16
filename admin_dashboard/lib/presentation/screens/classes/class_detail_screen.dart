@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1123,9 +1122,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             grouped.putIfAbsent(nvName, () => []).add(c);
           }
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -1345,8 +1342,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );
@@ -1548,10 +1544,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = students.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1641,7 +1635,6 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1649,10 +1642,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = students.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1769,7 +1760,6 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1826,10 +1816,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = teachers.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(
             count == 1 ? 'Retirer l\'enseignant ?' : 'Retirer $count enseignants ?',
@@ -1889,7 +1877,6 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1953,9 +1940,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             grouped.putIfAbsent(nvName, () => []).add(c);
           }
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2204,8 +2189,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );
@@ -2275,9 +2259,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             }).toList();
           }
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2489,8 +2471,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );
@@ -2607,9 +2588,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             }).toList();
           }
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2850,8 +2829,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );
@@ -3979,10 +3957,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => Navigator.of(ctx).pop(),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: Container(color: Colors.black.withOpacity(0.3)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             _ManageTeachersDialog(
@@ -4240,10 +4215,7 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
           Positioned.fill(
             child: GestureDetector(
               onTap: () => Navigator.of(ctx).pop(false),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-                child: Container(color: Colors.black.withOpacity(0.2)),
-              ),
+              child: Container(color: Colors.black.withOpacity(0.40)),
             ),
           ),
           Center(
@@ -4349,9 +4321,7 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
             }).toList();
           }
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -4479,8 +4449,7 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
                   ]),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );

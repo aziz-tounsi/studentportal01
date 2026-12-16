@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 
 class AcademicDocumentType {
   static const Map<String, String> types = {
@@ -322,8 +323,12 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecte');
 
-    final profile = await supabase.from('users').select('school_id').eq('id', user.id).single();
-    final data = await supabase.from('documents').select('*, classes(name)').eq('school_id', profile['school_id']).order('created_at', ascending: false);
+    final schoolId = await SchoolContext.resolveSchoolId(supabase, ref);
+    final data = await supabase
+        .from('documents')
+        .select('*, classes(name)')
+        .eq('school_id', schoolId)
+        .order('created_at', ascending: false);
 
     return DocumentsState(documents: (data as List).map((e) => Document.fromJson(e)).toList());
   }

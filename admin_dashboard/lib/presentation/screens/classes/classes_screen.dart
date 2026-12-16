@@ -18,6 +18,7 @@ import '../../widgets/skeleton_loader.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../widgets/feedback_pill.dart';
 import '../../widgets/admin_sort_dropdown.dart';
+import '../../widgets/entity_bulk_import_views.dart';
 
 import 'class_form_dialog.dart';
 
@@ -42,6 +43,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   String _sortKey = 'name_asc';
+  bool _showBulkImport = false;
 
   @override
   void dispose() {
@@ -95,15 +97,24 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             children: [
               const AdminSidebar(currentRoute: '/classes'),
               Expanded(
-                child: classesAsync.when(
-                  loading: () => const ClassesSkeletonLoader(),
-                  error: (e, _) => _buildErrorState(e),
-                  data: (state) => gradeLevelsAsync.when(
-                    loading: () => const ClassesSkeletonLoader(),
-                    error: (e, _) => _buildErrorState(e),
-                    data: (glState) => _buildBody(context, state, glState),
-                  ),
-                ),
+                child: _showBulkImport
+                    ? ClassesBulkImportView(
+                        onBack: () {
+                          ref.invalidate(classesProvider);
+                          ref.invalidate(gradeLevelsProvider);
+                          ref.invalidate(schoolMainTeachersProvider);
+                          setState(() => _showBulkImport = false);
+                        },
+                      )
+                    : classesAsync.when(
+                        loading: () => const ClassesSkeletonLoader(),
+                        error: (e, _) => _buildErrorState(e),
+                        data: (state) => gradeLevelsAsync.when(
+                          loading: () => const ClassesSkeletonLoader(),
+                          error: (e, _) => _buildErrorState(e),
+                          data: (glState) => _buildBody(context, state, glState),
+                        ),
+                      ),
               ),
             ],
           ),
@@ -685,6 +696,20 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
           ),
           const SizedBox(width: 8),
           const UndoRedoToolbarButtons(scope: 'classes'),
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined, size: 20),
+            tooltip: 'Import en masse',
+            onPressed: () => setState(() => _showBulkImport = true),
+            color: AppColors.textTertiary,
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          ),
           const SizedBox(width: 12),
           // + Nouvelle classe button
           SizedBox(
@@ -714,8 +739,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     final fillRate = cls.capacity != null && cls.capacity! > 0 ? cls.studentCount / cls.capacity! : 0.0;
     final isFull = fillRate >= 1.0;
     final isNearFull = fillRate >= 0.8;
-    final teacherAsync = ref.watch(classMainTeacherProvider(cls.id));
-    final teacher = teacherAsync.value;
+    final teacher = ref.watch(
+      schoolMainTeachersProvider.select((v) => v.value?[cls.id]),
+    );
     Color barColor = _brand;
     if (isFull) barColor = AppColors.error;
     else if (isNearFull) barColor = AppColors.warning;
@@ -1212,8 +1238,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
               // ── PROFESSEUR PRINCIPAL CARD ──
               Consumer(
                 builder: (context, ref, _) {
-                  final teacherAsync = ref.watch(classMainTeacherProvider(cls.id));
-                  final teacher = teacherAsync.value;
+                  final teacher = ref.watch(
+                    schoolMainTeachersProvider.select((v) => v.value?[cls.id]),
+                  );
                   return Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
@@ -1446,10 +1473,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.3),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: ClassFormDialog(classModel: cls),
-      ),
+      builder: (ctx) => ClassFormDialog(classModel: cls),
     );
   }
 
@@ -1457,9 +1481,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.3),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           surfaceTintColor: Colors.transparent,
           backgroundColor: Colors.white,
@@ -1526,7 +1548,6 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }

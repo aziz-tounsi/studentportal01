@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,10 +49,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   DateTime? _dateToFilter;
   String? _statusFilter; // null = tous, 'active', 'archived'
 
-  // Bulk selection state
+  // Bulk selection & inline sub-view state
   final Set<String> _selectedUserIds = {};
   bool _isImporting = false;
   bool _isSelectionMode = false;
+  bool _showBulkImport = false;
 
   // Pagination state
   int _currentPage = 1;
@@ -167,7 +167,14 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                 children: [
               const AdminSidebar(currentRoute: '/users'),
               Expanded(
-                child: Stack(
+                child: _showBulkImport
+                    ? SimpleBulkImportScreen(
+                        onBack: () {
+                          ref.invalidate(usersProvider);
+                          setState(() => _showBulkImport = false);
+                        },
+                      )
+                    : Stack(
                   children: [
                     Column(
                       children: [
@@ -177,7 +184,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                         Expanded(
                           child: usersAsync.when(
                             loading: () => const TableSkeletonLoader(),
-
 
 
 
@@ -255,14 +261,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             ],
           ),
           // Filter drawer overlay — full-app blur
-          if (_showFilterDrawer) ...[
+          if (_showFilterDrawer && !_showBulkImport) ...[
             Positioned.fill(
               child: GestureDetector(
                 onTap: _toggleFilters,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             Positioned(
@@ -402,7 +405,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           _buildHeaderIconButton(
             icon: Icons.file_download_outlined,
             tooltip: 'Import en masse',
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SimpleBulkImportScreen())),
+            onPressed: () => setState(() {
+              _showBulkImport = true;
+              _showFilterDrawer = false;
+              _selectedUserIds.clear();
+            }),
           ),
           const SizedBox(width: 16),
           SizedBox(
@@ -2033,10 +2040,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   void _showResetPasswordDialog(BuildContext context, UserModel user) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2093,7 +2098,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
-      ),
     );
   }
 
@@ -2101,10 +2105,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     final willSuspend = user.isActive;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2199,17 +2201,14 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             ),
           ],
         ),
-      ),
     );
   }
 
   void _confirmDelete(BuildContext context, UserModel u) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2305,7 +2304,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
-      ),
     );
   }
 
@@ -2518,9 +2516,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             return c.name.toLowerCase().contains(q) || (c.gradeLevelName?.toLowerCase().contains(q) ?? false);
           }).toList();
 
-          return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Center(
+          return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2764,8 +2760,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                   ),
                 ),
               ),
-            ),
-          );
+            );
         });
       },
     );
@@ -2775,10 +2770,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     final count = _selectedUserIds.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2906,7 +2899,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
-      ),
     );
   }
 

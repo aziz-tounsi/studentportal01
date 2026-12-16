@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../data/models/class_model.dart';
 
 // ═══════════════════════════════════════════════════════════════
@@ -75,17 +76,26 @@ class ClassesNotifier extends AsyncNotifier<ClassesState> {
     final user = SupabaseConfig.client.auth.currentUser;
     if (user == null) throw Exception('Non connecté');
 
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
+    final schoolId = await SchoolContext.resolveSchoolId(
+      SupabaseConfig.client,
+      ref,
+    );
 
-    // Load student counts per class (active enrollments only)
-    final enrollmentsResp = await supabase
+    // Run enrollments and classes queries in parallel (single round-trip)
+    final enrollmentsFuture = supabase
         .from('enrollments')
         .select('class_id')
+        .eq('school_id', schoolId)
         .eq('is_active', true);
+    final classesFuture = supabase
+        .from('classes')
+        .select(
+          '*, niveaux:niveau_id(code, name), sections:section_id(code, name, color)',
+        )
+        .eq('school_id', schoolId)
+        .order('name');
+
+    final enrollmentsResp = await enrollmentsFuture;
 
     final Map<String, int> studentCounts = {};
     for (final row in enrollmentsResp as List) {
@@ -94,13 +104,7 @@ class ClassesNotifier extends AsyncNotifier<ClassesState> {
       studentCounts[cid] = (studentCounts[cid] ?? 0) + 1;
     }
 
-    final data = await supabase
-        .from('classes')
-        .select(
-          '*, niveaux:niveau_id(code, name), sections:section_id(code, name, color)',
-        )
-        .eq('school_id', profile['school_id'])
-        .order('name');
+    final data = await classesFuture;
 
     final classes = (data as List).map((e) {
       e['student_count'] = studentCounts[e['id']] ?? 0;
@@ -667,4 +671,59 @@ final classStudentPreviewsProvider =
     debugPrint('classStudentPreviewsProvider error: $e');
     return [];
   }
+});
+
+/// Bulk-fetches main teacher per class for the entire school in 1 parallel batch,
+/// replacing N+1 per-card `classMainTeacherProvider(classId)` calls on ClassesScreen.
+final schoolMainTeachersProvider =
+    FutureProvider<Map<String, ClassTeacherInfo>>((ref) async {
+  final adminClient = SupabaseConfig.adminClient;
+  final schoolId = await SchoolContext.resolveSchoolIdNullable(
+    SupabaseConfig.client,
+    ref,
+  );
+  if (schoolId == null) return const {};
+
+  final results = await Future.wait<List<dynamic>>([
+    adminClient
+        .from('teacher_assignments')
+        .select(
+          'class_id, teacher_id, users(id, full_name, email, phone, photo_url, is_active)',
+        )
+        .eq('school_id', schoolId)
+        .eq('is_active', true)
+        .not('class_id', 'is', null)
+        .catchError((_) => <dynamic>[]),
+    adminClient
+        .from('subject_offerings')
+        .select(
+          'class_id, teacher_id, users(id, full_name, email, phone, photo_url, is_active)',
+        )
+        .eq('school_id', schoolId)
+        .not('class_id', 'is', null)
+        .not('teacher_id', 'is', null)
+        .catchError((_) => <dynamic>[]),
+  ]);
+
+  final map = <String, ClassTeacherInfo>{};
+
+  void ingest(List<dynamic> rows) {
+    for (final row in rows) {
+      final classId = row['class_id']?.toString();
+      if (classId == null || map.containsKey(classId)) continue;
+      final u = row['users'] as Map<String, dynamic>?;
+      if (u == null || u['is_active'] == false) continue;
+      map[classId] = ClassTeacherInfo(
+        id: u['id']?.toString() ?? '',
+        fullName: u['full_name']?.toString() ?? '',
+        email: u['email']?.toString(),
+        phone: u['phone']?.toString(),
+        photoUrl: u['photo_url']?.toString(),
+      );
+    }
+  }
+
+  ingest(results[0]);
+  ingest(results[1]);
+  return map;
 });

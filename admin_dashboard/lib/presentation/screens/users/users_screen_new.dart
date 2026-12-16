@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -797,10 +796,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         Positioned.fill(
           child: GestureDetector(
             onTap: () => setState(() => _showFilterDrawer = false),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-              child: Container(color: Colors.black.withOpacity(0.28)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
         ),
         // Drawer

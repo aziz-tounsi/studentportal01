@@ -7,8 +7,7 @@ import '../../presentation/providers/auth_provider.dart';
 /// Shared provider exposing the current logged-in tenant school's name & logo URL.
 final currentSchoolBrandingProvider =
     FutureProvider<Map<String, dynamic>?>((ref) async {
-  final user = ref.watch(authProvider).user;
-  final schoolId = user?.schoolId;
+  final schoolId = ref.watch(authProvider.select((s) => s.user?.schoolId));
   if (schoolId == null || schoolId.isEmpty) return null;
 
   final resp = await Supabase.instance.client

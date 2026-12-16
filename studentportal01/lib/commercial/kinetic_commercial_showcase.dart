@@ -529,14 +529,14 @@ class _Kinetic3DStageScreenState extends ConsumerState<Kinetic3DStageScreen>
             }
 
             // ═════════════════════════════════════════════════════════
-            // SCENE 8: RENCONTREZ NOVA • TUTEUR IA PRIVÉ (78.5s – 87.0s)
+            // SCENE 8: RENCONTREZ TIMO • TUTEUR IA PRIVÉ (78.5s – 87.0s)
             // Real AIChatScreen with multi-neon aura & live response
             // ═════════════════════════════════════════════════════════
             else if (t < 87.0) {
               final p = _ease((t - 78.5) / 8.5);
-              sceneName = "SCENE 8: RENCONTREZ NOVA • TUTEUR IA PRIVÉ";
+              sceneName = "SCENE 8: RENCONTREZ TIMO • TUTEUR IA PRIVÉ";
               badgeText = "ASSISTANT IA PRIVÉ 24H/24";
-              titleText = "RENCONTREZ\nNOVA.";
+              titleText = "RENCONTREZ\nTIMO.";
               subText =
                   "L'intelligence artificielle pédagogique privée qui coache chaque élève.";
               textOpacity = 1.0;
@@ -1178,7 +1178,7 @@ class _Kinetic3DStageScreenState extends ConsumerState<Kinetic3DStageScreen>
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                'Assistant Nova • Fiche de Révision',
+                                                'Assistant Timo • Fiche de Révision',
                                                 style: TextStyle(
                                                   color: Colors.white,
                                                   fontWeight: FontWeight.bold,
@@ -1325,7 +1325,7 @@ class _Kinetic3DStageScreenState extends ConsumerState<Kinetic3DStageScreen>
                                   _jumpChip('05 Résultats', 42.0),
                                   _jumpChip('06 Solde', 54.0),
                                   _jumpChip('07 Notifs 3D', 65.5),
-                                  _jumpChip('08 Nova IA', 78.5),
+                                  _jumpChip('08 Timo IA', 78.5),
                                   _jumpChip('09 Outro', 87.0),
                                 ],
                               ),

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -663,10 +662,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-              child: Container(color: Colors.black.withOpacity(0.28)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
           Dialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -824,10 +820,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
           return Stack(
             children: [
               Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
               Dialog(
                 shape: RoundedRectangleBorder(
@@ -1692,10 +1685,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
           return Stack(
             children: [
               Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
               Dialog(
                 shape: RoundedRectangleBorder(
@@ -2255,10 +2245,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-              child: Container(color: Colors.black.withOpacity(0.28)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
           AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -2866,10 +2853,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-              child: Container(color: Colors.black.withOpacity(0.28)),
-            ),
+            child: Container(color: Colors.black.withOpacity(0.40)),
           ),
           Dialog(
             backgroundColor: Colors.transparent,

@@ -263,9 +263,9 @@ abstract class ConsoleStrings {
 
 class ConsoleStringsEn implements ConsoleStrings {
   @override
-  String get navPlatformTitle => 'PythaOne';
+  String get navPlatformTitle => 'Taalim Console';
   @override
-  String get navPlatformSubtitle => 'Super Admin SaaS';
+  String get navPlatformSubtitle => 'Console Dashboard';
   @override
   String get navSectionPlatform => 'PLATFORM';
   @override
@@ -632,7 +632,7 @@ class ConsoleStringsEn implements ConsoleStrings {
   String get prodEnv => 'Production / Multi-Tenant Live';
 
   @override
-  String get loginTitle => 'PythaOne Console';
+  String get loginTitle => 'Taalim Console Dashboard';
   @override
   String get loginSubtitle => 'SaaS Platform Owner Portal';
   @override
@@ -674,9 +674,9 @@ class ConsoleStringsEn implements ConsoleStrings {
 
 class ConsoleStringsFr implements ConsoleStrings {
   @override
-  String get navPlatformTitle => 'PythaOne';
+  String get navPlatformTitle => 'Taalim Console';
   @override
-  String get navPlatformSubtitle => 'Super Admin SaaS';
+  String get navPlatformSubtitle => 'Console Dashboard';
   @override
   String get navSectionPlatform => 'PLATEFORME';
   @override
@@ -1050,7 +1050,7 @@ class ConsoleStringsFr implements ConsoleStrings {
   String get prodEnv => 'Production / Multi-Tenant Live';
 
   @override
-  String get loginTitle => 'PythaOne Console';
+  String get loginTitle => 'Taalim Console Dashboard';
   @override
   String get loginSubtitle => 'Portail Propriétaire SaaS';
   @override

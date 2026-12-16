@@ -625,7 +625,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
     if (lang == 'ar') {
       return '''## مرحباً$name ! $emoji
 
-أنا **NOVA**، مساعدك الأكاديمي الذكي.
+أنا **Timo**، مساعدك الأكاديمي الذكي.
 
 لدي وصول **كامل** إلى بياناتك المدرسية — الأعداد والنتائج، جدول الأوقات، الغيابات، والإشعارات.
 
@@ -635,7 +635,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
     } else if (lang == 'fr') {
       return '''## Bonjour$name ! $emoji
 
-Je suis **NOVA**, ton assistant académique intelligent.
+Je suis **Timo**, ton assistant académique intelligent.
 
 J'ai accès **complet** à tes données scolaires — notes, emploi du temps, absences, notifications, et documents.
 
@@ -645,7 +645,7 @@ J'ai accès **complet** à tes données scolaires — notes, emploi du temps, ab
     } else {
       return '''## Hello$name! $emoji
 
-I'm **NOVA**, your smart academic assistant.
+I'm **Timo**, your smart academic assistant.
 
 I have **complete** access to your academic data — grades, timetable, absences, notifications, and documents.
 
@@ -820,7 +820,7 @@ I have **complete** access to your academic data — grades, timetable, absences
         errorMessage = effectiveLang == 'ar'
             ? '🛠️ خدمة المساعد الذكي في صيانة حالياً. يرجى المحاولة لاحقاً.'
             : (effectiveLang == 'fr'
-                ? '🛠️ Le service IA NOVA est temporairement en maintenance. Merci de réessayer plus tard.'
+                ? '🛠️ Le service IA Timo est temporairement en maintenance. Merci de réessayer plus tard.'
                 : '🛠️ AI service is temporarily undergoing maintenance. Please try again later.');
       } else if (isConfigError) {
         errorMessage = effectiveLang == 'ar'
@@ -1356,7 +1356,7 @@ I have **complete** access to your academic data — grades, timetable, absences
                   ),
                 ),
                 const SizedBox(width: 4),
-                // NOVA avatar
+                // Timo avatar
                 Container(
                   width: 40,
                   height: 40,
@@ -1377,7 +1377,7 @@ I have **complete** access to your academic data — grades, timetable, absences
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'NOVA',
+                        'Timo',
                         style: ArabicTypography.headerStyle(
                           context,
                           fontSize: 16,
@@ -2360,7 +2360,7 @@ class _MessageBubble extends StatelessWidget {
         mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
         children: [
           if (!isUser) ...[
-            // NOVA avatar
+            // Timo avatar
             Container(
               width: 32,
               height: 32,

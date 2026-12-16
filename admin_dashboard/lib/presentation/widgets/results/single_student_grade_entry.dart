@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -317,10 +316,8 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
     final count = _selectedOfferingIds.length;
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -390,7 +387,6 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
@@ -449,10 +445,8 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
   Future<void> _confirmClearGradesForOffering(String offeringId, String subjectName) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -515,7 +509,6 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirmed != true) return;
@@ -1425,9 +1418,7 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
       context: context,
       barrierColor: Colors.black.withOpacity(0.2),
       builder: (dialogCtx) {
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: StatefulBuilder(
+        return StatefulBuilder(
             builder: (dCtx, setDialogState) {
               double weightedSum = 0;
               double totalWeight = 0;
@@ -1662,8 +1653,7 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
                 ),
               );
             },
-          ),
-        );
+          );
       },
     ).then((_) {
       setState(() {});

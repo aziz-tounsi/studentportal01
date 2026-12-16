@@ -5,22 +5,57 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// for any newly created or clean school.
 class SchoolDataSeeder {
   static const String _canonicalTemplateSchoolId = '11111111-1111-1111-1111-111111111111';
+  static final Set<String> _seededSchools = {};
+  static final Map<String, Future<void>> _inFlightSeeds = {};
 
   static Future<void> seedSchool({
+    required SupabaseClient client,
+    required String schoolId,
+  }) async {
+    if (_seededSchools.contains(schoolId)) return;
+    final inFlight = _inFlightSeeds[schoolId];
+    if (inFlight != null) return inFlight;
+
+    final future = _seedSchoolInternal(client: client, schoolId: schoolId);
+    _inFlightSeeds[schoolId] = future;
+    try {
+      await future;
+      _seededSchools.add(schoolId);
+    } finally {
+      _inFlightSeeds.remove(schoolId);
+    }
+  }
+
+  static Future<void> _seedSchoolInternal({
     required SupabaseClient client,
     required String schoolId,
   }) async {
     try {
       debugPrint('[SchoolDataSeeder] Checking seeding for school: $schoolId');
 
-      // 1. Academic Year (Current year: Sep 1 to Jun 30, strictly without partitions/semesters)
-      final existingYears = await client
-          .from('academic_years')
-          .select('id')
-          .eq('school_id', schoolId)
-          .limit(1);
+      // Fast parallel check of all seeded prerequisites in 1 round-trip
+      final checks = await Future.wait<dynamic>([
+        client.from('academic_years').select('id').eq('school_id', schoolId).limit(1),
+        client.from('buildings').select('id').eq('school_id', schoolId).limit(1),
+        client.from('subjects').select('id, code').eq('school_id', schoolId),
+        client.from('curriculum').select('id').eq('school_id', schoolId).limit(1),
+      ]);
 
-      if ((existingYears as List).isEmpty) {
+      final existingYears = checks[0] as List;
+      final existingBuildings = checks[1] as List;
+      final existingSubjects = checks[2] as List;
+      final existingCurriculum = checks[3] as List;
+
+      // Fast-path exit when school already has baseline data (including canonical school)
+      if (existingYears.isNotEmpty &&
+          existingBuildings.isNotEmpty &&
+          existingSubjects.isNotEmpty &&
+          existingCurriculum.isNotEmpty) {
+        return;
+      }
+
+      // 1. Academic Year (Current year: Sep 1 to Jun 30, strictly without partitions/semesters)
+      if (existingYears.isEmpty) {
         final now = DateTime.now();
         final currentYear = now.month >= 8 ? now.year : now.year - 1;
         final nextYear = currentYear + 1;
@@ -39,13 +74,7 @@ class SchoolDataSeeder {
       }
 
       // 2. Structural data: Buildings & Floors (Blocs & Étages)
-      final existingBuildings = await client
-          .from('buildings')
-          .select('id')
-          .eq('school_id', schoolId)
-          .limit(1);
-
-      if ((existingBuildings as List).isEmpty) {
+      if (existingBuildings.isEmpty) {
         final buildingRes = await client.from('buildings').insert({
           'school_id': schoolId,
           'name': 'Bloc A - Principal',
@@ -74,65 +103,58 @@ class SchoolDataSeeder {
         debugPrint('[SchoolDataSeeder] Created default building and floors');
       }
 
-      // 3. Subjects (Matières)
-      final existingSubjects = await client
-          .from('subjects')
-          .select('id, code')
-          .eq('school_id', schoolId);
+      // 3. Subjects (Matières) & 4. Curriculum (only query template school if needed)
+      if (schoolId == _canonicalTemplateSchoolId) {
+        return;
+      }
 
       final Map<String, String> subjectMap = {}; // template_subject_id -> new_subject_id
       final Map<String, String> existingCodes = {};
-      for (final s in (existingSubjects as List)) {
+      for (final s in existingSubjects) {
         if (s['code'] != null && s['id'] != null) {
           existingCodes[s['code'] as String] = s['id'] as String;
         }
       }
 
-      // Fetch template subjects
-      final templateSubjects = await client
-          .from('subjects')
-          .select('id, code, name, name_ar, category, color, display_order')
-          .eq('school_id', _canonicalTemplateSchoolId);
+      if (existingSubjects.isEmpty || existingCurriculum.isEmpty) {
+        final templateSubjects = await client
+            .from('subjects')
+            .select('id, code, name, name_ar, category, color, display_order')
+            .eq('school_id', _canonicalTemplateSchoolId);
 
-      for (final s in (templateSubjects as List)) {
-        final code = s['code'] as String?;
-        final templateId = s['id'] as String;
+        for (final s in (templateSubjects as List)) {
+          final code = s['code'] as String?;
+          final templateId = s['id'] as String;
 
-        if (code != null && existingCodes.containsKey(code)) {
-          subjectMap[templateId] = existingCodes[code]!;
-          continue;
-        }
-
-        try {
-          final res = await client.from('subjects').insert({
-            'school_id': schoolId,
-            'code': s['code'],
-            'name': s['name'],
-            'name_ar': s['name_ar'],
-            'category': s['category'] ?? 'general',
-            'color': s['color'] ?? '#3B82F6',
-            'is_active': true,
-            'display_order': s['display_order'] ?? 1,
-          }).select('id').single();
-
-          if (res['id'] != null) {
-            subjectMap[templateId] = res['id'] as String;
-            if (code != null) existingCodes[code] = res['id'] as String;
+          if (code != null && existingCodes.containsKey(code)) {
+            subjectMap[templateId] = existingCodes[code]!;
+            continue;
           }
-        } catch (e) {
-          debugPrint('[SchoolDataSeeder] Error inserting subject ${s['code']}: $e');
+
+          try {
+            final res = await client.from('subjects').insert({
+              'school_id': schoolId,
+              'code': s['code'],
+              'name': s['name'],
+              'name_ar': s['name_ar'],
+              'category': s['category'] ?? 'general',
+              'color': s['color'] ?? '#3B82F6',
+              'is_active': true,
+              'display_order': s['display_order'] ?? 1,
+            }).select('id').single();
+
+            if (res['id'] != null) {
+              subjectMap[templateId] = res['id'] as String;
+              if (code != null) existingCodes[code] = res['id'] as String;
+            }
+          } catch (e) {
+            debugPrint('[SchoolDataSeeder] Error inserting subject ${s['code']}: $e');
+          }
         }
+        debugPrint('[SchoolDataSeeder] Seeded/mapped ${subjectMap.length} subjects');
       }
-      debugPrint('[SchoolDataSeeder] Seeded/mapped ${subjectMap.length} subjects');
 
-      // 4. Curriculum (Subjects split into Niveaux & Sections with coefficients)
-      final existingCurriculum = await client
-          .from('curriculum')
-          .select('id')
-          .eq('school_id', schoolId)
-          .limit(1);
-
-      if ((existingCurriculum as List).isEmpty && subjectMap.isNotEmpty) {
+      if (existingCurriculum.isEmpty && subjectMap.isNotEmpty) {
         final templateCurriculum = await client
             .from('curriculum')
             .select('niveau_id, section_id, subject_id, coefficient, exam_types, is_mandatory, weekly_hours')

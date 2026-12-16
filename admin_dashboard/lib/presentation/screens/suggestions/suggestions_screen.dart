@@ -1,7 +1,6 @@
 // ignore_for_file: unused_element, unused_local_variable, depend_on_referenced_packages, deprecated_member_use, unnecessary_underscores
 
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -351,10 +350,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -417,7 +414,6 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirm == true) {
@@ -899,10 +895,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
         onTap: () => setState(() => _showFilters = false),
         child: Stack(
           children: [
-            BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-              child: Container(color: Colors.black.withValues(alpha: 0.30)),
-            ),
+            Container(color: Colors.black.withValues(alpha: 0.40)),
             Positioned(
               top: 0,
               bottom: 0,
@@ -1547,10 +1540,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
   Future<void> _confirmDelete(Suggestion s) async {
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
@@ -1625,7 +1616,6 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ),
           ],
         ),
-      ),
     );
 
     if (confirm == true) {
@@ -1813,10 +1803,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
   void _showDetailDialog(BuildContext context, Suggestion s) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: Dialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         elevation: 0,
         backgroundColor: Colors.transparent,
@@ -2209,7 +2197,6 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ],
           ),
         ),
-      ),
       ),
     );
   }

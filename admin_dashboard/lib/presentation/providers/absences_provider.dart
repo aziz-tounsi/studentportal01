@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../data/models/class_model.dart';
 
 /// Represents a single absence record
@@ -536,12 +537,7 @@ class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
         );
       }
 
-      final profile = await supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', user.id)
-          .maybeSingle();
-      final schoolId = profile?['school_id'] as String?;
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
       if (schoolId == null) {
         return AbsencesState(
           absences: [],
@@ -575,14 +571,13 @@ class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
         );
       }
 
-      // Fetch absence records with joins - include all user fields for search
-      dynamic absData = [];
-      try {
-        absData = await supabase
+      // Fetch absence records, subject offerings, students, and timetable slots in parallel
+      final results = await Future.wait<dynamic>([
+        supabase
             .from('absence_records')
             .select('''
               *,
-              enrollments!inner(
+              enrollments(
                 id,
                 class_id,
                 users(id, full_name, email, phone, student_code, photo_url),
@@ -594,48 +589,34 @@ class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
                 users(id, full_name, photo_url)
               )
             ''')
-            .inFilter('enrollments.class_id', schoolClassIds)
+            .eq('school_id', schoolId)
             .order('date', ascending: false)
             .order('created_at', ascending: false)
-            .order('id', ascending: false)
-            .limit(500);
-      } catch (e) {
-        debugPrint('Error loading absence_records: $e');
-      }
-
-      // Fetch subject offerings for this school
-      dynamic offeringsData = [];
-      try {
-        offeringsData = await supabase
+            .limit(500),
+        supabase
             .from('subject_offerings')
             .select(
               'id, class_id, subjects(id, name, code), classes(id, name, school_id)',
             )
             .inFilter('class_id', schoolClassIds)
-            .order('subjects(name)');
-      } catch (e) {
-        debugPrint('Error loading offeringsData: $e');
-      }
-
-      // Fetch students with enrollments for this school
-      dynamic studentsData = [];
-      try {
-        studentsData = await supabase
+            .order('subjects(name)')
+            .catchError((Object e) {
+              debugPrint('Error loading offeringsData: $e');
+              return <Map<String, dynamic>>[];
+            }),
+        supabase
             .from('users')
             .select(
               'id, full_name, student_code, phone, email, photo_url, enrollments(id, classes(id, name, school_id))',
             )
             .eq('role', 'student')
             .eq('school_id', schoolId)
-            .order('full_name');
-      } catch (e) {
-        debugPrint('Error loading studentsData: $e');
-      }
-
-      // Fetch timetable slots for this school's classes
-      dynamic timetableData = [];
-      try {
-        timetableData = await supabase
+            .order('full_name')
+            .catchError((Object e) {
+              debugPrint('Error loading studentsData: $e');
+              return <Map<String, dynamic>>[];
+            }),
+        supabase
             .from('timetable_slots')
             .select('''
               id,
@@ -656,25 +637,52 @@ class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
             ''')
             .inFilter('subject_offerings.class_id', schoolClassIds)
             .order('day_of_week')
-            .order('start_time');
-      } catch (e) {
-        debugPrint('Error loading timetableData: $e');
-      }
+            .order('start_time')
+            .catchError((Object e) {
+              debugPrint('Error loading timetableData: $e');
+              return <Map<String, dynamic>>[];
+            }),
+      ]);
 
-      // Filter absences to only those from this school
-      final absences = (absData as List)
-          .map((e) => AbsenceModel.fromJson(e as Map<String, dynamic>))
-          .where((a) => a.className != null)
+      final absData = results[0] as List;
+      final offeringsData = results[1] as List;
+      final studentsData = results[2] as List;
+      final timetableData = results[3] as List;
+
+      final studentsList = studentsData
+          .map((e) => StudentInfo.fromJson(e as Map<String, dynamic>))
           .toList();
+      final studentById = {for (final s in studentsList) s.id: s};
+
+      // Parse absences and backfill student/class info if enrollment relation is partial
+      final absences = absData.map((e) {
+        final model = AbsenceModel.fromJson(e as Map<String, dynamic>);
+        if (model.className != null && model.studentName != 'Inconnu') {
+          return model;
+        }
+        final fallbackStudent = studentById[model.studentId];
+        if (fallbackStudent == null) return model;
+        return model.copyWith(
+          studentName: model.studentName == 'Inconnu'
+              ? fallbackStudent.fullName
+              : model.studentName,
+          className: model.className ?? fallbackStudent.className,
+          classId: model.classId ?? fallbackStudent.classId,
+          studentEmail: model.studentEmail ?? fallbackStudent.email,
+          studentPhone: model.studentPhone ?? fallbackStudent.phone,
+          studentCode: model.studentCode ?? fallbackStudent.studentCode,
+          studentPhotoUrl: model.studentPhotoUrl ?? fallbackStudent.photoUrl,
+        );
+      }).toList();
 
       // Filter offerings to this school's classes
-      final offerings = (offeringsData as List)
+      final offerings = offeringsData
           .map((e) => SubjectOfferingInfo.fromJson(e as Map<String, dynamic>))
           .where((o) => o.className != null)
           .toList();
 
       // Parse timetable slots
-      final timetableSlots = (timetableData as List)
+      final timetableSlots = timetableData
           .map((e) => TimetableSlotInfo.fromJson(e as Map<String, dynamic>))
           .toList();
 
@@ -684,9 +692,7 @@ class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
             .map((e) => ClassModel.fromJson(e as Map<String, dynamic>))
             .toList(),
         subjectOfferings: offerings,
-        students: (studentsData as List)
-            .map((e) => StudentInfo.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        students: studentsList,
         timetableSlots: timetableSlots,
       );
     } catch (e) {

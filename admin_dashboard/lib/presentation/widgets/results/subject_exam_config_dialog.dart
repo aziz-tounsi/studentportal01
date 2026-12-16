@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
@@ -417,9 +416,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-      child: Dialog(
+    return Dialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         elevation: 12,
@@ -559,8 +556,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
           ],
         ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildContent() {

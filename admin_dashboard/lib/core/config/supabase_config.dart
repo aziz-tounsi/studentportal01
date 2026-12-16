@@ -41,7 +41,7 @@ class SupabaseConfig {
     return client;
   }
 
-  static Future<void> initialize() async {
+  static Future<void> initialize({ForceDisconnectCallback? onForceDisconnect}) async {
     // Use anon key for normal auth operations and attach security/observability client
     await Supabase.initialize(
       url: url,
@@ -50,6 +50,7 @@ class SupabaseConfig {
         appSurface: 'school_admin',
         onForceDisconnect: (reason) {
           debugPrint('[SECURITY] School Admin forced disconnect: $reason');
+          onForceDisconnect?.call(reason);
         },
       ),
     );

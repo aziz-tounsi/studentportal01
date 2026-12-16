@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
 import '../../models/announcement_model.dart';
 import '../../repositories/announcement_repository.dart';
@@ -189,12 +190,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecte');
 
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'] as String?;
+    final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
 
     try {
       final data = await supabase
@@ -209,24 +205,30 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
             .map((e) => AnnouncementModel.fromJson(e))
             .toList(),
       );
-    } catch (e) {
+      } catch (e) {
       try {
-        final globalData = await supabase
-            .from('announcements_global')
-            .select()
-            .eq('school_id', schoolId ?? '')
-            .order('published_at', ascending: false);
+        final sid = schoolId ?? '';
+        final results = await Future.wait<List<dynamic>>([
+          supabase
+              .from('announcements_global')
+              .select()
+              .eq('school_id', sid)
+              .order('published_at', ascending: false),
+          supabase
+              .from('announcements_class')
+              .select()
+              .eq('school_id', sid)
+              .order('published_at', ascending: false),
+        ]);
 
-        final classData = await supabase
-            .from('announcements_class')
-            .select()
-            .order('published_at', ascending: false);
+        final globalData = results[0];
+        final classData = results[1];
 
         final List<AnnouncementModel> announcements = [
-          ...(globalData as List).map(
+          ...globalData.map(
             (e) => AnnouncementModel.fromJson({...e, 'scope': 'global'}),
           ),
-          ...(classData as List).map(
+          ...classData.map(
             (e) {
               final rawPayload = e['payload'];
               bool isStudent = false;
@@ -264,30 +266,27 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     if (user == null) return [];
 
     try {
-      final profile = await supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', user.id)
-          .single();
-      final schoolId = profile['school_id'] as String?;
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
       if (schoolId == null) return [];
 
-      final classesData = await supabase
-          .from('classes')
-          .select('id, name, niveau_id')
-          .eq('school_id', schoolId)
-          .eq('is_active', true)
-          .order('name');
+      final results = await Future.wait<List<dynamic>>([
+        supabase
+            .from('classes')
+            .select('id, name, niveau_id')
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('name'),
+        supabase
+            .from('niveaux')
+            .select('id, code, name, cycle, display_order')
+            .order('display_order'),
+      ]);
 
-      final classes = (classesData as List).cast<Map<String, dynamic>>();
-
-      final niveauxData = await supabase
-          .from('niveaux')
-          .select('id, code, name, cycle, display_order')
-          .order('display_order');
+      final classes = results[0].cast<Map<String, dynamic>>();
+      final niveauxData = results[1];
 
       final niveauxMap = <String, Map<String, dynamic>>{};
-      for (final n in (niveauxData as List)) {
+      for (final n in niveauxData) {
         niveauxMap[n['id'] as String] = n as Map<String, dynamic>;
       }
 
@@ -585,7 +584,11 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
           : 'announcements_global';
       await supabase
           .from(table)
-          .update({'has_attachment': true})
+          .update({
+            'has_attachment': true,
+            'attachment_url': publicUrl,
+            'attachment_name': fileName,
+          })
           .eq('id', announcementId);
     } catch (e) {
       throw Exception(
@@ -628,16 +631,31 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
 
     final remaining = await supabase
         .from('announcement_attachments')
-        .select('id')
+        .select('id, file_url, file_name')
         .eq('announcement_id', announcementId);
 
-    if ((remaining as List).isEmpty) {
-      final table = (scope == 'class' || scope == 'student')
-          ? 'announcements_class'
-          : 'announcements_global';
+    final table = (scope == 'class' || scope == 'student')
+        ? 'announcements_class'
+        : 'announcements_global';
+    final remainingList = remaining as List;
+    if (remainingList.isEmpty) {
       await supabase
           .from(table)
-          .update({'has_attachment': false})
+          .update({
+            'has_attachment': false,
+            'attachment_url': null,
+            'attachment_name': null,
+          })
+          .eq('id', announcementId);
+    } else {
+      final first = remainingList.first;
+      await supabase
+          .from(table)
+          .update({
+            'has_attachment': true,
+            'attachment_url': first['file_url'],
+            'attachment_name': first['file_name'],
+          })
           .eq('id', announcementId);
     }
   }

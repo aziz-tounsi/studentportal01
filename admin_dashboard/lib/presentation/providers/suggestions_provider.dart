@@ -3,6 +3,7 @@
 import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 
 // =====================================================
 // ENHANCED SUGGESTION MODEL WITH FILTERS
@@ -488,17 +489,13 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecté');
 
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'];
+    final schoolId = await SchoolContext.resolveSchoolId(supabase, ref);
 
-    // Fetch suggestions with user join and replies
+    // Fetch suggestions for this school with user join and replies
     final data = await supabase
         .from('suggestions')
         .select('*, users!suggestions_student_id_fkey(full_name, school_id, photo_url, gender, niveau_code, section_code, niveau), suggestion_replies(*)')
+        .eq('school_id', schoolId)
         .order('created_at', ascending: false);
 
     final suggestionsData = (data as List).where((e) {
@@ -515,55 +512,49 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
       return userSchool == schoolId || suggestionSchool == schoolId;
     }).toList();
 
-    // Get student IDs to fetch enrollment info
+    // Get student IDs and suggestion IDs to fetch enrollment info & attachments in parallel
     final studentIds = suggestionsData
         .map((s) => s['student_id'] as String?)
         .where((id) => id != null)
         .toSet()
         .toList();
+    final allIds = suggestionsData.map((s) => s['id'] as String).toList();
 
-    // Fetch enrollment info for students (to get class info)
     Map<String, Map<String, dynamic>> studentInfoMap = {};
-    if (studentIds.isNotEmpty) {
-      try {
-        final enrollments = await supabase
-            .from('enrollments')
-            .select('student_id, student_code, class_id, classes(name, level, section)')
-            .inFilter('student_id', studentIds)
-            .eq('is_active', true);
+    Map<String, List<SuggestionAttachment>> attachmentsMap = {};
 
-        for (final e in (enrollments as List)) {
-          final studentId = e['student_id'] as String?;
-          if (studentId != null) {
-            studentInfoMap[studentId] = {'enrollment': e};
-          }
-        }
-      } catch (_) {
-        // enrollments table might not exist or have different schema
+    final followUps = await Future.wait<List<dynamic>>([
+      if (studentIds.isNotEmpty)
+        supabase
+            .from('enrollments')
+            .select('user_id, class_id, classes(name, level, section)')
+            .inFilter('user_id', studentIds)
+            .eq('is_active', true)
+            .catchError((_) => <dynamic>[])
+      else
+        Future.value(<dynamic>[]),
+      if (allIds.isNotEmpty)
+        supabase
+            .from('suggestion_attachments')
+            .select()
+            .inFilter('suggestion_id', allIds)
+            .catchError((_) => <dynamic>[])
+      else
+        Future.value(<dynamic>[]),
+    ]);
+
+    for (final e in followUps[0]) {
+      final studentId = (e['user_id'] ?? e['student_id']) as String?;
+      if (studentId != null) {
+        studentInfoMap[studentId] = {'enrollment': e};
       }
     }
 
-    // Get suggestion IDs to fetch ALL attachments (don't rely on has_attachment flag)
-    final allIds = suggestionsData.map((s) => s['id'] as String).toList();
-
-    // Fetch attachments for all suggestions
-    Map<String, List<SuggestionAttachment>> attachmentsMap = {};
-    if (allIds.isNotEmpty) {
-      try {
-        final attachmentsResponse = await supabase
-            .from('suggestion_attachments')
-            .select()
-            .inFilter('suggestion_id', allIds);
-
-        for (final att in (attachmentsResponse as List)) {
-          final attachment = SuggestionAttachment.fromJson(att);
-          attachmentsMap
-              .putIfAbsent(attachment.suggestionId, () => [])
-              .add(attachment);
-        }
-      } catch (_) {
-        // suggestion_attachments table might not exist
-      }
+    for (final att in followUps[1]) {
+      final attachment = SuggestionAttachment.fromJson(att);
+      attachmentsMap
+          .putIfAbsent(attachment.suggestionId, () => [])
+          .add(attachment);
     }
 
     // Fetch replies for all suggestions

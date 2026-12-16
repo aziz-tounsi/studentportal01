@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import '../config/supabase_config.dart';
 
 enum NetworkState {
@@ -10,8 +10,8 @@ enum NetworkState {
   offlineServerDown,
 }
 
-/// Service to monitor network connectivity and server reachability.
-class ConnectivityService extends ChangeNotifier {
+/// Service to monitor network connectivity and server reachability across mobile, desktop, and web.
+class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
   static ConnectivityService? _instance;
   static ConnectivityService get instance => _instance ??= ConnectivityService._();
 
@@ -36,52 +36,55 @@ class ConnectivityService extends ChangeNotifier {
   }
 
   void _init() {
+    WidgetsBinding.instance.addObserver(this);
     _subscription = _connectivity.onConnectivityChanged.listen((results) {
       _handleConnectivityResults(results);
     });
 
     // Initial check
     checkConnection();
+    _schedulePeriodicCheck();
+  }
 
-    // Periodic check every 30 seconds
-    _periodicTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      checkConnection();
+    }
+  }
+
+  void _schedulePeriodicCheck() {
+    _periodicTimer?.cancel();
+    final interval = isOffline ? const Duration(seconds: 10) : const Duration(seconds: 30);
+    _periodicTimer = Timer.periodic(interval, (_) {
       checkConnection();
     });
   }
 
   void _handleConnectivityResults(List<ConnectivityResult> results) {
-    final hasConnection = results.any((r) => r != ConnectivityResult.none);
-    if (!hasConnection) {
+    if (results.isNotEmpty && results.every((r) => r == ConnectivityResult.none)) {
       _updateState(NetworkState.offlineNoInternet);
-    } else {
-      // Re-verify reachability to Supabase / Internet
-      checkConnection();
+      return;
     }
+    checkConnection();
   }
 
-  /// Actively tests connection to the server / internet
+  /// Actively tests HTTP reachability to Supabase / internet
   Future<bool> checkConnection() async {
     if (_isChecking) return !isOffline;
     _isChecking = true;
     notifyListeners();
 
     try {
-      final results = await _connectivity.checkConnectivity();
-      final hasLocalConnection = results.any((r) => r != ConnectivityResult.none);
-
-      if (!hasLocalConnection) {
-        _updateState(NetworkState.offlineNoInternet);
-        _isChecking = false;
-        notifyListeners();
-        return false;
-      }
-
-      // Check if Supabase host or public DNS is reachable
-      final host = Uri.parse(SupabaseConfig.url).host;
-      final lookup = await InternetAddress.lookup(host)
+      final healthUri = Uri.parse('${SupabaseConfig.url}/auth/v1/health');
+      final response = await http
+          .get(
+            healthUri,
+            headers: {'apikey': SupabaseConfig.anonKey},
+          )
           .timeout(const Duration(seconds: 4));
 
-      if (lookup.isNotEmpty && lookup[0].rawAddress.isNotEmpty) {
+      if (response.statusCode < 500) {
         _updateState(NetworkState.online);
         _lastOnlineTime = DateTime.now();
         _isChecking = false;
@@ -93,13 +96,12 @@ class ConnectivityService extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-    } catch (e) {
-      // Lookup failed - try general internet lookup
+    } catch (_) {
       try {
-        final internetLookup = await InternetAddress.lookup('google.com')
+        final probe = await http
+            .get(Uri.parse('https://1.1.1.1/cdn-cgi/trace'))
             .timeout(const Duration(seconds: 3));
-        if (internetLookup.isNotEmpty && internetLookup[0].rawAddress.isNotEmpty) {
-          // Internet works, but Supabase host failed -> Server is down!
+        if (probe.statusCode >= 200 && probe.statusCode < 500) {
           _updateState(NetworkState.offlineServerDown);
         } else {
           _updateState(NetworkState.offlineNoInternet);
@@ -131,18 +133,18 @@ class ConnectivityService extends ChangeNotifier {
         errStr.contains('http status: 502') ||
         errStr.contains('http status: 503') ||
         errStr.contains('http status: 504') ||
-        errStr.contains('server error') ||
         errStr.contains('status code 5') ||
         errStr.contains('500 internal server error');
 
     final isClientOfflineIssue = errStr.contains('socketexception') ||
         errStr.contains('failed host lookup') ||
-        errStr.contains('clientexception') ||
         errStr.contains('network is unreachable') ||
         errStr.contains('connection refused') ||
         errStr.contains('connection timed out') ||
         errStr.contains('timeoutexception') ||
-        errStr.contains('handshakeexception');
+        errStr.contains('handshakeexception') ||
+        errStr.contains('connection reset') ||
+        errStr.contains('connection abort');
 
     if (isServerDownIssue) {
       debugPrint('ConnectivityService: Server down error detected -> $error');
@@ -167,11 +169,13 @@ class ConnectivityService extends ChangeNotifier {
       });
     }
 
+    _schedulePeriodicCheck();
     notifyListeners();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _periodicTimer?.cancel();
     super.dispose();

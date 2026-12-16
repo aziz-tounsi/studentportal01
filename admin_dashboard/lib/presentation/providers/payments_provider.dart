@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/config/school_context.dart';
 import 'package:intl/intl.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -475,23 +476,20 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     if (user == null) throw Exception('Non connecté');
 
     try {
-      final profile = await supabase.from('users').select('school_id').eq('id', user.id).single();
-      final schoolId = profile['school_id'];
+      final schoolId = await SchoolContext.resolveSchoolId(supabase, ref);
 
-      // Load classes for filter dropdown
-      final classesData = await supabase
-          .from('classes')
-          .select('id, name')
-          .eq('school_id', schoolId)
-          .order('name');
-      
-      // Load payments with full relationships
+      // Load classes, payments, and payment plans in parallel scoped to school
       List<Payment> payments = [];
       List<PaymentPlan> paymentPlans = [];
       List<StudentPaymentSummary> studentSummaries = [];
 
-      try {
-        final paymentsData = await supabase
+      final baseResults = await Future.wait<List<dynamic>>([
+        supabase
+            .from('classes')
+            .select('id, name')
+            .eq('school_id', schoolId)
+            .order('name'),
+        supabase
             .from('payments')
             .select('''
               *,
@@ -504,16 +502,10 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
                 )
               )
             ''')
-            .order('due_date', ascending: false);
-
-        payments = (paymentsData as List)
-            .where((e) => 
-                e['payment_plans']?['enrollments']?['users']?['school_id'] == schoolId)
-            .map((e) => Payment.fromJson(e))
-            .toList();
-
-        // Load payment plans for student summaries
-        final plansData = await supabase
+            .eq('school_id', schoolId)
+            .order('due_date', ascending: false)
+            .catchError((_) => <dynamic>[]),
+        supabase
             .from('payment_plans')
             .select('''
               *,
@@ -522,9 +514,25 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
                 users(id, full_name, email, school_id, photo_url),
                 classes(id, name)
               )
-            ''');
+            ''')
+            .eq('school_id', schoolId)
+            .catchError((_) => <dynamic>[]),
+      ]);
 
-        final filteredPlans = (plansData as List)
+      final classesData = baseResults[0];
+
+      try {
+        final paymentsData = baseResults[1];
+
+        payments = paymentsData
+            .where((e) =>
+                e['payment_plans']?['enrollments']?['users']?['school_id'] == schoolId)
+            .map((e) => Payment.fromJson(e))
+            .toList();
+
+        final plansData = baseResults[2];
+
+        final filteredPlans = plansData
             .where((e) => e['enrollments']?['users']?['school_id'] == schoolId)
             .map((e) => PaymentPlan.fromJson(e))
             .toList();

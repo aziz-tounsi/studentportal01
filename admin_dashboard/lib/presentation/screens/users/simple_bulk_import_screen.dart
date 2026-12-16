@@ -3,16 +3,23 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../data/services/user_management_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../providers/users_provider.dart';
 import '../../widgets/ios_loader.dart';
 
-/// Simple bulk import screen - bypasses DataTable2 issues
+/// Simple bulk import screen - styled with Users UI kit and rendered inline inside Users
 class SimpleBulkImportScreen extends ConsumerStatefulWidget {
-  const SimpleBulkImportScreen({super.key});
+  final VoidCallback? onBack;
+
+  const SimpleBulkImportScreen({
+    super.key,
+    this.onBack,
+  });
 
   @override
   ConsumerState<SimpleBulkImportScreen> createState() =>
@@ -141,133 +148,195 @@ class _SimpleBulkImportScreenState
     }
   }
 
+  void _handleBack() {
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      context.go('/users');
+    }
+  }
+
+  BoxDecoration _kitCardDecoration() {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFE9EAF2)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.02),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepBadge(String number) {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F3FF),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: const Color(0xFF655DD5).withValues(alpha: 0.2),
+        ),
+      ),
+      child: Center(
+        child: Text(
+          number,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF655DD5),
+            fontSize: 13,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBackIconButton() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: _handleBack,
+          child: const Padding(
+            padding: EdgeInsets.all(10),
+            child: Icon(
+              Icons.arrow_back_rounded,
+              size: 20,
+              color: AppColors.slate600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFE9EAF2))),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _buildBackIconButton(),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Importation en Masse',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Ajoutez plusieurs utilisateurs simultanément depuis un fichier Excel (.xlsx) ou CSV',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F6F8),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Breadcrumb
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Text('Utilisateurs', style: TextStyle(fontSize: 13, color: AppColors.textTertiary)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Icon(Icons.chevron_right, size: 16, color: AppColors.textTertiary),
-                ),
-                Text('Importation en Masse', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-              ],
-            ),
-            const SizedBox(height: 20),
-            // Title row
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Importation en Masse',
-                        style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: -0.5),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Ajoutez des centaines d\'utilisateurs simultanément. Suivez les étapes ci-dessous pour garantir l\'intégrité de vos données.',
-                        style: TextStyle(fontSize: 15, color: AppColors.textTertiary, height: 1.5),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 24),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: const Text('Retour à la liste'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: BorderSide(color: AppColors.border),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            // Main grid: left (steps 1+2) / right (step 3 upload)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Left column
-                SizedBox(
-                  width: 340,
-                  child: Column(
-                    children: [
-                      _buildStep1Card(),
-                      const SizedBox(height: 20),
-                      _buildStep2Card(),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 28),
-                // Right column
-                Expanded(child: _buildStep3Card()),
-              ],
-            ),
-            const SizedBox(height: 32),
-            // Status / Preview / Results
-            if (_status.isNotEmpty) ...[
-              _buildStatusCard(),
-              const SizedBox(height: 24),
-            ],
-            if (_parsedUsers.isNotEmpty) ...[
-              _buildParsedUsersPreview(),
-              const SizedBox(height: 24),
-            ],
-            if (_createdUsers.isNotEmpty) ...[
-              _buildCreatedUsersSection(),
-              const SizedBox(height: 24),
-            ],
-            if (_errors.isNotEmpty) _buildErrorsSection(),
-            const SizedBox(height: 24),
-            // Preview table
-            _buildPreviewTable(),
-            // Tip
-            const SizedBox(height: 24),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Row(
+    final content = Container(
+      color: AppColors.background,
+      child: Column(
+        children: [
+          _buildHeader(),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.lightbulb_outline, color: Color(0xFFF59E0B), size: 22),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        style: TextStyle(fontSize: 13, color: const Color(0xFF92400E), height: 1.5),
-                        children: [
-                          const TextSpan(text: 'Conseil : ', style: TextStyle(fontWeight: FontWeight.w700)),
-                          const TextSpan(text: 'Après avoir importé, vous pourrez vérifier chaque ligne et corriger les erreurs éventuelles avant la validation finale.'),
-                        ],
-                      ),
-                    ),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isCompact = constraints.maxWidth < 880;
+                      if (isCompact) {
+                        return Column(
+                          children: [
+                            _buildStep1Card(),
+                            const SizedBox(height: 20),
+                            _buildStep2Card(),
+                            const SizedBox(height: 20),
+                            _buildStep3Card(),
+                          ],
+                        );
+                      }
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: 340,
+                              child: Column(
+                                children: [
+                                  _buildStep1Card(),
+                                  const SizedBox(height: 20),
+                                  _buildStep2Card(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            Expanded(child: _buildStep3Card(stretchHeight: true)),
+                          ],
+                        ),
+                      );
+                    },
                   ),
+                  if (_status.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _buildStatusCard(),
+                  ],
+                  if (_parsedUsers.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _buildParsedUsersPreview(),
+                  ],
+                  if (_createdUsers.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _buildCreatedUsersSection(),
+                  ],
+                  if (_errors.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _buildErrorsSection(),
+                  ],
+                  const SizedBox(height: 24),
+                  _buildPreviewTable(),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: content,
     );
   }
 
@@ -276,57 +345,61 @@ class _SimpleBulkImportScreenState
   // ═══════════════════════════════════════════════════
   Widget _buildStep1Card() {
     return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
+      padding: const EdgeInsets.all(22),
+      decoration: _kitCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Center(child: Text('1', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 14))),
-              ),
-              const SizedBox(width: 14),
+              _buildStepBadge('1'),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Télécharger le modèle', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF0F172A))),
+                    const Text(
+                      'Télécharger le modèle',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       'Utilisez notre structure prédéfinie pour éviter les erreurs de formatage lors de l\'import.',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textTertiary, height: 1.5),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade500,
+                        height: 1.45,
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           SizedBox(
-            width: double.infinity,
+            height: 40,
             child: ElevatedButton.icon(
               onPressed: _downloadTemplate,
-              icon: const Icon(Icons.download, size: 20),
-              label: const Text('Télécharger .XLSX', style: TextStyle(fontWeight: FontWeight.w700)),
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text(
+                'Télécharger .XLSX',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: const Color(0xFF6D4CF6),
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                elevation: 3,
-                shadowColor: AppColors.primary.withOpacity(0.3),
+                elevation: 2,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                shadowColor: const Color(0xFF6D4CF6).withValues(alpha: 0.3),
               ),
             ),
           ),
@@ -340,44 +413,43 @@ class _SimpleBulkImportScreenState
   // ═══════════════════════════════════════════════════
   Widget _buildStep2Card() {
     return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
+      padding: const EdgeInsets.all(22),
+      decoration: _kitCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Center(child: Text('2', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 14))),
-              ),
-              const SizedBox(width: 14),
+              _buildStepBadge('2'),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Colonnes requises', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF0F172A))),
+                    const Text(
+                      'Colonnes requises',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       'Votre fichier doit contenir exactement ces en-têtes de colonnes :',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textTertiary, height: 1.5),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade500,
+                        height: 1.45,
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           _buildColumnRow('Nom complet', 'REQUIS', true),
           const SizedBox(height: 8),
           _buildColumnRow('Date naissance', 'OPTIONNEL', false),
@@ -394,28 +466,44 @@ class _SimpleBulkImportScreenState
 
   Widget _buildColumnRow(String label, String badge, bool isRequired) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFF1F5F9)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF334155))),
+          Expanded(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: isRequired ? AppColors.primary.withOpacity(0.1) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(4),
+              color: isRequired
+                  ? const Color(0xFFF5F3FF)
+                  : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
               badge,
               style: TextStyle(
-                fontSize: 9,
+                fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: isRequired ? AppColors.primary : AppColors.textTertiary,
-                letterSpacing: 0.5,
+                color: isRequired
+                    ? const Color(0xFF655DD5)
+                    : AppColors.textTertiary,
+                letterSpacing: 0.4,
               ),
             ),
           ),
@@ -427,120 +515,158 @@ class _SimpleBulkImportScreenState
   // ═══════════════════════════════════════════════════
   // STEP 3: Upload zone
   // ═══════════════════════════════════════════════════
-  Widget _buildStep3Card() {
-    return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
+  Widget _buildStep3Card({bool stretchHeight = false}) {
+    final dropzone = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: _isLoading ? null : _pickFile,
+        child: Container(
+          width: double.infinity,
+          constraints: stretchHeight
+              ? const BoxConstraints()
+              : const BoxConstraints(minHeight: 240),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: CustomPaint(
+            painter: _DashedBorderPainter(
+              color: const Color(0xFFCBD5E1),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 28,
+                vertical: 20,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5F3FF),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFF655DD5).withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: _isLoading
+                        ? const Padding(
+                            padding: EdgeInsets.all(15),
+                            child: IosLoader(color: Color(0xFF6D4CF6)),
+                          )
+                        : const Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 28,
+                            color: Color(0xFF6D4CF6),
+                          ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Glissez-déposez votre fichier ici',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Formats acceptés : .xlsx, .xls, .csv jusqu\'à 10 Mo',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    height: 40,
+                    child: OutlinedButton(
+                      onPressed: _isLoading ? null : _pickFile,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: const Color(0xFF1E293B),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: const Text(
+                        'Parcourir les fichiers',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: _kitCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Center(child: Text('3', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 14))),
-              ),
-              const SizedBox(width: 14),
+              _buildStepBadge('3'),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Téléverser le fichier', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF0F172A))),
+                    const Text(
+                      'Téléverser le fichier',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       'Glissez votre fichier complété ci-dessous pour lancer l\'analyse.',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textTertiary, height: 1.5),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade500,
+                        height: 1.45,
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 28),
-          // Dashed upload zone
-          GestureDetector(
-            onTap: _isLoading ? null : _pickFile,
-            child: Container(
-              width: double.infinity,
-              constraints: const BoxConstraints(minHeight: 320),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppColors.primary.withOpacity(0.4),
-                  width: 2,
-                  strokeAlign: BorderSide.strokeAlignInside,
-                ),
-              ),
-              child: CustomPaint(
-                painter: _DashedBorderPainter(color: AppColors.primary.withOpacity(0.35)),
-                child: Padding(
-                  padding: const EdgeInsets.all(40),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 72, height: 72,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: _isLoading
-                            ? Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: IosLoader(color: AppColors.primary),
-                              )
-                            : Icon(Icons.cloud_upload_outlined, size: 40, color: AppColors.primary),
-                      ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'Glissez-déposez votre fichier ici',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Formats acceptés : .xlsx, .xls, .csv jusqu\'à 10 Mo',
-                        style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
-                      ),
-                      const SizedBox(height: 28),
-                      OutlinedButton(
-                        onPressed: _isLoading ? null : _pickFile,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textPrimary,
-                          side: BorderSide(color: AppColors.border),
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Parcourir les fichiers', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          // Bottom file info bar
+          const SizedBox(height: 18),
+          if (stretchHeight) Expanded(child: dropzone) else dropzone,
+          const SizedBox(height: 16),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border.withOpacity(0.5), style: BorderStyle.solid),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE9EAF2)),
             ),
             child: Row(
               children: [
-                Icon(Icons.description_outlined, color: AppColors.textTertiary, size: 24),
-                const SizedBox(width: 14),
+                const Icon(
+                  Icons.description_outlined,
+                  color: Color(0xFF64748B),
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -552,29 +678,47 @@ class _SimpleBulkImportScreenState
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: _parsedUsers.isNotEmpty ? AppColors.textPrimary : AppColors.textTertiary,
-                          fontStyle: _parsedUsers.isEmpty ? FontStyle.italic : FontStyle.normal,
+                          color: _parsedUsers.isNotEmpty
+                              ? const Color(0xFF111827)
+                              : const Color(0xFF64748B),
                         ),
                       ),
                       if (_parsedUsers.isEmpty)
-                        Text('Veuillez d\'abord choisir un fichier', style: TextStyle(fontSize: 11, color: AppColors.textTertiary)),
+                        Text(
+                          'Veuillez d\'abord choisir un fichier',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                ElevatedButton(
-                  onPressed: (_isImporting || _parsedUsers.isEmpty) ? null : _importUsers,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: (_parsedUsers.isEmpty) ? AppColors.primary.withOpacity(0.5) : AppColors.primary,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: AppColors.primary.withOpacity(0.4),
-                    disabledForegroundColor: Colors.white70,
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    _isImporting ? 'Import en cours...' : 'Démarrer l\'importation',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                const SizedBox(width: 12),
+                SizedBox(
+                  height: 40,
+                  child: ElevatedButton(
+                    onPressed:
+                        (_isImporting || _parsedUsers.isEmpty) ? null : _importUsers,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6D4CF6),
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor:
+                          const Color(0xFF6D4CF6).withValues(alpha: 0.4),
+                      disabledForegroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: _parsedUsers.isEmpty ? 0 : 2,
+                    ),
+                    child: Text(
+                      _isImporting ? 'Import en cours...' : 'Démarrer l\'importation',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -590,58 +734,71 @@ class _SimpleBulkImportScreenState
   // ═══════════════════════════════════════════════════
   Widget _buildPreviewTable() {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
+      decoration: _kitCardDecoration(),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Aperçu du format attendu', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF0F172A))),
-                Text('EXEMPLE DE DONNÉES', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textTertiary, letterSpacing: 1.5)),
+                const Text(
+                  'Aperçu du format attendu',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+                Text(
+                  'EXEMPLE DE DONNÉES',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade500,
+                    letterSpacing: 1.0,
+                  ),
+                ),
               ],
             ),
           ),
-          Divider(height: 1, color: AppColors.border.withOpacity(0.5)),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
-              headingRowHeight: 48,
-              dataRowMinHeight: 48,
-              dataRowMaxHeight: 48,
-              columns: const [
-                DataColumn(label: Text('NOM COMPLET', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-                DataColumn(label: Text('DATE NAISSANCE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-                DataColumn(label: Text('ADRESSE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-                DataColumn(label: Text('GENRE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-                DataColumn(label: Text('NATIONALITÉ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-                DataColumn(label: Text('CLASSE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.8))),
-              ],
-              rows: [
-                DataRow(cells: [
-                  DataCell(Text('Jean Dupont', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                  DataCell(Text('12/05/2008', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('12 rue de la Paix, Paris', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('M', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('Française', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('3ème A', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary))),
-                ]),
-                DataRow(cells: [
-                  DataCell(Text('Marie Curie', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                  DataCell(Text('07/11/2009', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('45 avenue des Sciences, Lyon', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('F', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('Polonaise', style: TextStyle(fontSize: 13, color: AppColors.textTertiary))),
-                  DataCell(Text('4ème B', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary))),
-                ]),
-              ],
+          const Divider(height: 1, color: Color(0xFFE9EAF2)),
+          SizedBox(
+            width: double.infinity,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+                headingRowHeight: 44,
+                dataRowMinHeight: 46,
+                dataRowMaxHeight: 46,
+                columns: const [
+                  DataColumn(label: Text('NOM COMPLET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('DATE NAISSANCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('ADRESSE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('GENRE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('NATIONALITÉ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('CLASSE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                ],
+                rows: const [
+                  DataRow(cells: [
+                    DataCell(Text('Jean Dupont', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
+                    DataCell(Text('12/05/2008', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('12 rue de la Paix, Paris', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('M', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('Française', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('3ème A', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                  ]),
+                  DataRow(cells: [
+                    DataCell(Text('Marie Curie', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
+                    DataCell(Text('07/11/2009', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('45 avenue des Sciences, Lyon', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('F', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('Polonaise', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('4ème B', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                  ]),
+                ],
+              ),
             ),
           ),
         ],
@@ -1451,11 +1608,15 @@ class _SimpleBulkImportScreenState
       }
     }
 
+    if (!mounted) return;
     setState(() {
       _isImporting = false;
       _parsedUsers = [];
       _status = 'Import terminé: $_successCount succès, $_failCount échec(s)';
     });
+    if (_successCount > 0) {
+      ref.invalidate(usersProvider);
+    }
   }
 
   String _generatePassword({int length = 12}) {
@@ -1699,14 +1860,14 @@ class _DashedBorderPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 2
+      ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
 
     const dashWidth = 8.0;
-    const dashSpace = 10.0;
+    const dashSpace = 8.0;
     final rrect = RRect.fromRectAndRadius(
       Rect.fromLTWH(0, 0, size.width, size.height),
-      const Radius.circular(16),
+      const Radius.circular(12),
     );
     final path = Path()..addRRect(rrect);
     final metrics = path.computeMetrics();

@@ -87,7 +87,7 @@ class _CommercialDirectorWidgetState extends State<CommercialDirectorWidget>
       // 3. Drill-down into Lycée International de Carthage
       const ShowcaseWaypoint(
         title: 'Scene 3: Deep Drill-down: Lycée International',
-        subtitle: 'Profile 360° : Élèves, Quotas IA NOVA, Staff & Factures',
+        subtitle: 'Profile 360° : Élèves, Quotas IA Timo, Staff & Factures',
         route: '/schools/carthage-01',
         cursorPositionFraction: Offset(0.35, 0.40),
         travelDuration: Duration(milliseconds: 1300),
@@ -106,7 +106,7 @@ class _CommercialDirectorWidgetState extends State<CommercialDirectorWidget>
       ),
       // 5. Navigate to Real-Time AI Telemetry
       const ShowcaseWaypoint(
-        title: 'Scene 5: NOVA Pedagogical AI Telemetry',
+        title: 'Scene 5: Timo Pedagogical AI Telemetry',
         subtitle: 'Streaming live des requêtes, latence 142ms, safety active',
         route: '/ai-telemetry',
         cursorPositionFraction: Offset(0.08, 0.34),

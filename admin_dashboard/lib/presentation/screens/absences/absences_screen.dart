@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +16,7 @@ import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../../data/models/class_model.dart';
 import '../../widgets/modern_animated_switch.dart';
+import '../../widgets/entity_bulk_import_views.dart';
 
 class AbsencesScreen extends ConsumerStatefulWidget {
   const AbsencesScreen({super.key});
@@ -28,6 +28,7 @@ class AbsencesScreen extends ConsumerStatefulWidget {
 class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
   final _searchController = TextEditingController();
   bool _showFilters = false;
+  bool _showBulkImport = false;
   bool _isSelectionMode = false;
   String _sortKey = 'date_desc';
 
@@ -141,32 +142,36 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             children: [
               const AdminSidebar(currentRoute: '/absences'),
               Expanded(
-                child: Column(
-                  children: [
-                    _buildHeader(context, absencesAsync),
-                    if (_isSelectionMode)
-                      _buildSelectionBar(context, absencesAsync),
-                    Expanded(
-                      child: absencesAsync.when(
-                        loading: () => const TableSkeletonLoader(),
-                        error: (e, _) => _buildErrorState(e),
-                        data: (state) => _buildContent(context, state),
+                child: _showBulkImport
+                    ? AbsencesBulkImportView(
+                        onBack: () {
+                          ref.invalidate(absencesProvider);
+                          setState(() => _showBulkImport = false);
+                        },
+                      )
+                    : Column(
+                        children: [
+                          _buildHeader(context, absencesAsync),
+                          if (_isSelectionMode)
+                            _buildSelectionBar(context, absencesAsync),
+                          Expanded(
+                            child: absencesAsync.when(
+                              loading: () => const TableSkeletonLoader(),
+                              error: (e, _) => _buildErrorState(e),
+                              data: (state) => _buildContent(context, state),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),
           // Filter drawer overlay — full-app blur
-          if (_showFilters) ...[
+          if (_showFilters && !_showBulkImport) ...[
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilters = false),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             Positioned(
@@ -301,10 +306,12 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
           const SizedBox(width: 8),
           _buildHeaderIconButton(
             icon: Icons.file_download_outlined,
-            tooltip: 'Exporter CSV',
-            onPressed: () {
-              // TODO: Implement CSV download
-            },
+            tooltip: 'Import en masse',
+            onPressed: () => setState(() {
+              _showBulkImport = true;
+              _showFilters = false;
+              _isSelectionMode = false;
+            }),
           ),
           const SizedBox(width: 8),
           UndoRedoToolbarButtons(
@@ -1594,9 +1601,7 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Dialog(
+        builder: (context, setDialogState) => Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1807,7 +1812,6 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
               ),
             ),
           ),
-        ),
       ),
     );
   }
@@ -1815,10 +1819,8 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
   void _confirmDelete(BuildContext context, AbsenceModel absence) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
@@ -1889,17 +1891,14 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
   void _confirmBulkDelete(BuildContext context, int count) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1954,7 +1953,6 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -2086,9 +2084,7 @@ class _AddAbsenceDialogState extends State<_AddAbsenceDialog> {
     final filteredClasses = _getFilteredClasses(state.classes);
     final filteredStudents = _getFilteredStudents(state.students);
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-      child: Dialog(
+    return Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
         child: Container(
@@ -2756,8 +2752,7 @@ class _AddAbsenceDialogState extends State<_AddAbsenceDialog> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _fieldLabel(String label) =>
@@ -3552,9 +3547,7 @@ class _StudentSelectionModalState extends State<_StudentSelectionModal> {
     final allFilteredSelected = filtered.isNotEmpty &&
         filtered.every((s) => s.enrollmentId != null && _selectedIds.contains(s.enrollmentId));
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-      child: Dialog(
+    return Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
         child: Container(
@@ -3842,7 +3835,6 @@ class _StudentSelectionModalState extends State<_StudentSelectionModal> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }

@@ -1,14 +1,14 @@
 {
-    "id": "/pythaone-saas-console",
-    "name": "PythaOne SaaS Console",
-    "short_name": "PythaOne Console",
+    "id": "/taalim-console-dashboard",
+    "name": "Taalim Console Dashboard",
+    "short_name": "Taalim Console",
     "start_url": ".",
     "scope": ".",
     "display": "standalone",
     "display_override": ["window-controls-overlay", "standalone"],
     "background_color": "#070B14",
     "theme_color": "#070B14",
-    "description": "Console Super Admin PythaOne — Gestion multi-établissements, abonnements, facturation et télémétrie IA.",
+    "description": "Taalim Console Dashboard — Gestion multi-établissements, abonnements, facturation et télémétrie IA.",
     "orientation": "any",
     "prefer_related_applications": false,
     "icons": [

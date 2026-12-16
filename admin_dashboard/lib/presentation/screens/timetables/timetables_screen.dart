@@ -433,9 +433,15 @@ class ClassTimetableSlotsNotifier
 
   Future<void> load() async {
     final supabase = SupabaseConfig.adminClient;
-    final semesterId = ref.watch(currentSemesterIdProvider);
-    final timetableType = ref.watch(timetableTypeFilterProvider);
-    final examPeriodId = ref.watch(selectedExamPeriodFilterProvider);
+    final semesterId = ref.read(currentSemesterIdProvider);
+    final timetableType = ref.read(timetableTypeFilterProvider);
+    final examPeriodId = ref.read(selectedExamPeriodFilterProvider);
+
+    // Semesters not resolved yet: stay in loading state instead of querying
+    // every semester (the provider re-creates us once the id is known).
+    if (semesterId == null && ref.read(semestersProvider).isLoading) {
+      return;
+    }
 
     try {
       // Query subject_offerings for this class, filtered by the effective semester
@@ -608,6 +614,12 @@ final classTimetableSlotsProvider = StateNotifierProvider.family
     .autoDispose<ClassTimetableSlotsNotifier, AsyncValue<List<TimetableSlotAdmin>>, String>(
   (ref, classId) {
     ref.keepAlive();
+    // Re-create (and therefore reload) the notifier whenever the effective
+    // semester / timetable type / exam period changes, so the grid always
+    // matches what the semester dropdown shows (even on first open).
+    ref.watch(currentSemesterIdProvider);
+    ref.watch(timetableTypeFilterProvider);
+    ref.watch(selectedExamPeriodFilterProvider);
     return ClassTimetableSlotsNotifier(ref, classId);
   },
 );
@@ -780,9 +792,26 @@ final selectedSemesterOverrideProvider = StateProvider<String?>((ref) => null);
 // Effective Semester ID selected for timetable grid and slot actions
 final effectiveSemesterIdProvider = Provider<String?>((ref) {
   final override = ref.watch(selectedSemesterOverrideProvider);
-  if (override != null) return override;
-  return ref.watch(currentActiveSemesterIdProvider);
+  final active = ref.watch(currentActiveSemesterIdProvider);
+  final semestersState = ref.watch(semestersProvider).asData?.value;
+
+  // Same list + same fallback order as the semester dropdown, so the grid
+  // always loads the semester that the dropdown visibly shows as selected.
+  if (semestersState != null) {
+    final raw = semestersState.filteredSemesters.isNotEmpty
+        ? semestersState.filteredSemesters
+        : semestersState.semesters;
+    final ids = raw.map((s) => s.id).toSet();
+    if (override != null && ids.contains(override)) return override;
+    if (active != null && ids.contains(active)) return active;
+    if (raw.isNotEmpty) {
+      final sorted = raw.toList()..sort((a, b) => a.number.compareTo(b.number));
+      return sorted.first.id;
+    }
+  }
+  return override ?? active;
 });
+
 
 // Alias for backwards compatibility
 final currentSemesterIdProvider = effectiveSemesterIdProvider;
@@ -1069,10 +1098,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilterDrawer = false),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             Positioned(
@@ -1086,10 +1112,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showTimetableFilterDrawer = false),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Container(color: Colors.black.withOpacity(0.28)),
-                ),
+                child: Container(color: Colors.black.withOpacity(0.40)),
               ),
             ),
             Positioned(
@@ -3545,9 +3568,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       barrierDismissible: true,
       barrierColor: Colors.black.withOpacity(0.4),
       builder: (ctx) {
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: StatefulBuilder(
+        return StatefulBuilder(
             builder: (ctx, setDialogState) {
               return Dialog(
               backgroundColor: Colors.transparent,
@@ -3923,8 +3944,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                 ),
               );
             },
-          ),
-        );
+          );
       },
     );
   }
@@ -3934,10 +3954,8 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.42),
+      builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4034,7 +4052,6 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -4285,9 +4302,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
-      builder: (context) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: StatefulBuilder(
+      builder: (context) => StatefulBuilder(
           builder: (context, setDialogState) {
             final isAllSelected = allClasses.isNotEmpty && selectedClassIds.length == allClasses.length;
             final isIndeterminate = selectedClassIds.isNotEmpty && selectedClassIds.length < allClasses.length;
@@ -4469,9 +4484,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                             final confirmed = await showDialog<bool>(
                               context: context,
                               barrierColor: Colors.black.withOpacity(0.4),
-                              builder: (confirmCtx) => BackdropFilter(
-                                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                                child: AlertDialog(
+                              builder: (confirmCtx) => AlertDialog(
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                                   backgroundColor: Colors.white,
                                   title: Row(
@@ -4509,7 +4522,6 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                     ),
                                   ],
                                 ),
-                              ),
                             );
 
                             if (confirmed == true && mounted) {
@@ -4532,7 +4544,6 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             );
           },
         ),
-      ),
     );
   }
 
@@ -4594,19 +4605,16 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       barrierDismissible: true,
       barrierLabel: 'Close',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 250),
+      transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12 * a1.value, sigmaY: 12 * a1.value),
-          child: FadeTransition(
+        return FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
               child: child,
             ),
-          ),
-        );
+          );
       },
       pageBuilder: (ctx, _, __) {
         return Center(
@@ -4752,9 +4760,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                   remainingHours = expectedHours - scheduledHoursForOffering - newSlotDuration;
                 }
 
-                return BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Dialog(
+                return Dialog(
                     backgroundColor: Colors.transparent,
                     insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                     child: Container(
@@ -5160,8 +5166,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                     ),
                   ),
                 ),
-              ),
-            );
+              );
           },
         );
       },
@@ -5346,19 +5351,16 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       barrierDismissible: true,
       barrierLabel: 'Close',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16 * a1.value, sigmaY: 16 * a1.value),
-          child: FadeTransition(
+        return FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
               child: child,
             ),
-          ),
-        );
+          );
       },
       pageBuilder: (ctx, _, __) {
         return Center(
@@ -5852,9 +5854,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
-      builder: (context) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: StatefulBuilder(
+      builder: (context) => StatefulBuilder(
           builder: (context, setDialogState) {
             final hasFile = parsedRows.isNotEmpty;
             final fileName = hasFile ? 'Données chargées (${parsedRows.length} lignes)' : 'Aucun fichier prêt';
@@ -6226,7 +6226,6 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             );
           },
         ),
-      ),
     );
   }
 
