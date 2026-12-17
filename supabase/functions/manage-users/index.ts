@@ -68,20 +68,25 @@ async function assertCanManageTarget(
   adminClient: ReturnType<typeof createClient>,
   callerUserId: string,
   callerSchoolId: string | null,
+  callerRole: string,
   isSuperAdmin: boolean,
   action: string,
   targetUser: { id: string; school_id: string | null; role?: string | null },
   appSurface: string,
 ): Promise<Response | null> {
   if (isSuperAdmin) return null;
-  if (targetUser.role === "super_admin" || targetUser.school_id !== callerSchoolId) {
+  const targetRole = (targetUser.role || "student").toLowerCase();
+  const normalizedCaller = callerRole.toLowerCase();
+
+  // Tenant isolation + Super Admin protection
+  if (targetRole === "super_admin" || targetUser.school_id !== callerSchoolId) {
     await adminClient.from("security_events").insert({
       user_id: callerUserId,
       school_id: callerSchoolId,
-      event_type: targetUser.role === "super_admin" ? "privilege_escalation" : "cross_tenant_probing",
+      event_type: targetRole === "super_admin" ? "privilege_escalation" : "cross_tenant_probing",
       severity: "critical",
       app_surface: appSurface,
-      details: { action, target_user_id: targetUser.id, target_role: targetUser.role ?? null },
+      details: { action, target_user_id: targetUser.id, target_role: targetRole },
     });
     return new Response(
       JSON.stringify({
@@ -90,6 +95,27 @@ async function assertCanManageTarget(
       { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
+
+  // Only SaaS Console (super_admin) can kick or manipulate school admins / owners
+  if (targetRole === "owner" || targetRole === "admin") {
+    return new Response(
+      JSON.stringify({
+        error: "Seule la Console SaaS peut modifier, suspendre, réinitialiser ou supprimer un compte Administrateur ou Propriétaire.",
+      }),
+      { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  // Staff cannot delete/manipulate Staff accounts either (only Admin/Owner can delete Staff)
+  if (normalizedCaller === "staff" && targetRole === "staff") {
+    return new Response(
+      JSON.stringify({
+        error: "Le rôle Staff ne peut ni supprimer ni modifier ou déconnecter un compte Staff.",
+      }),
+      { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
   return null;
 }
 
@@ -158,8 +184,8 @@ serve(async (req) => {
     }
 
     const isSuperAdmin = callerProfile.role === "super_admin";
-    const body: RequestBody = await req.json();
-    const action = body.action;
+    const body: RequestBody & { is_active?: boolean; target_role?: string } = await req.json();
+    const action = body.action as string;
 
     // ------------------------------------------------------------------------
     // ACTION: CREATE USER
@@ -185,6 +211,12 @@ serve(async (req) => {
         });
         return new Response(
           JSON.stringify({ error: "Forbidden: Only platform super administrators can assign elevated roles" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      if (callerProfile.role === "staff" && (role === "admin" || role === "staff")) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Le rôle Staff ne peut pas créer de comptes Administrateur ou Staff" }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
@@ -372,6 +404,128 @@ serve(async (req) => {
     }
 
     // ------------------------------------------------------------------------
+    // ACTION: UPDATE USER (Super Admin role/profile management for Admins & Staff)
+    // ------------------------------------------------------------------------
+    if (action === "update_user") {
+      if (!isSuperAdmin) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Seule la Console SaaS peut modifier les rôles et profils administratifs." }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const targetUserId = body.user_id;
+      if (!targetUserId) {
+        return new Response(
+          JSON.stringify({ error: "user_id is required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: targetUser } = await adminClient
+        .from("users")
+        .select("id, school_id, role, full_name, phone, is_active")
+        .eq("id", targetUserId)
+        .maybeSingle();
+
+      if (!targetUser) {
+        return new Response(
+          JSON.stringify({ error: "User not found" }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const updates: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      const metaUpdates: Record<string, unknown> = {};
+
+      if (body.full_name !== undefined && body.full_name.trim().isNotEmpty !== false) {
+        const cleanedName = body.full_name.trim();
+        if (cleanedName.length > 0) {
+          updates.full_name = cleanedName;
+          metaUpdates.full_name = cleanedName;
+        }
+      }
+      if (body.phone !== undefined) {
+        updates.phone = body.phone?.trim() || null;
+      }
+      const nextRole = (body.role ?? body.target_role)?.trim().toLowerCase();
+      if (nextRole) {
+        const validRoles = ["owner", "admin", "staff", "teacher", "student"];
+        if (!validRoles.includes(nextRole)) {
+          return new Response(
+            JSON.stringify({ error: `Invalid role: ${nextRole}` }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+        updates.role = nextRole;
+        metaUpdates.role = nextRole;
+      }
+      if (typeof body.is_active === "boolean") {
+        updates.is_active = body.is_active;
+        updates.account_status = body.is_active ? "active" : "paused_unpaid";
+      }
+
+      if (Object.keys(metaUpdates).length > 0) {
+        await adminClient.auth.admin.updateUserById(targetUserId, {
+          user_metadata: metaUpdates,
+        });
+      }
+
+      const { error: updErr } = await adminClient
+        .from("users")
+        .update(updates)
+        .eq("id", targetUserId);
+
+      if (updErr) {
+        return new Response(
+          JSON.stringify({ error: updErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      // Sync role label and active status in live sessions; revoke sessions if deactivated
+      if (nextRole) {
+        await adminClient
+          .from("admin_sessions")
+          .update({ user_role: nextRole })
+          .eq("user_id", targetUserId)
+          .eq("is_revoked", false);
+      }
+      if (body.is_active === false) {
+        await adminClient
+          .from("admin_sessions")
+          .update({
+            status: "revoked",
+            is_revoked: true,
+            revoked_at: new Date().toISOString(),
+            revoked_by: callerUser.id,
+            revoked_by_name: callerProfile.full_name || "Console SaaS",
+            revocation_reason: "account_suspended",
+          })
+          .eq("user_id", targetUserId)
+          .eq("is_revoked", false);
+      }
+
+      await adminClient.from("audit_logs").insert({
+        school_id: targetUser.school_id,
+        actor_id: callerUser.id,
+        actor_role: callerProfile.role,
+        action: "update_user",
+        target_table: "users",
+        target_id: targetUserId,
+        old_data: targetUser,
+        new_data: updates,
+      });
+
+      return new Response(
+        JSON.stringify({ success: true, user_id: targetUserId, updates }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // ------------------------------------------------------------------------
     // ACTION: DELETE USER
     // ------------------------------------------------------------------------
     if (action === "delete_user") {
@@ -383,7 +537,7 @@ serve(async (req) => {
         );
       }
 
-      // Verify target belongs to caller's school and is not a super_admin
+      // Verify target belongs to caller's school and matches RBAC
       const { data: targetUser } = await adminClient
         .from("users")
         .select("id, school_id, email, full_name, role")
@@ -401,12 +555,27 @@ serve(async (req) => {
         adminClient,
         callerUser.id,
         callerProfile.school_id,
+        callerProfile.role,
         isSuperAdmin,
         "delete_user",
         targetUser,
         req.headers.get("x-app-surface") ?? "unknown",
       );
       if (denied) return denied;
+
+      // Kick out all active admin dashboard sessions immediately before removing user
+      await adminClient
+        .from("admin_sessions")
+        .update({
+          status: "revoked",
+          is_revoked: true,
+          revoked_at: new Date().toISOString(),
+          revoked_by: callerUser.id,
+          revoked_by_name: callerProfile.full_name || "Admin",
+          revocation_reason: "account_deleted",
+        })
+        .eq("user_id", targetUserId)
+        .eq("is_revoked", false);
 
       // Delete from auth & DB
       await adminClient.auth.admin.deleteUser(targetUserId);
@@ -420,7 +589,7 @@ serve(async (req) => {
         action: "delete_user",
         target_table: "users",
         target_id: targetUserId,
-        old_data: { email: targetUser.email, full_name: targetUser.full_name },
+        old_data: { email: targetUser.email, full_name: targetUser.full_name, role: targetUser.role },
       });
 
       return new Response(
@@ -458,6 +627,7 @@ serve(async (req) => {
         adminClient,
         callerUser.id,
         callerProfile.school_id,
+        callerProfile.role,
         isSuperAdmin,
         "reset_password",
         targetUser,
@@ -531,6 +701,7 @@ serve(async (req) => {
         adminClient,
         callerUser.id,
         callerProfile.school_id,
+        callerProfile.role,
         isSuperAdmin,
         "update_user_email",
         targetUser,
@@ -633,6 +804,7 @@ serve(async (req) => {
             adminClient,
             callerUser.id,
             callerProfile.school_id,
+            callerProfile.role,
             isSuperAdmin,
             "bulk_delete_users",
             target,
@@ -642,6 +814,19 @@ serve(async (req) => {
             failed++;
             continue;
           }
+
+          await adminClient
+            .from("admin_sessions")
+            .update({
+              status: "revoked",
+              is_revoked: true,
+              revoked_at: new Date().toISOString(),
+              revoked_by: callerUser.id,
+              revoked_by_name: callerProfile.full_name || "Admin",
+              revocation_reason: "account_deleted",
+            })
+            .eq("user_id", id)
+            .eq("is_revoked", false);
 
           await adminClient.auth.admin.deleteUser(id);
           await adminClient.from("users").delete().eq("id", id);
@@ -687,6 +872,7 @@ serve(async (req) => {
         adminClient,
         callerUser.id,
         callerProfile.school_id,
+        callerProfile.role,
         isSuperAdmin,
         "set_account_status",
         targetUser,
@@ -743,11 +929,11 @@ serve(async (req) => {
         }
 
         const list = targets ?? [];
-        const hasUnauthorized =
+        const hasCrossTenant =
           list.length !== targetUserIds.length ||
           list.some((t) => t.role === "super_admin" || t.school_id !== callerProfile.school_id);
 
-        if (hasUnauthorized) {
+        if (hasCrossTenant) {
           await adminClient.from("security_events").insert({
             user_id: callerUser.id,
             school_id: callerProfile.school_id,
@@ -761,6 +947,20 @@ serve(async (req) => {
             { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
+
+        for (const t of list) {
+          const denied = await assertCanManageTarget(
+            adminClient,
+            callerUser.id,
+            callerProfile.school_id,
+            callerProfile.role,
+            false,
+            "toggle_archive",
+            t,
+            req.headers.get("x-app-surface") ?? "unknown",
+          );
+          if (denied) return denied;
+        }
       }
 
       const { data: result, error: rpcError } = await adminClient.rpc("toggle_user_active_status", {
@@ -773,6 +973,21 @@ serve(async (req) => {
           JSON.stringify({ error: rpcError.message }),
           { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
+      }
+
+      if (!isActive) {
+        await adminClient
+          .from("admin_sessions")
+          .update({
+            status: "revoked",
+            is_revoked: true,
+            revoked_at: new Date().toISOString(),
+            revoked_by: callerUser.id,
+            revoked_by_name: callerProfile.full_name || "Admin",
+            revocation_reason: "account_suspended",
+          })
+          .in("user_id", targetUserIds)
+          .eq("is_revoked", false);
       }
 
       return new Response(
@@ -907,6 +1122,7 @@ serve(async (req) => {
         adminClient,
         callerUser.id,
         callerProfile.school_id,
+        callerProfile.role,
         isSuperAdmin,
         "approve_password_reset",
         targetUser,

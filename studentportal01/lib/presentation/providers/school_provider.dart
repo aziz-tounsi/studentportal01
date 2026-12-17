@@ -7,9 +7,15 @@ import '../../data/services/offline_cache_service.dart';
 import 'auth_provider.dart';
 
 final schoolProvider = FutureProvider<SchoolModel?>((ref) {
-  final schoolId = ref.watch(authProvider.select((s) => s.user?.schoolId));
-  if (schoolId == null) return Future.value(null);
-  return _fetchSchool(schoolId);
+  final scope = ref.watch(
+    authProvider.select((s) => (userId: s.user?.id, schoolId: s.user?.schoolId)),
+  );
+  if (scope.userId == null ||
+      scope.schoolId == null ||
+      scope.schoolId!.isEmpty) {
+    return Future.value(null);
+  }
+  return _fetchSchool(scope.schoolId!);
 });
 
 Future<SchoolModel?> _fetchSchool(String schoolId) async {
@@ -32,9 +38,15 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
     }
     if (response != null) {
       final school = SchoolModel.fromJson(response);
-      OfflineCacheService.instance.setJson(cacheKey, school.toJson());
-      ConnectivityService.instance.reportNetworkSuccess();
-      return school;
+      if (school.id == schoolId) {
+        OfflineCacheService.instance.setJson(
+          cacheKey,
+          school.toJson(),
+          schoolId: schoolId,
+        );
+        ConnectivityService.instance.reportNetworkSuccess();
+        return school;
+      }
     }
   } catch (e) {
     ConnectivityService.instance.reportNetworkError(e);
@@ -42,7 +54,8 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
 
   final cached = OfflineCacheService.instance.getMap(cacheKey);
   if (cached != null) {
-    return SchoolModel.fromJson(cached);
+    final school = SchoolModel.fromJson(cached);
+    if (school.id == schoolId) return school;
   }
 
   return null;

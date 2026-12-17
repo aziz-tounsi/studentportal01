@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'auth_provider.dart';
 
 // Available preset avatars
 const List<String> presetAvatars = [
@@ -49,39 +50,48 @@ class AvatarNotifier extends StateNotifier<AvatarState> {
     }
   }
   
-  /// Call this when user logs in to reload their avatar
-  Future<void> reloadForCurrentUser() async {
-    state = const AvatarState(); // Reset first
-    await _loadSavedAvatar();
+  /// Call this when user logs in or switches to reload their avatar
+  Future<void> reloadForCurrentUser([String? overrideUserId]) async {
+    state = const AvatarState(); // Reset immediately so previous student's avatar never shows
+    final uid = overrideUserId ?? _currentUserId;
+    if (uid == null || uid.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final preset = prefs.getString('avatar_preset_path_$uid');
+    final custom = prefs.getString('avatar_custom_path_$uid');
+    if (custom != null) {
+      state = AvatarState(customFilePath: custom);
+    } else if (preset != null) {
+      state = AvatarState(presetPath: preset);
+    }
   }
-  
+
   void selectPreset(String path) {
     state = AvatarState(presetPath: path);
     _savePreset(path);
   }
-  
+
   void selectCustom(String filePath) {
     state = AvatarState(customFilePath: filePath);
     _saveCustom(filePath);
   }
-  
+
   void clear() {
     state = const AvatarState();
     _clearSaved();
   }
-  
+
   Future<void> _savePreset(String path) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_presetKey, path);
     await prefs.remove(_customKey);
   }
-  
+
   Future<void> _saveCustom(String filePath) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_customKey, filePath);
     await prefs.remove(_presetKey);
   }
-  
+
   Future<void> _clearSaved() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_presetKey);
@@ -90,5 +100,14 @@ class AvatarNotifier extends StateNotifier<AvatarState> {
 }
 
 final avatarProvider = StateNotifierProvider<AvatarNotifier, AvatarState>((ref) {
-  return AvatarNotifier();
+  final notifier = AvatarNotifier();
+  ref.listen<String?>(
+    authProvider.select((s) => s.user?.id),
+    (prev, next) {
+      if (prev != next) {
+        notifier.reloadForCurrentUser(next);
+      }
+    },
+  );
+  return notifier;
 });

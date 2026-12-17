@@ -11,6 +11,7 @@ import 'core/services/admin_session_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/widgets/pwa_controls.dart';
+import 'presentation/widgets/startup_pill_loader.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -121,7 +122,7 @@ class AdminApp extends ConsumerWidget {
                   ],
                 ),
                 if (awaitingStartupVerification)
-                  const Positioned.fill(child: _AdminStartupGuardScreen()),
+                  const Positioned.fill(child: AdminStartupGuardScreen()),
               ],
             ),
           ),
@@ -365,51 +366,6 @@ class _ForcedPasswordChangeScreenState
   }
 }
 
-class _AdminStartupGuardScreen extends StatelessWidget {
-  const _AdminStartupGuardScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Image.asset(
-                'assets/images/app_logo.png',
-                width: 96,
-                height: 96,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Talim',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 20),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFDB0081)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _AdminSchoolSuspendedScreen extends ConsumerStatefulWidget {
   const _AdminSchoolSuspendedScreen();

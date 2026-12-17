@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/localization/console_translations.dart';
 import '../../core/theme/console_theme.dart';
+import 'console_school_team_panel.dart';
 
 /// Multi-tenant live Admin Dashboard devices, login & inactivity history, exact
 /// desktop names, and instant per-device / per-school logout controls for
@@ -810,6 +811,48 @@ class _ConsoleAdminSessionsPanelState extends State<ConsoleAdminSessionsPanel> {
                                 ],
                               ),
                             ),
+                            if (sid != '__platform__')
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: OutlinedButton.icon(
+                                  onPressed: _isWorking
+                                      ? null
+                                      : () => showConsoleSchoolTeamModal(
+                                            context: context,
+                                            school: meta ??
+                                                {
+                                                  'id': sid,
+                                                  'name': schoolName,
+                                                  'code': schoolCode,
+                                                },
+                                            onTeamChanged: _loadSessions,
+                                          ),
+                                  icon: const Icon(
+                                    Icons.manage_accounts_outlined,
+                                    size: 14,
+                                  ),
+                                  label: Text(
+                                    _isFr ? 'Admins & Staff' : 'Admins & Staff',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: ConsoleColors.brand,
+                                    side: BorderSide(
+                                      color: ConsoleColors.brand.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                    backgroundColor: ConsoleColors.brandSoft,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (controllableCount > 0 && sid != '__platform__')
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),

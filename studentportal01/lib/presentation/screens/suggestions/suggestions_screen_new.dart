@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:file_picker/file_picker.dart';
-import 'package:shimmer/shimmer.dart';
+import '../../widgets/skeleton_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/l10n/app_localizations.dart';
@@ -1166,8 +1166,11 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.network(
-                imageAttachments[initialIndex].fileUrl,
+              SkeletonNetworkImage(
+                imageUrl: imageAttachments[initialIndex].fileUrl,
+                width: double.infinity,
+                height: double.infinity,
+                placeholderHeight: 48,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: Colors.grey[200],
@@ -1177,18 +1180,6 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                     color: Colors.grey[400],
                   ),
                 ),
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Shimmer.fromColors(
-                    baseColor: const Color(0xFFE2E8F0),
-                    highlightColor: const Color(0xFFF8FAFC),
-                    child: Container(
-                      width: double.infinity,
-                      height: double.infinity,
-                      color: Colors.white,
-                    ),
-                  );
-                },
               ),
               if (imageAttachments.length > 1)
                 Positioned(
@@ -1233,22 +1224,13 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
         onTap: () => _showImageViewer([attachment], 0),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: Image.network(
-            url,
+          child: SkeletonNetworkImage(
+            imageUrl: url,
             fit: BoxFit.cover,
             width: double.infinity,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return Shimmer.fromColors(
-                baseColor: const Color(0xFFE2E8F0),
-                highlightColor: const Color(0xFFF8FAFC),
-                child: Container(
-                  height: 200,
-                  width: double.infinity,
-                  color: Colors.white,
-                ),
-              );
-            },
+            placeholderHeight: 200,
+            borderRadius: BorderRadius.circular(16),
+            showPlaceholderIcon: true,
             errorBuilder: (context, error, stackTrace) => Container(
               height: 100,
               decoration: BoxDecoration(

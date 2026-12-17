@@ -710,13 +710,18 @@ class CoreDataService {
   Future<StudentContext?> getStudentContext(String userId) async {
     final cacheKey = 'student_context_$userId';
 
+    StudentContext? readVerifiedCache() {
+      final cached = OfflineCacheService.instance.getMap(cacheKey);
+      if (cached == null) return null;
+      final parsed = StudentContext.fromJson(cached);
+      if (parsed.userId != userId) return null;
+      return parsed;
+    }
+
     // 1. Instant offline retrieval if offline
     if (ConnectivityService.instance.isOffline) {
-      final cached = OfflineCacheService.instance.getMap(cacheKey)
-          ?? OfflineCacheService.instance.getMap('cached_student_context');
-      if (cached != null) {
-        return StudentContext.fromJson(cached);
-      }
+      final cached = readVerifiedCache();
+      if (cached != null) return cached;
     }
 
     try {
@@ -725,10 +730,16 @@ class CoreDataService {
       }).timeout(const Duration(seconds: 4));
       if (result != null) {
         final ctx = StudentContext.fromJson(result as Map<String, dynamic>);
-        OfflineCacheService.instance.setJson(cacheKey, ctx.toJson());
-        OfflineCacheService.instance.setJson('cached_student_context', ctx.toJson());
-        ConnectivityService.instance.reportNetworkSuccess();
-        return ctx;
+        if (ctx.userId == userId) {
+          OfflineCacheService.instance.setJson(
+            cacheKey,
+            ctx.toJson(),
+            userId: userId,
+            schoolId: ctx.schoolId.isNotEmpty ? ctx.schoolId : null,
+          );
+          ConnectivityService.instance.reportNetworkSuccess();
+          return ctx;
+        }
       }
     } catch (e) {
       ConnectivityService.instance.reportNetworkError(e);
@@ -738,9 +749,13 @@ class CoreDataService {
     try {
       final fallback = await _getStudentContextFallback(userId)
           .timeout(const Duration(seconds: 4));
-      if (fallback != null) {
-        OfflineCacheService.instance.setJson(cacheKey, fallback.toJson());
-        OfflineCacheService.instance.setJson('cached_student_context', fallback.toJson());
+      if (fallback != null && fallback.userId == userId) {
+        OfflineCacheService.instance.setJson(
+          cacheKey,
+          fallback.toJson(),
+          userId: userId,
+          schoolId: fallback.schoolId.isNotEmpty ? fallback.schoolId : null,
+        );
         ConnectivityService.instance.reportNetworkSuccess();
         return fallback;
       }
@@ -748,14 +763,7 @@ class CoreDataService {
       ConnectivityService.instance.reportNetworkError(e);
     }
 
-    // Offline / Server down fallback from cache
-    final cached = OfflineCacheService.instance.getMap(cacheKey)
-        ?? OfflineCacheService.instance.getMap('cached_student_context');
-    if (cached != null) {
-      return StudentContext.fromJson(cached);
-    }
-
-    return null;
+    return readVerifiedCache();
   }
 
   Future<StudentContext?> _getStudentContextFallback(String userId) async {
@@ -897,15 +905,25 @@ class CoreDataService {
     }
   }
 
-  /// Get semesters for academic year (dynamic, no hardcoded)
-  Future<List<SemesterInfo>> getSemestersForAcademicYear(String academicYearId) async {
-    final cacheKey = 'semesters_$academicYearId';
+  /// Get semesters for academic year (dynamic, scoped strictly by school)
+  Future<List<SemesterInfo>> getSemestersForAcademicYear(
+    String academicYearId, {
+    String? schoolId,
+  }) async {
+    final effectiveSchoolId =
+        schoolId ?? OfflineCacheService.instance.activeSchoolId;
+    final cacheKey = effectiveSchoolId != null && effectiveSchoolId.isNotEmpty
+        ? 'semesters_${effectiveSchoolId}_$academicYearId'
+        : 'semesters_$academicYearId';
     try {
-      final response = await _client
+      var query = _client
           .from('semesters')
           .select()
-          .eq('academic_year_id', academicYearId)
-          .order('number');
+          .eq('academic_year_id', academicYearId);
+      if (effectiveSchoolId != null && effectiveSchoolId.isNotEmpty) {
+        query = query.eq('school_id', effectiveSchoolId);
+      }
+      final response = await query.order('number');
       if ((response as List).isNotEmpty) {
         final list = response
             .map((e) => SemesterInfo.fromJson(e))
@@ -913,10 +931,7 @@ class CoreDataService {
         OfflineCacheService.instance.setJson(
           cacheKey,
           list.map((s) => s.toJson()).toList(),
-        );
-        OfflineCacheService.instance.setJson(
-          'semesters_latest',
-          list.map((s) => s.toJson()).toList(),
+          schoolId: effectiveSchoolId,
         );
         ConnectivityService.instance.reportNetworkSuccess();
         return list;
@@ -937,10 +952,7 @@ class CoreDataService {
           OfflineCacheService.instance.setJson(
             cacheKey,
             list.map((s) => s.toJson()).toList(),
-          );
-          OfflineCacheService.instance.setJson(
-            'semesters_latest',
-            list.map((s) => s.toJson()).toList(),
+            schoolId: effectiveSchoolId,
           );
         }
         ConnectivityService.instance.reportNetworkSuccess();
@@ -950,9 +962,7 @@ class CoreDataService {
       ConnectivityService.instance.reportNetworkError(e);
     }
 
-    // Offline / Server down fallback from cache
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-        ?? OfflineCacheService.instance.getListOfMaps('semesters_latest');
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       return cached.map((e) => SemesterInfo.fromJson(e)).toList();
     }
@@ -990,6 +1000,29 @@ class CoreDataService {
     });
   }
 
+  Future<List<String>> _findSameSchoolSiblingSemesterIds(String semesterId) async {
+    final semRow = await _client
+        .from('semesters')
+        .select('number, school_id')
+        .eq('id', semesterId)
+        .maybeSingle();
+    final semNum = semRow?['number'] as int?;
+    final semSchoolId = semRow?['school_id']?.toString();
+    if (semNum == null || semSchoolId == null || semSchoolId.isEmpty) {
+      return const [];
+    }
+    final otherSems = await _client
+        .from('semesters')
+        .select('id')
+        .eq('school_id', semSchoolId)
+        .eq('number', semNum);
+    return (otherSems as List)
+        .map((r) => r['id']?.toString())
+        .whereType<String>()
+        .where((id) => id.isNotEmpty && id != semesterId)
+        .toList();
+  }
+
   /// Get timetable for student semester
   Future<List<TimetableSlotInfo>> getTimetableForStudentSemester({
     required String userId,
@@ -1006,24 +1039,15 @@ class CoreDataService {
             .toList();
       }
 
-      // Fallback: check other semester IDs with the same semester number
-      final semRow = await _client.from('semesters').select('number').eq('id', semesterId).maybeSingle();
-      final semNum = semRow?['number'] as int?;
-      if (semNum != null) {
-        final otherSems = await _client.from('semesters').select('id').eq('number', semNum);
-        for (final r in (otherSems as List)) {
-          final otherId = r['id']?.toString();
-          if (otherId != null && otherId != semesterId) {
-            final otherRes = await _client.rpc('get_timetable_for_student_semester', params: {
-              'p_user_id': userId,
-              'p_semester_id': otherId,
-            });
-            if (otherRes is List && otherRes.isNotEmpty) {
-              return otherRes
-                  .map((e) => TimetableSlotInfo.fromJson(e as Map<String, dynamic>))
-                  .toList();
-            }
-          }
+      for (final otherId in await _findSameSchoolSiblingSemesterIds(semesterId)) {
+        final otherRes = await _client.rpc('get_timetable_for_student_semester', params: {
+          'p_user_id': userId,
+          'p_semester_id': otherId,
+        });
+        if (otherRes is List && otherRes.isNotEmpty) {
+          return otherRes
+              .map((e) => TimetableSlotInfo.fromJson(e as Map<String, dynamic>))
+              .toList();
         }
       }
       return [];
@@ -1048,24 +1072,15 @@ class CoreDataService {
             .toList();
       }
 
-      // Fallback: check other semester IDs with the same semester number
-      final semRow = await _client.from('semesters').select('number').eq('id', semesterId).maybeSingle();
-      final semNum = semRow?['number'] as int?;
-      if (semNum != null) {
-        final otherSems = await _client.from('semesters').select('id').eq('number', semNum);
-        for (final r in (otherSems as List)) {
-          final otherId = r['id']?.toString();
-          if (otherId != null && otherId != semesterId) {
-            final otherRes = await _client.rpc('get_absences_for_student_semester', params: {
-              'p_user_id': userId,
-              'p_semester_id': otherId,
-            });
-            if (otherRes is List && otherRes.isNotEmpty) {
-              return otherRes
-                  .map((e) => AbsenceSummary.fromJson(e as Map<String, dynamic>))
-                  .toList();
-            }
-          }
+      for (final otherId in await _findSameSchoolSiblingSemesterIds(semesterId)) {
+        final otherRes = await _client.rpc('get_absences_for_student_semester', params: {
+          'p_user_id': userId,
+          'p_semester_id': otherId,
+        });
+        if (otherRes is List && otherRes.isNotEmpty) {
+          return otherRes
+              .map((e) => AbsenceSummary.fromJson(e as Map<String, dynamic>))
+              .toList();
         }
       }
       return [];
@@ -1091,24 +1106,15 @@ class CoreDataService {
         }
       }
 
-      // Fallback: check other semester IDs with the same semester number
-      final semRow = await _client.from('semesters').select('number').eq('id', semesterId).maybeSingle();
-      final semNum = semRow?['number'] as int?;
-      if (semNum != null) {
-        final otherSems = await _client.from('semesters').select('id').eq('number', semNum);
-        for (final r in (otherSems as List)) {
-          final otherId = r['id']?.toString();
-          if (otherId != null && otherId != semesterId) {
-            final otherRes = await _client.rpc('get_results_for_student_semester', params: {
-              'p_user_id': userId,
-              'p_semester_id': otherId,
-            });
-            if (otherRes != null) {
-              final otherParsed = SemesterResults.fromJson(otherRes as Map<String, dynamic>);
-              if (otherParsed.subjects.isNotEmpty) {
-                return otherParsed;
-              }
-            }
+      for (final otherId in await _findSameSchoolSiblingSemesterIds(semesterId)) {
+        final otherRes = await _client.rpc('get_results_for_student_semester', params: {
+          'p_user_id': userId,
+          'p_semester_id': otherId,
+        });
+        if (otherRes != null) {
+          final otherParsed = SemesterResults.fromJson(otherRes as Map<String, dynamic>);
+          if (otherParsed.subjects.isNotEmpty) {
+            return otherParsed;
           }
         }
       }
@@ -1119,13 +1125,17 @@ class CoreDataService {
   }
 
   /// Get payments for student
-  Future<List<PaymentPlanInfo>> getPaymentsForStudent(String userId) async {
+  Future<List<PaymentPlanInfo>> getPaymentsForStudent(
+    String userId, {
+    String? schoolId,
+  }) async {
+    final effectiveSchoolId =
+        schoolId ?? OfflineCacheService.instance.activeSchoolId;
     final cacheKey = 'payments_$userId';
 
-    // 1. Instant offline retrieval if offline
+    // 1. Instant offline retrieval strictly for this userId
     if (ConnectivityService.instance.isOffline) {
-      final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-          ?? OfflineCacheService.instance.getListOfMaps('payments_latest');
+      final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
       if (cached != null && cached.isNotEmpty) {
         return cached.map((e) => PaymentPlanInfo.fromJson(e)).toList();
       }
@@ -1394,8 +1404,12 @@ class CoreDataService {
       }
 
       if (resultPlans.isNotEmpty) {
-        OfflineCacheService.instance.setJson(cacheKey, resultPlans.map((e) => e.toJson()).toList());
-        OfflineCacheService.instance.setJson('payments_latest', resultPlans.map((e) => e.toJson()).toList());
+        OfflineCacheService.instance.setJson(
+          cacheKey,
+          resultPlans.map((e) => e.toJson()).toList(),
+          userId: userId,
+          schoolId: effectiveSchoolId,
+        );
         ConnectivityService.instance.reportNetworkSuccess();
         return resultPlans;
       }
@@ -1404,9 +1418,8 @@ class CoreDataService {
       debugPrint('Error in getPaymentsForStudent: $e');
     }
 
-    // Offline / Server down fallback from cache
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-        ?? OfflineCacheService.instance.getListOfMaps('payments_latest');
+    // Offline / Server down fallback strictly from userId-scoped cache
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       return cached.map((e) => PaymentPlanInfo.fromJson(e)).toList();
     }

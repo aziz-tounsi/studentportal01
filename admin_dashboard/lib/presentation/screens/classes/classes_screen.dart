@@ -194,9 +194,12 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     }
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
           width: 280,
+          height: double.infinity,
+          alignment: Alignment.topLeft,
           decoration: BoxDecoration(
             color: Colors.white,
             border: Border(right: BorderSide(color: AppColors.border.withOpacity(0.5))),

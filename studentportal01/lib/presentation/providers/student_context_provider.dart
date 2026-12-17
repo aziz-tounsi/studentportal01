@@ -26,40 +26,59 @@ final coreDataServiceProvider = Provider<CoreDataService>((ref) {
 
 final studentContextProvider = FutureProvider<StudentContext?>((ref) async {
   final authState = ref.watch(authProvider);
-  final userId = Supabase.instance.client.auth.currentUser?.id 
-      ?? authState.user?.id 
-      ?? OfflineCacheService.instance.getMap('cached_user')?['id'] as String?;
-  if (userId == null) return null;
+  final sessionUid = Supabase.instance.client.auth.currentUser?.id;
+  final userId = sessionUid ?? authState.user?.id;
+  final expectedSchoolId = authState.user?.schoolId;
+  if (userId == null || userId.isEmpty) return null;
+  if (sessionUid != null && authState.user != null && authState.user!.id != sessionUid) {
+    return null;
+  }
+
+  StudentContext? validateContext(StudentContext? ctx) {
+    if (ctx == null) return null;
+    if (ctx.userId != userId) return null;
+    if (expectedSchoolId != null &&
+        expectedSchoolId.isNotEmpty &&
+        ctx.schoolId.isNotEmpty &&
+        ctx.schoolId != expectedSchoolId) {
+      return null;
+    }
+    return ctx;
+  }
 
   StudentContext? getCachedStudentContext() {
-    final cached = OfflineCacheService.instance.getMap('student_context_$userId')
-        ?? OfflineCacheService.instance.getMap('cached_student_context');
+    final cached = OfflineCacheService.instance.getMap('student_context_$userId');
     if (cached != null) {
-      return StudentContext.fromJson(cached);
+      final parsed = validateContext(StudentContext.fromJson(cached));
+      if (parsed != null) return parsed;
     }
 
-    // Synthesize from cached_user and cached_enrollment if direct context wasn't saved
+    // Synthesize only from verified user/enrollment cache matching userId
     final cachedUser = OfflineCacheService.instance.getMap('cached_user');
-    final cachedEnrollment = OfflineCacheService.instance.getMap('cached_enrollment');
-    if (cachedUser != null) {
-      final classMap = cachedEnrollment?['class'] as Map?;
-      final niveauMap = classMap?['niveaux'] as Map? ?? cachedEnrollment?['niveau'] as Map?;
-      return StudentContext(
+    if (cachedUser != null && cachedUser['id']?.toString() == userId) {
+      final cachedEnrollment = OfflineCacheService.instance.getMap('cached_enrollment');
+      final validEnrollment = (cachedEnrollment != null &&
+              cachedEnrollment['user_id']?.toString() == userId)
+          ? cachedEnrollment
+          : null;
+      final classMap = validEnrollment?['class'] as Map?;
+      final niveauMap = classMap?['niveaux'] as Map? ?? validEnrollment?['niveau'] as Map?;
+      return validateContext(StudentContext(
         userId: userId,
         schoolId: cachedUser['school_id']?.toString() ?? '',
         fullName: cachedUser['full_name']?.toString(),
         email: cachedUser['email']?.toString(),
-        studentCode: cachedUser['student_code']?.toString() ?? cachedEnrollment?['student_code']?.toString(),
-        enrollmentId: cachedEnrollment?['id']?.toString(),
-        classId: cachedEnrollment?['class_id']?.toString() ?? classMap?['id']?.toString(),
-        groupId: cachedEnrollment?['group_id']?.toString(),
-        academicYearId: cachedEnrollment?['academic_year_id']?.toString(),
+        studentCode: cachedUser['student_code']?.toString() ?? validEnrollment?['student_code']?.toString(),
+        enrollmentId: validEnrollment?['id']?.toString(),
+        classId: validEnrollment?['class_id']?.toString() ?? classMap?['id']?.toString(),
+        groupId: validEnrollment?['group_id']?.toString(),
+        academicYearId: validEnrollment?['academic_year_id']?.toString(),
         className: classMap?['name']?.toString(),
         niveauId: classMap?['niveau_id']?.toString() ?? niveauMap?['id']?.toString(),
         niveauCode: niveauMap?['code']?.toString(),
         niveauName: niveauMap?['name']?.toString(),
         cycle: niveauMap?['cycle']?.toString(),
-      );
+      ));
     }
     return null;
   }
@@ -69,10 +88,12 @@ final studentContextProvider = FutureProvider<StudentContext?>((ref) async {
     final cached = getCachedStudentContext();
     if (cached != null) return cached;
   }
-  
+
   final service = ref.watch(coreDataServiceProvider);
   try {
-    final ctx = await service.getStudentContext(userId).timeout(const Duration(seconds: 4));
+    final ctx = validateContext(
+      await service.getStudentContext(userId).timeout(const Duration(seconds: 4)),
+    );
     if (ctx != null) return ctx;
   } catch (e) {
     ConnectivityService.instance.reportNetworkError(e);
@@ -154,13 +175,18 @@ List<String> prioritizeAcademicYearIds({
 }
 
 final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
-  final context = await ref.watch(studentContextProvider.future);
   final authState = ref.watch(authProvider);
+  final context = await ref.watch(studentContextProvider.future);
   final supabase = Supabase.instance.client;
 
-  final schoolId = context?.schoolId ?? authState.user?.schoolId;
+  final userId = authState.user?.id ?? context?.userId;
+  final schoolId = authState.user?.schoolId ?? context?.schoolId;
   final enrolledYearId =
       context?.academicYearId ?? authState.enrollment?.academicYearId;
+
+  if (userId == null || userId.isEmpty || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
 
   List<SemesterInfo>? getCachedSemesters() {
     final candidateYearIds = prioritizeAcademicYearIds(
@@ -168,16 +194,16 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
       enrolledYearId: enrolledYearId,
     );
     final cacheKeys = <String>[
-      if (schoolId != null && schoolId.isNotEmpty) 'semesters_school_$schoolId',
-      for (final yearId in candidateYearIds) 'semesters_$yearId',
-      'semesters_latest',
+      'semesters_school_$schoolId',
+      for (final yearId in candidateYearIds) 'semesters_${schoolId}_$yearId',
     ];
     for (final key in cacheKeys) {
       final cached = OfflineCacheService.instance.getListOfMaps(key);
       if (cached != null && cached.isNotEmpty) {
-        return normalizeSemesterList(
+        final list = normalizeSemesterList(
           cached.map((e) => SemesterInfo.fromJson(e)).toList(),
         );
+        if (list.isNotEmpty) return list;
       }
     }
     return null;
@@ -189,18 +215,16 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
     if (cached != null && cached.isNotEmpty) return cached;
   }
 
-  // Listen for live period/year edits in Supabase if Realtime is enabled on the project.
+  // Listen for live period/year edits scoped strictly to school_id
   RealtimeChannel? channel;
   try {
-    final filter = (schoolId != null && schoolId.isNotEmpty)
-        ? PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'school_id',
-            value: schoolId,
-          )
-        : null;
+    final filter = PostgresChangeFilter(
+      type: PostgresChangeFilterType.eq,
+      column: 'school_id',
+      value: schoolId,
+    );
     channel = supabase
-        .channel('student_semesters_${schoolId ?? 'global'}')
+        .channel('student_semesters_$schoolId')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
@@ -225,18 +249,14 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
     });
   } catch (_) {}
 
-  // 1. Always resolve the school's active (`is_current = true`) academic year FIRST,
-  // because admin_dashboard Period Management always operates on the active school year.
+  // 1. Always resolve THIS school's active (`is_current = true`) academic year FIRST
   String? activeYearId;
   try {
-    var query = supabase
+    final activeYearResp = await supabase
         .from('academic_years')
         .select('id')
-        .eq('is_current', true);
-    if (schoolId != null && schoolId.isNotEmpty) {
-      query = query.eq('school_id', schoolId);
-    }
-    final activeYearResp = await query
+        .eq('school_id', schoolId)
+        .eq('is_current', true)
         .order('start_date', ascending: false)
         .limit(1)
         .maybeSingle()
@@ -251,7 +271,7 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
     enrolledYearId: enrolledYearId,
   );
 
-  // 2. Fetch semesters strictly for the resolved academic year (never merge across years).
+  // 2. Fetch semesters strictly for the resolved academic year & schoolId
   for (final yearId in candidateYearIds) {
     try {
       final response = await supabase
@@ -259,6 +279,7 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
           .select(
             'id, school_id, academic_year_id, name, number, start_date, end_date, is_current',
           )
+          .eq('school_id', schoolId)
           .eq('academic_year_id', yearId)
           .order('number')
           .timeout(const Duration(seconds: 4));
@@ -268,12 +289,18 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
       );
       if (parsed.isNotEmpty) {
         final cachePayload = parsed.map((s) => s.toJson()).toList();
-        if (schoolId != null && schoolId.isNotEmpty) {
-          OfflineCacheService.instance
-              .setJson('semesters_school_$schoolId', cachePayload);
-        }
-        OfflineCacheService.instance.setJson('semesters_$yearId', cachePayload);
-        OfflineCacheService.instance.setJson('semesters_latest', cachePayload);
+        OfflineCacheService.instance.setJson(
+          'semesters_school_$schoolId',
+          cachePayload,
+          userId: userId,
+          schoolId: schoolId,
+        );
+        OfflineCacheService.instance.setJson(
+          'semesters_${schoolId}_$yearId',
+          cachePayload,
+          userId: userId,
+          schoolId: schoolId,
+        );
         ConnectivityService.instance.reportNetworkSuccess();
         return parsed;
       }
@@ -282,7 +309,7 @@ final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
     }
   }
 
-  // 3. Offline/network-failure fallback: restore last known semesters from persistent cache.
+  // 3. Offline/network-failure fallback: restore last known semesters for this school
   final cached = getCachedSemesters();
   if (cached != null && cached.isNotEmpty) {
     return cached;
@@ -390,14 +417,12 @@ final resultsDataProvider = FutureProvider<SemesterResults>((ref) async {
 final paymentsDataProvider = FutureProvider<List<PaymentPlanInfo>>((ref) async {
   final authState = ref.watch(authProvider);
   final context = await ref.watch(studentContextProvider.future);
-  final userId = context?.userId 
-      ?? authState.user?.id 
-      ?? OfflineCacheService.instance.getMap('cached_user')?['id'] as String?;
-  if (userId == null) return [];
+  final userId = context?.userId ?? authState.user?.id;
+  final schoolId = authState.user?.schoolId ?? context?.schoolId;
+  if (authState.isLoading || userId == null || userId.isEmpty) return [];
 
   List<PaymentPlanInfo>? getCachedPayments() {
-    final cached = OfflineCacheService.instance.getListOfMaps('payments_$userId')
-        ?? OfflineCacheService.instance.getListOfMaps('payments_latest');
+    final cached = OfflineCacheService.instance.getListOfMaps('payments_$userId');
     if (cached != null && cached.isNotEmpty) {
       return cached.map((e) => PaymentPlanInfo.fromJson(e)).toList();
     }
@@ -408,10 +433,13 @@ final paymentsDataProvider = FutureProvider<List<PaymentPlanInfo>>((ref) async {
     final cached = getCachedPayments();
     if (cached != null) return cached;
   }
-  
+
   final service = ref.watch(coreDataServiceProvider);
   try {
-    final list = await service.getPaymentsForStudent(userId);
+    final list = await service.getPaymentsForStudent(
+      userId,
+      schoolId: schoolId,
+    );
     if (list.isNotEmpty) return list;
   } catch (e) {
     ConnectivityService.instance.reportNetworkError(e);

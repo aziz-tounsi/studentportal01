@@ -7,9 +7,12 @@ import 'package:admin_dashboard/core/utils/csv_helper.dart';
 import 'package:admin_dashboard/core/utils/niveau_helper.dart';
 import 'package:admin_dashboard/core/utils/pagination_helper.dart';
 import 'package:admin_dashboard/core/utils/school_niveaux_scope.dart';
+import 'package:admin_dashboard/data/services/backup_service.dart';
+import 'package:admin_dashboard/presentation/screens/settings/settings_screen.dart';
 import 'package:admin_dashboard/presentation/screens/users/simple_bulk_import_screen.dart';
 import 'package:admin_dashboard/presentation/widgets/admin_sessions_panel.dart';
 import 'package:admin_dashboard/presentation/widgets/entity_bulk_import_views.dart';
+import 'package:admin_dashboard/presentation/widgets/modern_animated_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -303,7 +306,7 @@ void main() {
     });
 
     testWidgets(
-      'AdminSessionsPanel renders live connected device, desktop name, inactivity stamp, and disconnect button',
+      'AdminSessionsPanel enforces Admin vs Staff vs Console RBAC cleanly',
       (tester) async {
         await initializeDateFormatting('fr_FR');
         tester.view.physicalSize = const Size(1280, 900);
@@ -349,6 +352,7 @@ void main() {
           },
         ];
 
+        // 1. Owner/Admin can kick ONLY Staff, while owner/admin shows Console SaaS pill
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -369,9 +373,147 @@ void main() {
         expect(find.text('1 en ligne'), findsOneWidget);
         expect(find.text('1 inactif'), findsOneWidget);
         expect(find.textContaining('Inactif dès :'), findsOneWidget);
+        expect(find.text('Déconnecter'), findsOneWidget);
+        expect(find.text('Console SaaS'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 2. Staff sees read-only notice and CANNOT kick anyone out
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AdminSessionsPanel(
+                  schoolId: 'school-1',
+                  currentUserRole: 'staff',
+                  initialSessions: sessions,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Rôle Staff (lecture seule)'), findsOneWidget);
+        expect(find.text('Déconnecter'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // 3. Super admin can kick everyone
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AdminSessionsPanel(
+                  schoolId: 'school-1',
+                  currentUserRole: 'super_admin',
+                  initialSessions: sessions,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
         expect(find.text('Déconnecter'), findsNWidgets(2));
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('Redesigned AddAdminModal, ModernAnimatedSwitch, and Backup models', () {
+    testWidgets(
+      'AddAdminModal matches modern UserFormDialog styling and switches Admin vs Staff guidance',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AddAdminModal(schoolId: 'school-1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ajouter un administrateur'), findsOneWidget);
+        expect(find.text('IDENTITÉ & CONNEXION'), findsOneWidget);
+        expect(find.text('RÔLE & SÉCURITÉ'), findsOneWidget);
+        expect(find.text('GÉNÉRER'), findsOneWidget);
+        expect(find.text('Annuler'), findsOneWidget);
+        expect(find.text('Créer le compte'), findsOneWidget);
+        expect(find.textContaining('supprimer et déconnecter les comptes Staff'), findsOneWidget);
+
+        // Open modern role dropdown and pick Staff
+        await tester.tap(find.text('Administrateur').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Staff / Secrétariat').last);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('ne peut déconnecter ni supprimer aucun autre membre'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('ModernAnimatedSwitch toggles teacher visibility value cleanly', (tester) async {
+      bool current = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (ctx, setState) => Center(
+                child: ModernAnimatedSwitch(
+                  value: current,
+                  onChanged: (v) => setState(() => current = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(current, isTrue);
+      await tester.tap(find.byType(ModernAnimatedSwitch));
+      await tester.pumpAndSettle();
+      expect(current, isFalse);
+    });
+
+    test('BackupConfig & BackupItem parse all schedule cycles and summaries accurately', () {
+      expect(BackupConfig(cycle: '6h').cycleLabel, 'Toutes les 6 heures');
+      expect(BackupConfig(cycle: '12h').cycleLabel, 'Toutes les 12 heures');
+      expect(BackupConfig(cycle: 'daily').cycleLabel, 'Quotidienne');
+      expect(BackupConfig(cycle: 'weekly').cycleLabel, 'Hebdomadaire');
+      expect(BackupConfig(cycle: 'monthly').cycleLabel, 'Mensuelle');
+
+      final item = BackupItem.fromJson({
+        'id': 'bkp-1',
+        'filename': 'backup_school_1.json',
+        'school_id': 'sch-1',
+        'trigger_type': 'scheduled',
+        'cycle': '6h',
+        'created_at': '2026-12-17T10:00:00Z',
+        'size_bytes': 204800,
+        'summary': {
+          'students': 124,
+          'teachers': 12,
+          'classes': 7,
+          'grades': 340,
+        },
+      });
+      expect(item.triggerLabel, 'Auto');
+      expect(item.formattedSize, '200.0 KB');
+      expect(item.summaryLine, '124 élève(s) • 12 prof(s) • 7 classe(s) • 340 note(s)');
+
+      final pre = BackupItem(
+        id: 'bkp-2',
+        filename: 'pre_restore.json',
+        schoolId: 'sch-1',
+        triggerType: 'pre_restore',
+        createdAt: DateTime(2026, 12, 17),
+        sizeBytes: 512,
+      );
+      expect(pre.triggerLabel, 'Pré-restauration');
+      expect(pre.formattedSize, '512 B');
+    });
   });
 }

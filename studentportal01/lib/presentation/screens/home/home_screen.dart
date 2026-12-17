@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/services/tenant_session_cleanup.dart';
 import '../../../core/theme/responsive.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/models/enrollment_model.dart';
@@ -31,6 +32,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   static double _savedScrollOffset = 0.0;
+  static bool _cleanupRegistered = false;
   bool _expanded = false;
   late AnimationController _expandCtrl;
   late Animation<double> _expandAnim;
@@ -47,6 +49,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void initState() {
     super.initState();
+    if (!_cleanupRegistered) {
+      _cleanupRegistered = true;
+      TenantSessionCleanup.registerMemoryResetCallback(() {
+        _savedScrollOffset = 0.0;
+      });
+    }
 
     final providerOffset = ref.read(homeScrollOffsetProvider);
     final initialOffset = providerOffset > 0 ? providerOffset : _savedScrollOffset;
@@ -122,9 +130,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.build(context);
     final authState = ref.watch(authProvider);
     final user = authState.user;
-    final enrollment = authState.enrollment;
+    final rawEnrollment = authState.enrollment;
+    final enrollment =
+        (rawEnrollment != null && user != null && rawEnrollment.userId != user.id)
+            ? null
+            : rawEnrollment;
     final schoolAsync = ref.watch(schoolProvider);
-    final school = schoolAsync.valueOrNull;
+    final rawSchool = schoolAsync.valueOrNull;
+    final school = (rawSchool != null &&
+            user?.schoolId != null &&
+            user!.schoolId!.isNotEmpty &&
+            rawSchool.id != user.schoolId)
+        ? null
+        : rawSchool;
     final l10n = AppLocalizations.of(context);
 
     ref.listen<String>(currentRouteProvider, (prev, next) {
@@ -568,19 +586,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return const StudentCardSkeleton();
     }
 
+    SchoolModel? verifiedSchool(SchoolModel? s) {
+      if (s == null) return null;
+      if (userModel.schoolId != null &&
+          userModel.schoolId!.isNotEmpty &&
+          s.id != userModel.schoolId) {
+        return null;
+      }
+      return s;
+    }
+
+    final verifiedEnrollment =
+        (enrollmentModel != null && enrollmentModel.userId != userModel.id)
+            ? null
+            : enrollmentModel;
+
     return schoolAsync.when(
       data: (school) => StudentCard(
         key: _cardKey,
         user: userModel,
-        enrollment: enrollmentModel,
-        school: school,
+        enrollment: verifiedEnrollment,
+        school: verifiedSchool(school),
         onMenuTap: _openDrawer,
         onTap: _expandCard,
       ),
       loading: () => StudentCard(
         key: _cardKey,
         user: userModel,
-        enrollment: enrollmentModel,
+        enrollment: verifiedEnrollment,
         school: null,
         onMenuTap: _openDrawer,
         onTap: _expandCard,
@@ -588,7 +621,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       error: (_, _) => StudentCard(
         key: _cardKey,
         user: userModel,
-        enrollment: enrollmentModel,
+        enrollment: verifiedEnrollment,
         school: null,
         onMenuTap: _openDrawer,
         onTap: _expandCard,

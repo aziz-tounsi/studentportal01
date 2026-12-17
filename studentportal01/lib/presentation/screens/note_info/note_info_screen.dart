@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../data/models/announcement_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/ios_photo_gallery_viewer.dart';
 
@@ -55,16 +56,22 @@ class NoteInfoNotifier extends StateNotifier<NoteInfoState> {
   }
   
   void _setupRealtimeSubscription() {
+    final schoolId = ref.read(authProvider).user?.schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
     final supabase = Supabase.instance.client;
     
     _subscription = supabase
-      .channel('announcements_global_changes')
+      .channel('announcements_global_changes_$schoolId')
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'announcements_global',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'school_id',
+          value: schoolId,
+        ),
         callback: (payload) {
-          // Reload on any change (INSERT, UPDATE, DELETE)
           loadAnnouncements();
         },
       )
@@ -73,14 +80,22 @@ class NoteInfoNotifier extends StateNotifier<NoteInfoState> {
   
   Future<void> loadAnnouncements() async {
     try {
+      final authState = ref.read(authProvider);
+      final schoolId = authState.user?.schoolId;
+      if (authState.isLoading || !authState.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+        state = const NoteInfoState(announcements: [], isLoading: false);
+        return;
+      }
+
       state = state.copyWith(isLoading: state.announcements.isEmpty);
       
       final supabase = Supabase.instance.client;
       
-      // Fetch announcements (only non-deleted)
+      // Fetch announcements strictly scoped by school_id
       final response = await supabase
           .from('announcements_global')
           .select()
+          .eq('school_id', schoolId)
           .isFilter('deleted_at', null)
           .order('is_pinned', ascending: false)
           .order('published_at', ascending: false);

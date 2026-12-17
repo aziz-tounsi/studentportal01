@@ -213,4 +213,130 @@ class UserManagementService {
     final top = sorted.first;
     return rank((top['role'] ?? '').toString()) <= 3 ? top : null;
   }
+
+  /// Fetch all school team accounts (`owner`, `admin`, `staff`) strictly for that school.
+  static Future<List<Map<String, dynamic>>> getSchoolTeamMembers(
+    String schoolId,
+  ) async {
+    try {
+      final res = await _client
+          .from('users')
+          .select(
+            'id, full_name, email, role, phone, initial_password, is_active, created_at',
+          )
+          .eq('school_id', schoolId)
+          .inFilter('role', ['owner', 'admin', 'staff'])
+          .order('created_at', ascending: true);
+      final list = List<Map<String, dynamic>>.from(res as List);
+      int rank(String role) {
+        switch (role.toLowerCase()) {
+          case 'owner':
+            return 0;
+          case 'admin':
+            return 1;
+          case 'staff':
+            return 2;
+          default:
+            return 3;
+        }
+      }
+
+      list.sort((a, b) {
+        final ra = rank((a['role'] ?? '').toString());
+        final rb = rank((b['role'] ?? '').toString());
+        if (ra != rb) return ra.compareTo(rb);
+        return (a['created_at'] ?? '').toString().compareTo(
+              (b['created_at'] ?? '').toString(),
+            );
+      });
+      return list;
+    } catch (e) {
+      debugPrint('[UserManagementService] getSchoolTeamMembers error: $e');
+      return [];
+    }
+  }
+
+  /// Update an admin/staff/owner user's role, profile, or active state (SaaS Console super_admin only).
+  static Future<Map<String, dynamic>> updateUser({
+    required String userId,
+    String? fullName,
+    String? phone,
+    String? role,
+    bool? isActive,
+  }) async {
+    try {
+      final response = await _client.functions.invoke(
+        'manage-users',
+        body: {
+          'action': 'update_user',
+          'user_id': userId,
+          if (fullName != null) 'full_name': fullName,
+          if (phone != null) 'phone': phone,
+          if (role != null) 'role': role,
+          if (isActive != null) 'is_active': isActive,
+        },
+      );
+      final data = response.data;
+      if (response.status == 200 && data is Map && data['success'] == true) {
+        return Map<String, dynamic>.from(data);
+      }
+      return {
+        'success': false,
+        'error': (data is Map ? data['error']?.toString() : null) ??
+            'HTTP ${response.status}',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  /// Suspend or reactivate a school admin/owner/staff account via Edge Function.
+  static Future<Map<String, dynamic>> toggleUserActive({
+    required String userId,
+    required bool isActive,
+  }) async {
+    return updateUser(userId: userId, isActive: isActive);
+  }
+
+  /// Delete an admin, owner, or staff account via Edge Function (also kicks active sessions).
+  static Future<Map<String, dynamic>> deleteUser(String userId) async {
+    try {
+      final response = await _client.functions.invoke(
+        'manage-users',
+        body: {
+          'action': 'delete_user',
+          'user_id': userId,
+        },
+      );
+      final data = response.data;
+      if (response.status == 200 && data is Map && data['success'] == true) {
+        return {'success': true};
+      }
+      return {
+        'success': false,
+        'error': (data is Map ? data['error']?.toString() : null) ??
+            'HTTP ${response.status}',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  /// Kick all live/idle sessions for a specific user (admin, owner, or staff) from SaaS Console.
+  static Future<int> revokeUserSessions({
+    required String userId,
+    String reason = 'kicked_by_super_admin',
+  }) async {
+    final res = await _client.rpc(
+      'revoke_admin_session',
+      params: {
+        'p_user_id': userId,
+        'p_reason': reason,
+      },
+    );
+    if (res is Map && res['revoked_count'] is num) {
+      return (res['revoked_count'] as num).toInt();
+    }
+    return 0;
+  }
 }

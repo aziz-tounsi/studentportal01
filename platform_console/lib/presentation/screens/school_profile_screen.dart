@@ -14,6 +14,7 @@ import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
 import '../widgets/console_invoice_modal.dart';
 import '../widgets/console_school_credentials_modal.dart';
+import '../widgets/console_school_team_panel.dart';
 import '../widgets/console_sidebar.dart';
 import '../widgets/console_skeleton_loader.dart';
 
@@ -1161,6 +1162,18 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
                       _buildTabPill(1, 'Consommation IA', null, Icons.auto_awesome_outlined),
                       _buildTabPill(2, 'Utilisateurs', data.users.length, Icons.people_outline_rounded),
                       _buildTabPill(3, "Journal d'Activité", data.auditLogs.length, Icons.history_rounded),
+                      _buildTabPill(
+                        4,
+                        'Admins & Staff',
+                        data.users
+                            .where(
+                              (u) => const ['owner', 'admin', 'staff'].contains(
+                                (u['role'] ?? '').toString().toLowerCase(),
+                              ),
+                            )
+                            .length,
+                        Icons.admin_panel_settings_outlined,
+                      ),
                     ],
                   ),
                 ),
@@ -1177,6 +1190,11 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
               _buildAiTelemetryTab(data),
               _buildUsersTab(data),
               _buildAuditTab(data),
+              ConsoleSchoolTeamPanel(
+                school: data.school,
+                onTeamChanged: () =>
+                    ref.invalidate(schoolProfileDataProvider(widget.schoolId)),
+              ),
             ],
           ),
         ],

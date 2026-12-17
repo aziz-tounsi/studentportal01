@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/core_data_service.dart';
+import '../../presentation/providers/auth_provider.dart';
 import '../../presentation/providers/student_context_provider.dart';
 import '../../presentation/providers/announcements_provider.dart';
 import '../../presentation/providers/suggestions_provider.dart';
@@ -105,9 +106,10 @@ class StudentAISnapshot {
 
 /// Builds the complete student AI snapshot - resilient multi-strategy fetching.
 final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async {
+  final authState = ref.watch(authProvider);
   final supabase = Supabase.instance.client;
-  final userId = supabase.auth.currentUser?.id;
-  if (userId == null) {
+  final userId = authState.user?.id ?? supabase.auth.currentUser?.id;
+  if (authState.isLoading || !authState.isAuthenticated || userId == null) {
     return StudentAISnapshot(
       results: SemesterResults(subjects: [], totalCoefficient: 0),
       financialSummary: const StudentFinancialSummary(
@@ -183,26 +185,29 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   }
 
   // 2. School Info
+  final effectiveSchoolId = (ctx?.schoolId.isNotEmpty == true ? ctx!.schoolId : authState.user?.schoolId) ?? '';
   Map<String, dynamic>? schoolInfo;
-  if (ctx?.schoolId != null && ctx!.schoolId.isNotEmpty) {
+  if (effectiveSchoolId.isNotEmpty) {
     try {
       schoolInfo = await supabase
           .from('schools')
           .select('name, address, phone, email, logo_url')
-          .eq('id', ctx.schoolId)
+          .eq('id', effectiveSchoolId)
           .maybeSingle();
     } catch (_) {}
   }
 
-  // 3. Resolve Academic Year (Context first, fallback to is_current in academic_years)
+  // 3. Resolve Academic Year scoped strictly by this student's school_id
   String? academicYearId = ctx?.academicYearId;
-  if (academicYearId == null || academicYearId.isEmpty) {
+  if ((academicYearId == null || academicYearId.isEmpty) && effectiveSchoolId.isNotEmpty) {
     try {
       final yResp = await supabase
           .from('academic_years')
           .select('id')
+          .eq('school_id', effectiveSchoolId)
           .eq('is_current', true)
           .order('start_date', ascending: false)
+          .limit(1)
           .maybeSingle();
       academicYearId = yResp?['id'] as String?;
     } catch (_) {}
@@ -260,8 +265,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
     semId.isNotEmpty
         ? service.getResultsForStudentSemester(userId: userId, semesterId: semId)
         : Future.value(SemesterResults(subjects: [], totalCoefficient: 0)),
-    service.getPaymentsForStudent(userId),
-    _fetchDocuments(supabase, ctx?.classId),
+    service.getPaymentsForStudent(userId, schoolId: effectiveSchoolId),
+    _fetchDocuments(supabase, effectiveSchoolId, ctx?.classId),
   ]);
 
   List<TimetableSlotInfo> timetable = results[0] as List<TimetableSlotInfo>;
@@ -582,11 +587,12 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   try {
     classMessages = await ref.read(classMessagesProvider.future);
   } catch (_) {
-    if (ctx?.classId != null && ctx!.classId!.isNotEmpty) {
+    if (effectiveSchoolId.isNotEmpty && ctx?.classId != null && ctx!.classId!.isNotEmpty) {
       try {
         final resp = await supabase
-            .from('class_messages')
+            .from('announcements_class')
             .select()
+            .eq('school_id', effectiveSchoolId)
             .eq('class_id', ctx.classId!)
             .isFilter('deleted_at', null)
             .order('published_at', ascending: false)
@@ -636,12 +642,15 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
 /// Fetch school and class documents matching schema
 Future<List<Map<String, dynamic>>> _fetchDocuments(
   SupabaseClient supabase,
+  String schoolId,
   String? classId,
 ) async {
+  if (schoolId.isEmpty) return [];
   try {
     var query = supabase
         .from('documents')
-        .select('id, title, file_name, file_url, created_at, description, category');
+        .select('id, title, file_name, file_url, created_at, description, category')
+        .eq('school_id', schoolId);
     if (classId != null && classId.isNotEmpty) {
       query = query.or('class_id.eq.$classId,class_id.is.null');
     }

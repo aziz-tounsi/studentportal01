@@ -45,13 +45,15 @@ final absencesSemestersProvider = FutureProvider<List<Map<String, dynamic>>>((re
 List<SubjectAbsenceSummary>? getCachedAbsencesForScreen({
   String? enrollmentId,
   String? userId,
+  String? schoolId,
   required int semesterNumber,
 }) {
-  final cacheKey = 'absences_screen_${enrollmentId ?? 'default'}_$semesterNumber';
-  final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-      ?? (userId != null ? OfflineCacheService.instance.getListOfMaps('absences_screen_${userId}_$semesterNumber') : null)
-      ?? OfflineCacheService.instance.getListOfMaps('absences_screen_latest_$semesterNumber')
-      ?? OfflineCacheService.instance.getListOfMaps('absences_screen_latest');
+  if (userId == null || userId.isEmpty || enrollmentId == null || enrollmentId.isEmpty) {
+    return null;
+  }
+  final cacheKey =
+      'absences_screen_${schoolId ?? 's'}_${userId}_${enrollmentId}_$semesterNumber';
+  final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
   if (cached != null && cached.isNotEmpty) {
     return cached.map((s) => SubjectAbsenceSummary.fromJson(s)).toList();
   }
@@ -61,20 +63,25 @@ List<SubjectAbsenceSummary>? getCachedAbsencesForScreen({
 // Real absences provider - fetches from database
 final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>((ref, semesterNumber) async {
   final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return [];
+  }
+
+  final userId = authState.user!.id;
   final studentCtx = ref.watch(ctx.studentContextProvider).valueOrNull;
-  
-  final enrollmentId = authState.enrollment?.id 
-      ?? studentCtx?.enrollmentId 
-      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['id'] as String?)
-      ?? 'default';
-  final userId = authState.user?.id 
-      ?? studentCtx?.userId
-      ?? OfflineCacheService.instance.getMap('cached_user')?['id'] as String?;
-  final cacheKey = 'absences_screen_${enrollmentId}_$semesterNumber';
+  final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
+  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId;
+
+  if (enrollmentId == null || enrollmentId.isEmpty || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+
+  final cacheKey = 'absences_screen_${schoolId}_${userId}_${enrollmentId}_$semesterNumber';
 
   List<SubjectAbsenceSummary>? getCachedAbsences() => getCachedAbsencesForScreen(
     enrollmentId: enrollmentId,
     userId: userId,
+    schoolId: schoolId,
     semesterNumber: semesterNumber,
   );
 
@@ -84,17 +91,6 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
     if (cachedList != null && cachedList.isNotEmpty) return cachedList;
   }
 
-  if (!authState.isAuthenticated && studentCtx == null) {
-    debugPrint('absencesProvider: Not authenticated, checking cache');
-    final cachedList = getCachedAbsences();
-    if (cachedList != null) return cachedList;
-    return [];
-  }
-  
-  final studentCtxAsync = await ref.watch(ctx.studentContextProvider.future).timeout(
-    const Duration(seconds: 4),
-    onTimeout: () => null,
-  );
   final semesters = await ref.watch(absencesSemestersProvider.future).timeout(
     const Duration(seconds: 4),
     onTimeout: () => <Map<String, dynamic>>[],
@@ -109,16 +105,11 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
     return [];
   }
 
-  final schoolId = authState.user?.schoolId 
-      ?? studentCtxAsync?.schoolId 
-      ?? (OfflineCacheService.instance.getMap('cached_user')?['school_id'] as String?)
-      ?? authState.enrollment?.classInfo?.schoolId;
-  
   final semester = semesters.firstWhere(
     (s) => s['number'] == semesterNumber,
     orElse: () => <String, dynamic>{},
   );
-  
+
   final semesterId = semester['id'] as String?;
   if (semesterId == null) {
     debugPrint('absencesProvider: Semester $semesterNumber not found, checking cache');
@@ -152,7 +143,7 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
     String criticalMessage = 'Attention! Vous avez dépassé le seuil critique d\'absences.';
     String eliminationMessage = 'Vous avez été éliminé de la session principale des examens.';
     
-    if (schoolId != null) {
+    if (schoolId.isNotEmpty) {
       final thresholdResponse = await supabase
           .from('absence_thresholds')
           .select()
@@ -170,10 +161,8 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
       }
     }
     
-    final classId = studentCtxAsync?.classId 
-        ?? authState.enrollment?.classId 
-        ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['class_id'] as String?);
-    
+    final classId = studentCtx?.classId ?? authState.enrollment?.classId;
+
     if (classId == null || classId.isEmpty) {
       final cachedList = getCachedAbsences();
       if (cachedList != null) return cachedList;
@@ -262,7 +251,7 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
     List<Map<String, dynamic>> absenceRecords = [];
     try {
       dynamic resp;
-      if (enrollmentId.isNotEmpty && enrollmentId != 'default' && userId != null && userId.isNotEmpty) {
+      if (enrollmentId.isNotEmpty && enrollmentId != 'default' && userId.isNotEmpty) {
         resp = await supabase
             .from('absence_records')
             .select('subject_offering_id, hours_absent, student_id, enrollment_id, date, subject_offerings(id, subject_id, semester_id)')
@@ -274,7 +263,7 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
             .select('subject_offering_id, hours_absent, student_id, enrollment_id, date, subject_offerings(id, subject_id, semester_id)')
             .eq('enrollment_id', enrollmentId)
             .timeout(const Duration(seconds: 4));
-      } else if (userId != null && userId.isNotEmpty) {
+      } else if (userId.isNotEmpty) {
         resp = await supabase
             .from('absence_records')
             .select('subject_offering_id, hours_absent, student_id, enrollment_id, date, subject_offerings(id, subject_id, semester_id)')
@@ -392,20 +381,8 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
       OfflineCacheService.instance.setJson(
         cacheKey,
         summaries.map((s) => s.toJson()).toList(),
-      );
-      if (userId != null) {
-        OfflineCacheService.instance.setJson(
-          'absences_screen_${userId}_$semesterNumber',
-          summaries.map((s) => s.toJson()).toList(),
-        );
-      }
-      OfflineCacheService.instance.setJson(
-        'absences_screen_latest_$semesterNumber',
-        summaries.map((s) => s.toJson()).toList(),
-      );
-      OfflineCacheService.instance.setJson(
-        'absences_screen_latest',
-        summaries.map((s) => s.toJson()).toList(),
+        userId: userId,
+        schoolId: schoolId,
       );
     }
     ConnectivityService.instance.reportNetworkSuccess();
@@ -492,13 +469,9 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
     final isLocked = isSemesterLocked(selectedTrimester, semesters);
     final studentCtx = ref.watch(ctx.studentContextProvider).valueOrNull;
     final authState = ref.watch(authProvider);
-    final userId = authState.user?.id 
-        ?? studentCtx?.userId
-        ?? OfflineCacheService.instance.getMap('cached_user')?['id'] as String?;
-    final enrollmentId = authState.enrollment?.id 
-        ?? studentCtx?.enrollmentId 
-        ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['id'] as String?)
-        ?? 'default';
+    final userId = authState.user?.id ?? studentCtx?.userId;
+    final schoolId = authState.user?.schoolId ?? studentCtx?.schoolId;
+    final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
 
     return Material(
       type: MaterialType.transparency,
@@ -601,6 +574,7 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
                     final cached = getCachedAbsencesForScreen(
                       enrollmentId: enrollmentId,
                       userId: userId,
+                      schoolId: schoolId,
                       semesterNumber: selectedTrimester,
                     );
                     if (cached != null && cached.isNotEmpty) {

@@ -1,6 +1,7 @@
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'presentation/widgets/startup_pill_loader.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -14,9 +15,11 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/l10n/app_localizations.dart';
 import 'core/services/notification_service.dart';
+import 'core/services/tenant_session_cleanup.dart';
 import 'data/services/offline_cache_service.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/providers/locale_provider.dart';
+import 'presentation/providers/tenant_provider_invalidation.dart';
 import 'presentation/widgets/offline_indicator_banner.dart';
 import 'presentation/widgets/biometric_lock_overlay.dart';
 
@@ -73,6 +76,13 @@ void main() {
           },
         ),
       );
+
+      final bootUid = Supabase.instance.client.auth.currentSession?.user.id;
+      if (bootUid == null || bootUid.isEmpty) {
+        TenantSessionCleanup.purgeSyncForMismatch();
+      } else {
+        OfflineCacheService.instance.enforceSessionOwnerSync(bootUid);
+      }
 
       providerContainer = ProviderContainer();
 
@@ -194,6 +204,27 @@ class StudentPortalApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final locale = ref.watch(localeProvider);
 
+    ref.listen<(String?, String?, bool)>(
+      authProvider.select((s) => (s.user?.id, s.user?.schoolId, s.isAuthenticated)),
+      (previous, next) {
+        final prevUid = previous?.$1;
+        final nextUid = next.$1;
+        final prevSid = previous?.$2;
+        final nextSid = next.$2;
+        final prevAuth = previous?.$3 ?? false;
+        final nextAuth = next.$3;
+
+        final tenantChanged = (prevUid != nextUid && prevUid != null) ||
+            (prevSid != nextSid && prevSid != null) ||
+            (prevAuth && !nextAuth);
+
+        if (tenantChanged) {
+          TenantSessionCleanup.runMemoryResets();
+          invalidateAllTenantProviders(ref);
+        }
+      },
+    );
+
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: MaterialApp.router(
@@ -219,7 +250,13 @@ class StudentPortalApp extends ConsumerWidget {
             hasSession = Supabase.instance.client.auth.currentSession != null;
           } catch (_) {}
 
-          Widget body = child ?? const SizedBox.shrink();
+          final tenantKey = ValueKey(
+            'tenant_${authState.user?.id ?? 'anon'}_${authState.user?.schoolId ?? 'none'}',
+          );
+          Widget body = KeyedSubtree(
+            key: tenantKey,
+            child: child ?? const SizedBox.shrink(),
+          );
           final isAccessLocked = authState.isAuthenticated && authState.isAccessLocked;
           final awaitingStartupVerification =
               !isAccessLocked && (hasSession || authState.isAuthenticated) && !authState.accessVerified;
@@ -231,7 +268,7 @@ class StudentPortalApp extends ConsumerWidget {
               onSilentRefresh: () => ref.read(authProvider.notifier).checkAccessStatusSilently(),
             );
           } else if (awaitingStartupVerification) {
-            body = const _StartupAccessGuardScreen();
+            body = const StartupAccessGuardScreen();
           }
 
           return MediaQuery(
@@ -259,8 +296,8 @@ class StudentPortalApp extends ConsumerWidget {
   }
 }
 
-class _StartupAccessGuardScreen extends StatelessWidget {
-  const _StartupAccessGuardScreen();
+class StartupAccessGuardScreen extends StatelessWidget {
+  const StartupAccessGuardScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -270,25 +307,13 @@ class _StartupAccessGuardScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFDB0081).withValues(alpha: 0.22),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  width: 96,
-                  height: 96,
-                  fit: BoxFit.cover,
-                ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Image.asset(
+                'assets/images/app_logo.png',
+                width: 96,
+                height: 96,
+                fit: BoxFit.cover,
               ),
             ),
             const SizedBox(height: 18),
@@ -302,14 +327,7 @@ class _StartupAccessGuardScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFDB0081)),
-              ),
-            ),
+            const StartupPillLoader(),
           ],
         ),
       ),

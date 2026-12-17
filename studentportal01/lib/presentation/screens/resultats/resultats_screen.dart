@@ -19,8 +19,12 @@ final resultsRepositoryProvider = Provider<StudentResultsRepository>((ref) {
   return StudentResultsRepository(Supabase.instance.client);
 });
 
-// Current enrollment provider
+// Current enrollment provider - scoped by authenticated userId & schoolId
 final currentEnrollmentProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
+  final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return null;
+  }
   final repo = ref.watch(resultsRepositoryProvider);
   return repo.getCurrentEnrollment();
 });
@@ -45,6 +49,11 @@ final resultatsSemesterProvider = StateProvider<int>((ref) => 1);
 final resultatsRefreshingProvider = StateProvider<bool>((ref) => false);
 
 final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((ref, semesterNumber) async {
+  final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return [];
+  }
+
   try {
     final allSemesters = await ref.watch(ctx.semestersProvider.future);
     if (isSemesterLocked(semesterNumber, allSemesters)) {
@@ -52,23 +61,37 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
     }
   } catch (_) {}
 
-  List<SubjectGradesSummary>? getCachedGrades() {
-    final cached = OfflineCacheService.instance.getListOfMaps('cached_grades_sem_$semesterNumber');
-    if (cached != null && cached.isNotEmpty) {
-      try {
-        return cached.map((m) => SubjectGradesSummary.fromJson(m)).toList();
-      } catch (_) {}
+  final userId = authState.user!.id;
+  final schoolId = authState.user!.schoolId ?? '';
+  final preEnrollmentId = authState.enrollment?.id;
+
+  List<SubjectGradesSummary>? getCachedGrades(String? enrollmentId, String? semesterId) {
+    final keys = <String>[
+      if (enrollmentId != null && enrollmentId.isNotEmpty && semesterId != null && semesterId.isNotEmpty)
+        'cached_grades_${userId}_${schoolId}_${enrollmentId}_$semesterId',
+      if (enrollmentId != null && enrollmentId.isNotEmpty)
+        'cached_grades_sem_${userId}_${enrollmentId}_$semesterNumber',
+    ];
+    for (final key in keys) {
+      final cached = OfflineCacheService.instance.getListOfMaps(key);
+      if (cached != null && cached.isNotEmpty) {
+        try {
+          return cached.map((m) => SubjectGradesSummary.fromJson(m)).toList();
+        } catch (_) {}
+      }
     }
     return null;
   }
 
   if (ConnectivityService.instance.isOffline) {
-    final cached = getCachedGrades();
+    final cached = getCachedGrades(preEnrollmentId, null);
     if (cached != null) return cached;
   }
 
+  String? resolvedEnrollmentId = preEnrollmentId;
+  String? resolvedSemesterId;
+
   try {
-    final authState = ref.watch(authProvider);
     final studentCtx = await ref.watch(ctx.studentContextProvider.future).timeout(
       const Duration(seconds: 4),
       onTimeout: () => null,
@@ -81,25 +104,29 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
       const Duration(seconds: 4),
       onTimeout: () => <Map<String, dynamic>>[],
     );
-    
-    final enrollmentId = studentCtx?.enrollmentId 
-        ?? enrollment?['id'] as String? 
-        ?? authState.enrollment?.id 
-        ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['id'] as String?)
-        ?? 'default';
-    
+
+    resolvedEnrollmentId = studentCtx?.enrollmentId
+        ?? enrollment?['id'] as String?
+        ?? authState.enrollment?.id;
+    if (resolvedEnrollmentId == null || resolvedEnrollmentId.isEmpty) {
+      return [];
+    }
+
     // Find the semester by number
     final semester = semesters.firstWhere(
       (s) => s['number'] == semesterNumber,
       orElse: () => <String, dynamic>{},
     );
-    
-    final semesterId = (semester['id'] as String?) ?? '$semesterNumber';
-    
+
+    resolvedSemesterId = semester['id'] as String?;
+    if (resolvedSemesterId == null || resolvedSemesterId.isEmpty) {
+      return getCachedGrades(resolvedEnrollmentId, null) ?? [];
+    }
+
     final repo = ref.watch(resultsRepositoryProvider);
     final grades = await repo.getStudentGrades(
-      enrollmentId: enrollmentId,
-      semesterId: semesterId,
+      enrollmentId: resolvedEnrollmentId,
+      semesterId: resolvedSemesterId,
       semesterNumber: semesterNumber,
     );
     if (grades.isNotEmpty) return grades;
@@ -107,7 +134,7 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
     debugPrint('gradesProvider error: $e');
   }
 
-  return getCachedGrades() ?? [];
+  return getCachedGrades(resolvedEnrollmentId, resolvedSemesterId) ?? [];
 });
 
 // ignore: unused_element

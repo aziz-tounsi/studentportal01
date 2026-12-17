@@ -271,20 +271,13 @@ serve(async (req) => {
       }
     }
 
-    // Resilient fallback 2: Default to first active school
     if (!schoolId) {
-      const { data: defaultSchool } = await adminClient
-        .from('schools')
-        .select('id, name')
-        .eq('is_active', true)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      if (defaultSchool) {
-        schoolId = defaultSchool.id;
-        schoolName = defaultSchool.name;
-      }
+      return new Response(
+        JSON.stringify({
+          error: "Aucun établissement actif n'est associé à ce compte élève.",
+        }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     schoolName = schoolName ?? 'Établissement';
@@ -351,13 +344,18 @@ serve(async (req) => {
 
       const className = (enrollment?.classes as any)?.name ?? 'Classe non assignée';
 
-      const { data: grades } = await adminClient
-        .from('grades')
-        .select('grade_value, status, components:grade_components(name, weight_percent, offerings:subject_offerings(subjects:subjects(name, code)))')
-        .eq('school_id', schoolId)
-        .not('grade_value', 'is', null)
-        .order('created_at', { ascending: false })
-        .limit(10);
+      let grades: any[] | null = [];
+      if (enrollment?.id) {
+        const { data: gData } = await adminClient
+          .from('grades')
+          .select('grade_value, status, components:grade_components(name, weight_percent, offerings:subject_offerings(subjects:subjects(name, code)))')
+          .eq('school_id', schoolId)
+          .eq('enrollment_id', enrollment.id)
+          .not('grade_value', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        grades = gData;
+      }
 
       const gradesSummary = (grades || [])
         .map((g: any) => {

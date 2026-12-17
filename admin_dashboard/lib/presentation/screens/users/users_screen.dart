@@ -1216,26 +1216,38 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                         SizedBox(
                           width: cols.actionsW,
                           child: Center(
-                            child: PopupMenuButton<String>(
-                              icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
-                              tooltip: 'Actions',
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              elevation: 8,
-                              offset: const Offset(-160, 40),
-                              onSelected: (action) => _handleRowAction(action, u),
-                              itemBuilder: (ctx) => [
-                                _buildPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
-                                _buildPopupItem('edit', Icons.edit_outlined, 'Modifier', const Color(0xFF655DD5)),
-                                _buildPopupItem('reset_password', Icons.lock_reset_outlined, 'Réinitialiser mot de passe', AppColors.textSecondary),
-                                _buildPopupItem(
-                                  'archive',
-                                  u.isActive ? Icons.pause_circle_outline_rounded : Icons.check_circle_outline_rounded,
-                                  u.isActive ? 'Suspendre' : 'Activer',
-                                  u.isActive ? AppColors.warning : AppColors.success,
-                                ),
-                                const PopupMenuDivider(),
-                                _buildPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
-                              ],
+                            child: Builder(
+                              builder: (ctx) {
+                                final callerRole = (ref.read(authProvider).user?.role ?? 'staff').toLowerCase();
+                                final targetRole = u.role.toLowerCase();
+                                final isProtectedAdmin = targetRole == 'owner' || targetRole == 'admin' || targetRole == 'super_admin';
+                                final isStaffLocked = callerRole == 'staff' && (isProtectedAdmin || targetRole == 'staff');
+                                final canManageTarget = callerRole == 'super_admin' ||
+                                    (!isProtectedAdmin && !isStaffLocked);
+                                return PopupMenuButton<String>(
+                                  icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
+                                  tooltip: 'Actions',
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  elevation: 8,
+                                  offset: const Offset(-160, 40),
+                                  onSelected: (action) => _handleRowAction(action, u),
+                                  itemBuilder: (ctx) => [
+                                    _buildPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
+                                    if (canManageTarget) ...[
+                                      _buildPopupItem('edit', Icons.edit_outlined, 'Modifier', const Color(0xFF655DD5)),
+                                      _buildPopupItem('reset_password', Icons.lock_reset_outlined, 'Réinitialiser mot de passe', AppColors.textSecondary),
+                                      _buildPopupItem(
+                                        'archive',
+                                        u.isActive ? Icons.pause_circle_outline_rounded : Icons.check_circle_outline_rounded,
+                                        u.isActive ? 'Suspendre' : 'Activer',
+                                        u.isActive ? AppColors.warning : AppColors.success,
+                                      ),
+                                      const PopupMenuDivider(),
+                                      _buildPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
+                                    ],
+                                  ],
+                                );
+                              },
                             ),
                           ),
                         ),

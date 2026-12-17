@@ -7,14 +7,15 @@ import '../../core/config/school_context.dart';
 import '../../core/services/admin_session_service.dart';
 import '../../core/utils/error_messages.dart';
 import '../../data/models/user_model.dart';
+import '../../data/services/backup_service.dart';
 import '../../data/services/school_data_seeder.dart';
 
 final authProvider = NotifierProvider<AuthNotifier, AdminAuthState>(AuthNotifier.new);
 
-typedef AuthTenantKey = ({bool isAuthenticated, String? userId, String? schoolId});
+typedef AuthTenantKey = ({bool isAuthenticated, String? userId, String? schoolId, int dataEpoch});
 
-/// Tenant identity key watched by school-scoped providers so switching accounts
-/// or schools automatically rebuilds cached state without requiring a page reload.
+/// Tenant identity key watched by school-scoped providers so switching accounts,
+/// switching schools, or restoring a backup automatically rebuilds cached state.
 final authTenantProvider = Provider<AuthTenantKey>((ref) {
   return ref.watch(
     authProvider.select(
@@ -22,6 +23,7 @@ final authTenantProvider = Provider<AuthTenantKey>((ref) {
         isAuthenticated: s.isAuthenticated,
         userId: s.user?.id,
         schoolId: s.user?.schoolId,
+        dataEpoch: s.dataEpoch,
       ),
     ),
   );
@@ -36,6 +38,7 @@ class AdminAuthState {
   final String? schoolSubscriptionStatus;
   final bool schoolIsActive;
   final bool accessVerified;
+  final int dataEpoch;
 
   bool get isSchoolSuspended =>
       !schoolIsActive ||
@@ -51,6 +54,7 @@ class AdminAuthState {
     this.schoolSubscriptionStatus,
     this.schoolIsActive = true,
     this.accessVerified = false,
+    this.dataEpoch = 0,
   });
 
   AdminAuthState copyWith({
@@ -63,6 +67,7 @@ class AdminAuthState {
     String? schoolSubscriptionStatus,
     bool? schoolIsActive,
     bool? accessVerified,
+    int? dataEpoch,
   }) {
     return AdminAuthState(
       isLoading: isLoading ?? this.isLoading,
@@ -74,6 +79,7 @@ class AdminAuthState {
           schoolSubscriptionStatus ?? this.schoolSubscriptionStatus,
       schoolIsActive: schoolIsActive ?? this.schoolIsActive,
       accessVerified: accessVerified ?? this.accessVerified,
+      dataEpoch: dataEpoch ?? this.dataEpoch,
     );
   }
 }
@@ -108,10 +114,27 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   Future<void>? _loadUserDataFuture;
   Future<bool>? _checkStatusFuture;
   DateTime? _lastRevocationVerifyAt;
+  DateTime? _lastBackupScheduleCheckAt;
   String? _pendingAuthError;
   bool _pendingAccessDenied = false;
   bool _forceNewTrackedSession = false;
   int _authEpoch = 0;
+
+  void _maybeRunDueBackup(String? schoolId) {
+    if (schoolId == null || schoolId.isEmpty) return;
+    final now = DateTime.now();
+    if (_lastBackupScheduleCheckAt != null &&
+        now.difference(_lastBackupScheduleCheckAt!) < const Duration(minutes: 15)) {
+      return;
+    }
+    _lastBackupScheduleCheckAt = now;
+    unawaited(BackupService.checkAndRunScheduledBackup(schoolId));
+  }
+
+  /// Forces school-scoped Riverpod providers to reload (e.g. after full DB restore).
+  void bumpDataEpoch() {
+    state = state.copyWith(dataEpoch: state.dataEpoch + 1);
+  }
 
   void _disposeWatchers() {
     _authEpoch++;
@@ -711,6 +734,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
             ),
           ),
         );
+        _maybeRunDueBackup(user.schoolId);
       }
     } catch (e) {
       if (_isStaleAuth(epoch, userId)) return;

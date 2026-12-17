@@ -6,6 +6,7 @@ import '../../core/localization/console_translations.dart';
 import '../../core/theme/console_theme.dart';
 import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
+import '../widgets/startup_pill_loader.dart';
 
 class ConsoleLoginScreen extends ConsumerStatefulWidget {
   const ConsoleLoginScreen({super.key});
@@ -395,14 +396,7 @@ class _ConsoleSplashLoading extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: Color(0xFFFF1F5A),
-              ),
-            ),
+            const StartupPillLoader(),
           ],
         ),
       ),

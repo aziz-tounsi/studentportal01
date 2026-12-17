@@ -81,16 +81,16 @@ class AbsenceDetailData {
 
 final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>((ref, offeringId) async {
   final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return null;
+  }
   final studentCtx = ref.watch(studentContextProvider).valueOrNull;
-  final enrollmentId = authState.enrollment?.id 
-      ?? studentCtx?.enrollmentId
-      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['id'] as String?)
-      ?? 'default';
-  final userId = authState.user?.id 
-      ?? studentCtx?.userId
-      ?? (OfflineCacheService.instance.getMap('cached_user')?['id'] as String?);
+  final userId = authState.user!.id;
+  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId ?? '';
+  final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
+  if (enrollmentId == null || enrollmentId.isEmpty) return null;
 
-  final cacheKey = 'cached_absence_detail_$offeringId';
+  final cacheKey = 'cached_absence_detail_${userId}_${schoolId}_${enrollmentId}_$offeringId';
   final supabase = Supabase.instance.client;
 
   try {
@@ -164,7 +164,7 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
     }
 
     dynamic recordsResponse;
-    if (enrollmentId.isNotEmpty && enrollmentId != 'default' && userId != null && userId.isNotEmpty) {
+    if (enrollmentId.isNotEmpty && enrollmentId != 'default' && userId.isNotEmpty) {
       recordsResponse = await supabase
           .from('absence_records')
           .select('''
@@ -200,7 +200,7 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
           ''')
           .eq('enrollment_id', enrollmentId)
           .order('date', ascending: true);
-    } else if (userId != null && userId.isNotEmpty) {
+    } else if (userId.isNotEmpty) {
       recordsResponse = await supabase
           .from('absence_records')
           .select('''
@@ -272,7 +272,12 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
       scheduledDays: scheduledDays,
     );
 
-    await OfflineCacheService.instance.setJson(cacheKey, detailData.toJson());
+    await OfflineCacheService.instance.setJson(
+      cacheKey,
+      detailData.toJson(),
+      userId: userId,
+      schoolId: schoolId.isNotEmpty ? schoolId : null,
+    );
     ConnectivityService.instance.reportNetworkSuccess();
     return detailData;
   } catch (e) {

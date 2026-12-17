@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/course_model.dart';
 import '../../data/repositories/course_repository.dart';
 
+import 'auth_provider.dart';
+
 // Course Repository Provider
 final courseRepositoryProvider = Provider<CourseRepository>((ref) {
   return CourseRepository();
@@ -11,6 +13,10 @@ final courseRepositoryProvider = Provider<CourseRepository>((ref) {
 // Courses List Provider with filters
 final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
   (ref, filter) async {
+    final auth = ref.watch(authProvider);
+    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+      return [];
+    }
     final repository = ref.watch(courseRepositoryProvider);
     return repository.fetchCourses(
       subject: filter.subject,
@@ -19,6 +25,9 @@ final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
       hasAttachments: filter.hasAttachments,
       orderBy: filter.orderBy,
       ascending: filter.ascending,
+      userId: auth.user!.id,
+      schoolId: auth.user!.schoolId,
+      classId: auth.enrollment?.classId,
     );
   },
 );
@@ -26,26 +35,54 @@ final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
 // Single Course Provider
 final courseDetailProvider = FutureProvider.family<CourseModel?, String>(
   (ref, courseId) async {
+    final auth = ref.watch(authProvider);
+    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+      return null;
+    }
     final repository = ref.watch(courseRepositoryProvider);
-    return repository.fetchCourseById(courseId);
+    return repository.fetchCourseById(
+      courseId,
+      userId: auth.user!.id,
+      schoolId: auth.user!.schoolId,
+    );
   },
 );
 
 // Subjects Provider (for filter dropdown)
 final subjectsProvider = FutureProvider<List<String>>((ref) async {
+  final auth = ref.watch(authProvider);
+  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    return [];
+  }
   final repository = ref.watch(courseRepositoryProvider);
-  return repository.fetchSubjects();
+  return repository.fetchSubjects(
+    userId: auth.user!.id,
+    schoolId: auth.user!.schoolId,
+    classId: auth.enrollment?.classId,
+  );
 });
 
 // Teachers Provider (for filter dropdown)
 final teachersProvider = FutureProvider<List<String>>((ref) async {
+  final auth = ref.watch(authProvider);
+  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    return [];
+  }
   final repository = ref.watch(courseRepositoryProvider);
-  return repository.fetchTeacherNames();
+  return repository.fetchTeacherNames(
+    userId: auth.user!.id,
+    schoolId: auth.user!.schoolId,
+    classId: auth.enrollment?.classId,
+  );
 });
 
 // Course Count Provider
 final courseCountProvider = FutureProvider.family<int, CoursesFilter>(
   (ref, filter) async {
+    final auth = ref.watch(authProvider);
+    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+      return 0;
+    }
     final repository = ref.watch(courseRepositoryProvider);
     return repository.getCourseCount(
       subject: filter.subject,
@@ -90,9 +127,13 @@ final coursesFilterProvider = StateNotifierProvider<CoursesFilterNotifier, Cours
 
 // Filtered Courses Provider (uses current filter state)
 final filteredCoursesProvider = FutureProvider<List<CourseModel>>((ref) async {
+  final auth = ref.watch(authProvider);
+  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    return [];
+  }
   final filter = ref.watch(coursesFilterProvider);
   final repository = ref.watch(courseRepositoryProvider);
-  
+
   return repository.fetchCourses(
     subject: filter.subject,
     teacherName: filter.teacherName,
@@ -100,6 +141,9 @@ final filteredCoursesProvider = FutureProvider<List<CourseModel>>((ref) async {
     hasAttachments: filter.hasAttachments,
     orderBy: filter.orderBy,
     ascending: filter.ascending,
+    userId: auth.user!.id,
+    schoolId: auth.user!.schoolId,
+    classId: auth.enrollment?.classId,
   );
 });
 

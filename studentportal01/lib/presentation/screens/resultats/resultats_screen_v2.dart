@@ -14,6 +14,7 @@ import '../../widgets/locked_semester_card.dart';
 import '../../widgets/empty_state_glass_card.dart';
 import '../../../data/services/offline_cache_service.dart';
 
+import '../../providers/auth_provider.dart';
 import '../../providers/student_context_provider.dart' show studentContextProvider, semestersProvider;
 // Import providers from the original file
 import 'resultats_screen.dart' show gradesProvider, resultatsSemesterProvider, resultatsRefreshingProvider;
@@ -190,7 +191,14 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
                 },
                 loading: () => const ResultatsCardsSkeleton(),
                 error: (error, stack) {
-                  final cached = OfflineCacheService.instance.getListOfMaps('cached_grades_sem_$selectedSemester');
+                  final auth = ref.read(authProvider);
+                  final uid = auth.user?.id;
+                  final eid = auth.enrollment?.id;
+                  final cached = (uid != null && eid != null)
+                      ? OfflineCacheService.instance.getListOfMaps(
+                          'cached_grades_sem_${uid}_${eid}_$selectedSemester',
+                        )
+                      : null;
                   if (cached != null && cached.isNotEmpty) {
                     try {
                       final cachedGrades = cached.map((m) => SubjectGradesSummary.fromJson(m)).toList();

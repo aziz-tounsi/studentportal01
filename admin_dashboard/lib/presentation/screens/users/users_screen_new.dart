@@ -10,6 +10,7 @@ import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/niveau_helper.dart';
 import '../../../core/utils/pagination_helper.dart';
 import '../../../data/models/user_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../providers/curriculum_provider.dart';
 import '../../providers/undo_redo_provider.dart';
@@ -1659,6 +1660,12 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
 
   // ====================== ACTIONS POPUP MENU ======================
   Widget _buildActionsMenu(BuildContext context, UserModel u) {
+    final callerRole = (ref.read(authProvider).user?.role ?? 'staff').toLowerCase();
+    final targetRole = u.role.toLowerCase();
+    final isProtectedAdmin = targetRole == 'owner' || targetRole == 'admin' || targetRole == 'super_admin';
+    final isStaffLocked = callerRole == 'staff' && (isProtectedAdmin || targetRole == 'staff');
+    final canManageTarget = callerRole == 'super_admin' || (!isProtectedAdmin && !isStaffLocked);
+
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_horiz_rounded, size: 20, color: AppColors.textTertiary),
       padding: EdgeInsets.zero,
@@ -1697,62 +1704,64 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             ],
           ),
         ),
-        PopupMenuItem(
-          value: 'edit',
-          child: Row(
-            children: [
-              Icon(Icons.edit_outlined, size: 18, color: AppColors.textSecondary),
-              const SizedBox(width: 10),
-              const Text('Modifier', style: TextStyle(fontSize: 13)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'reset_password',
-          child: Row(
-            children: [
-              Icon(Icons.lock_reset_rounded, size: 18, color: AppColors.textSecondary),
-              const SizedBox(width: 10),
-              const Text('Réinitialiser mot de passe', style: TextStyle(fontSize: 13)),
-            ],
-          ),
-        ),
-        if (u.isActive)
+        if (canManageTarget) ...[
           PopupMenuItem(
-            value: 'toggle_status',
+            value: 'edit',
             child: Row(
               children: [
-                const Icon(Icons.pause_circle_outline_rounded, size: 18, color: AppColors.warning),
+                Icon(Icons.edit_outlined, size: 18, color: AppColors.textSecondary),
                 const SizedBox(width: 10),
-                Text(
-                  u.role == 'student' ? 'Suspendre' : 'Désactiver',
-                  style: const TextStyle(fontSize: 13, color: AppColors.warning),
-                ),
-              ],
-            ),
-          )
-        else
-          PopupMenuItem(
-            value: 'toggle_status',
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle_outline_rounded, size: 18, color: AppColors.success),
-                const SizedBox(width: 10),
-                const Text('Activer', style: TextStyle(fontSize: 13, color: AppColors.success)),
+                const Text('Modifier', style: TextStyle(fontSize: 13)),
               ],
             ),
           ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: [
-              const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
-              const SizedBox(width: 10),
-              const Text('Supprimer', style: TextStyle(fontSize: 13, color: AppColors.error)),
-            ],
+          PopupMenuItem(
+            value: 'reset_password',
+            child: Row(
+              children: [
+                Icon(Icons.lock_reset_rounded, size: 18, color: AppColors.textSecondary),
+                const SizedBox(width: 10),
+                const Text('Réinitialiser mot de passe', style: TextStyle(fontSize: 13)),
+              ],
+            ),
           ),
-        ),
+          if (u.isActive)
+            PopupMenuItem(
+              value: 'toggle_status',
+              child: Row(
+                children: [
+                  const Icon(Icons.pause_circle_outline_rounded, size: 18, color: AppColors.warning),
+                  const SizedBox(width: 10),
+                  Text(
+                    u.role == 'student' ? 'Suspendre' : 'Désactiver',
+                    style: const TextStyle(fontSize: 13, color: AppColors.warning),
+                  ),
+                ],
+              ),
+            )
+          else
+            PopupMenuItem(
+              value: 'toggle_status',
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle_outline_rounded, size: 18, color: AppColors.success),
+                  const SizedBox(width: 10),
+                  const Text('Activer', style: TextStyle(fontSize: 13, color: AppColors.success)),
+                ],
+              ),
+            ),
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: 'delete',
+            child: Row(
+              children: [
+                const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
+                const SizedBox(width: 10),
+                const Text('Supprimer', style: TextStyle(fontSize: 13, color: AppColors.error)),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

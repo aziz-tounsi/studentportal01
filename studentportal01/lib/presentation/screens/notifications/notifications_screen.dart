@@ -7,7 +7,7 @@ import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import 'package:shimmer/shimmer.dart';
+import '../../widgets/skeleton_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../providers/announcements_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -984,11 +984,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.network(
-                firstImageUrl,
+              SkeletonNetworkImage(
+                imageUrl: firstImageUrl,
                 fit: BoxFit.cover,
                 width: double.infinity,
                 height: 160,
+                placeholderHeight: 160,
+                showPlaceholderIcon: true,
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: Colors.grey[100],
                   child: Column(
@@ -1004,18 +1006,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                     ],
                   ),
                 ),
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Shimmer.fromColors(
-                    baseColor: const Color(0xFFE2E8F0),
-                    highlightColor: const Color(0xFFF8FAFC),
-                    child: Container(
-                      width: double.infinity,
-                      height: 180,
-                      color: Colors.white,
-                    ),
-                  );
-                },
               ),
               // Gradient overlay at bottom
               Positioned(
@@ -1391,22 +1381,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                 ),
                 child: Stack(
                   children: [
-                    Image.network(
-                      url,
+                    SkeletonNetworkImage(
+                      imageUrl: url,
                       fit: BoxFit.cover,
                       width: double.infinity,
-                      loadingBuilder: (context, child, loadingProgress) {
-                        if (loadingProgress == null) return child;
-                        return Shimmer.fromColors(
-                          baseColor: const Color(0xFFE2E8F0),
-                          highlightColor: const Color(0xFFF8FAFC),
-                          child: Container(
-                            height: 80,
-                            width: double.infinity,
-                            color: Colors.white,
-                          ),
-                        );
-                      },
+                      placeholderHeight: 110,
+                      borderRadius: BorderRadius.circular(12),
+                      showPlaceholderIcon: true,
                       errorBuilder: (context, error, stackTrace) => Container(
                         height: 60,
                         color: Colors.grey[100],
@@ -1557,22 +1538,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         onTap: () => _showImageViewer([url], 0),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: Image.network(
-            url,
+          child: SkeletonNetworkImage(
+            imageUrl: url,
             fit: BoxFit.cover,
             width: double.infinity,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return Shimmer.fromColors(
-                baseColor: const Color(0xFFE2E8F0),
-                highlightColor: const Color(0xFFF8FAFC),
-                child: Container(
-                  height: 200,
-                  width: double.infinity,
-                  color: Colors.white,
-                ),
-              );
-            },
+            placeholderHeight: 200,
+            borderRadius: BorderRadius.circular(16),
+            showPlaceholderIcon: true,
             errorBuilder: (context, error, stackTrace) => Container(
               height: 100,
               decoration: BoxDecoration(

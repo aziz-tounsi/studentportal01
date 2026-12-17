@@ -7,6 +7,8 @@ import 'auth_provider.dart';
 class BackupState {
   final bool isLoading;
   final bool isCreatingBackup;
+  final bool isRestoring;
+  final String? restoringBackupId;
   final List<BackupItem> backups;
   final BackupConfig config;
   final String? errorMessage;
@@ -15,6 +17,8 @@ class BackupState {
   BackupState({
     this.isLoading = false,
     this.isCreatingBackup = false,
+    this.isRestoring = false,
+    this.restoringBackupId,
     this.backups = const [],
     BackupConfig? config,
     this.errorMessage,
@@ -24,24 +28,35 @@ class BackupState {
   BackupState copyWith({
     bool? isLoading,
     bool? isCreatingBackup,
+    bool? isRestoring,
+    String? restoringBackupId,
     List<BackupItem>? backups,
     BackupConfig? config,
     String? errorMessage,
     String? successMessage,
     bool clearMessages = false,
+    bool clearRestoringId = false,
   }) {
     return BackupState(
       isLoading: isLoading ?? this.isLoading,
       isCreatingBackup: isCreatingBackup ?? this.isCreatingBackup,
+      isRestoring: isRestoring ?? this.isRestoring,
+      restoringBackupId: clearRestoringId
+          ? null
+          : (restoringBackupId ?? this.restoringBackupId),
       backups: backups ?? this.backups,
       config: config ?? this.config,
       errorMessage: clearMessages ? null : (errorMessage ?? this.errorMessage),
-      successMessage: clearMessages ? null : (successMessage ?? this.successMessage),
+      successMessage: clearMessages
+          ? null
+          : (successMessage ?? this.successMessage),
     );
   }
 }
 
-final backupProvider = NotifierProvider<BackupNotifier, BackupState>(BackupNotifier.new);
+final backupProvider = NotifierProvider<BackupNotifier, BackupState>(
+  BackupNotifier.new,
+);
 
 class BackupNotifier extends Notifier<BackupState> {
   @override
@@ -63,7 +78,7 @@ class BackupNotifier extends Notifier<BackupState> {
     if (currentUserId == null) return null;
 
     try {
-      final userResp = await SupabaseConfig.adminClient
+      final userResp = await SupabaseConfig.client
           .from('users')
           .select('school_id')
           .eq('id', currentUserId)
@@ -82,31 +97,32 @@ class BackupNotifier extends Notifier<BackupState> {
     }
 
     try {
-      // 1. Instantly load previous backups and config without blocking
-      final backups = await BackupService.getBackups(schoolId);
-      final config = await BackupService.getBackupConfig(schoolId);
-
+      final overview = await BackupService.loadOverview(schoolId);
       state = state.copyWith(
         isLoading: false,
-        backups: backups,
-        config: config,
+        backups: overview.backups,
+        config: overview.config,
       );
 
-      // 2. Perform schedule check asynchronously in background
+      // Background check: execute scheduled backup if its due date passed
       Future.microtask(() async {
         try {
-          await BackupService.checkAndRunScheduledBackup(schoolId);
-          final freshBackups = await BackupService.getBackups(schoolId);
-          final freshConfig = await BackupService.getBackupConfig(schoolId);
-          state = state.copyWith(backups: freshBackups, config: freshConfig);
+          final ran = await BackupService.checkAndRunScheduledBackup(schoolId);
+          if (ran) {
+            final fresh = await BackupService.loadOverview(schoolId);
+            state = state.copyWith(
+              backups: fresh.backups,
+              config: fresh.config,
+            );
+          }
         } catch (e) {
-          debugPrint('[BackupNotifier] Background check error: $e');
+          debugPrint('[BackupNotifier] Background schedule check error: $e');
         }
       });
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Impossible de charger l\'historique des sauvegardes: $e',
+        errorMessage: 'Impossible de charger les sauvegardes : $e',
       );
     }
   }
@@ -126,24 +142,74 @@ class BackupNotifier extends Notifier<BackupState> {
     state = state.copyWith(isCreatingBackup: true, clearMessages: true);
     try {
       final newItem = await BackupService.createBackup(schoolId);
-      final updatedBackups = [newItem, ...state.backups.where((b) => b.id != newItem.id)];
-      final updatedConfig = BackupConfig(
-        cycle: state.config.cycle,
-        autoEnabled: state.config.autoEnabled,
-        lastBackupAt: newItem.createdAt,
-      );
+      final overview = await BackupService.loadOverview(schoolId);
 
       state = state.copyWith(
         isCreatingBackup: false,
-        backups: updatedBackups,
-        config: updatedConfig,
-        successMessage: 'Sauvegarde complète créée avec succès (${newItem.formattedSize}).',
+        backups: overview.backups.isNotEmpty
+            ? overview.backups
+            : [newItem, ...state.backups],
+        config: overview.config,
+        successMessage:
+            'Sauvegarde complète enregistrée sur Supabase (${newItem.formattedSize}).',
       );
       return true;
     } catch (e) {
       state = state.copyWith(
         isCreatingBackup: false,
-        errorMessage: 'Échec de la sauvegarde: $e',
+        errorMessage: 'Échec de la sauvegarde : $e',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> restoreBackup(BackupItem item) async {
+    final schoolId = await _resolveSchoolId();
+    if (schoolId == null) return false;
+
+    state = state.copyWith(
+      isRestoring: true,
+      restoringBackupId: item.id,
+      clearMessages: true,
+    );
+    try {
+      await BackupService.restoreBackup(item.id);
+      final overview = await BackupService.loadOverview(schoolId);
+
+      state = state.copyWith(
+        isRestoring: false,
+        clearRestoringId: true,
+        backups: overview.backups,
+        config: overview.config,
+        successMessage:
+            'Restauration terminée (${item.filename}). Un instantané de sécurité pré-restauration a aussi été conservé.',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isRestoring: false,
+        clearRestoringId: true,
+        errorMessage: 'Échec de la restauration : $e',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> deleteBackup(BackupItem item) async {
+    final schoolId = await _resolveSchoolId();
+    if (schoolId == null) return false;
+
+    state = state.copyWith(clearMessages: true);
+    try {
+      await BackupService.deleteBackup(item);
+      state = state.copyWith(
+        backups: state.backups.where((b) => b.id != item.id).toList(),
+        successMessage: 'Sauvegarde "${item.filename}" supprimée.',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Impossible de supprimer cette sauvegarde : $e',
       );
       return false;
     }
@@ -153,31 +219,59 @@ class BackupNotifier extends Notifier<BackupState> {
     final schoolId = await _resolveSchoolId();
     if (schoolId == null) return;
 
-    final updatedConfig = BackupConfig(
+    final optimistic = BackupConfig(
       cycle: newCycle,
       autoEnabled: state.config.autoEnabled,
       lastBackupAt: state.config.lastBackupAt,
+      nextBackupAt: state.config.nextBackupAt,
+      serverCronActive: state.config.serverCronActive,
     );
 
-    state = state.copyWith(config: updatedConfig);
-    await BackupService.saveBackupConfig(schoolId, updatedConfig);
+    state = state.copyWith(config: optimistic, clearMessages: true);
+    try {
+      final saved = await BackupService.saveBackupConfig(schoolId, optimistic);
+      state = state.copyWith(
+        config: saved,
+        successMessage:
+            'Fréquence mise à jour : ${saved.cycleLabel}.',
+      );
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Impossible d\'enregistrer la fréquence : $e',
+      );
+    }
   }
 
   Future<void> toggleAutoBackup(bool enabled) async {
     final schoolId = await _resolveSchoolId();
     if (schoolId == null) return;
 
-    final updatedConfig = BackupConfig(
+    final optimistic = BackupConfig(
       cycle: state.config.cycle,
       autoEnabled: enabled,
       lastBackupAt: state.config.lastBackupAt,
+      nextBackupAt: state.config.nextBackupAt,
+      serverCronActive: state.config.serverCronActive,
     );
 
-    state = state.copyWith(config: updatedConfig);
-    await BackupService.saveBackupConfig(schoolId, updatedConfig);
+    state = state.copyWith(config: optimistic, clearMessages: true);
+    try {
+      final saved = await BackupService.saveBackupConfig(schoolId, optimistic);
+      state = state.copyWith(config: saved);
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Impossible de modifier le mode automatique : $e',
+      );
+    }
   }
 
   Future<void> download(BackupItem item) async {
-    await BackupService.downloadBackup(item);
+    try {
+      await BackupService.downloadBackup(item);
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Impossible de télécharger cette sauvegarde : $e',
+      );
+    }
   }
 }

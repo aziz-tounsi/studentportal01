@@ -19,6 +19,7 @@ import '../../widgets/user_avatar.dart';
 import '../../widgets/admin_sort_dropdown.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/feedback_pill.dart';
+import '../../widgets/modern_animated_switch.dart';
 import 'professors_screen.dart' show professorsProvider;
 
 const _brand = Color(0xFF655DD5);
@@ -529,13 +530,13 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
-                  color: isVisibleInApp ? Colors.white : const Color(0xFFFFFBEB),
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isVisibleInApp
-                        ? AppColors.border.withValues(alpha: 0.6)
-                        : const Color(0xFFFCD34D),
+                    color: AppColors.border.withValues(alpha: 0.6),
                   ),
                   boxShadow: [
                     BoxShadow(
@@ -545,42 +546,25 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                     ),
                   ],
                 ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _toggleStudentAppVisibility,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isVisibleInApp
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            size: 16,
-                            color: isVisibleInApp
-                                ? const Color(0xFF059669)
-                                : const Color(0xFFD97706),
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            isVisibleInApp
-                                ? 'Visible sur l\'app'
-                                : 'Masqué sur l\'app',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: isVisibleInApp
-                                  ? const Color(0xFF059669)
-                                  : const Color(0xFFB45309),
-                            ),
-                          ),
-                        ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      isVisibleInApp ? 'Visible sur l\'app' : 'Masqué sur l\'app',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isVisibleInApp
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFF64748B),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    ModernAnimatedSwitch(
+                      value: isVisibleInApp,
+                      onChanged: (val) => _toggleStudentAppVisibility(val),
+                    ),
+                  ],
                 ),
               ),
               Container(
@@ -1026,36 +1010,22 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                   ),
                 ),
               ),
-              InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: _toggleStudentAppVisibility,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isVisibleInApp ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isVisibleInApp ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isVisibleInApp ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                        size: 13,
-                        color: isVisibleInApp ? const Color(0xFF059669) : const Color(0xFFD97706),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        isVisibleInApp ? 'Visible app' : 'Masqué app',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isVisibleInApp ? const Color(0xFF059669) : const Color(0xFFB45309),
-                        ),
-                      ),
-                    ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isVisibleInApp
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isVisibleInApp ? 'Visible' : 'Masqué',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isVisibleInApp
+                        ? const Color(0xFF059669)
+                        : const Color(0xFFB45309),
                   ),
                 ),
               ),

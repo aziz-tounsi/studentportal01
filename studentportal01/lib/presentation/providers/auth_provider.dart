@@ -9,6 +9,7 @@ import '../../data/models/user_model.dart';
 import '../../data/models/enrollment_model.dart';
 import '../../data/models/school_model.dart';
 import '../../core/services/connectivity_service.dart';
+import '../../core/services/tenant_session_cleanup.dart';
 import '../../data/services/offline_cache_service.dart';
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
@@ -124,10 +125,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
   void _init() {
     debugPrint('AuthNotifier: Initializing...');
 
-    // Immediately restore cached user:
-    // - If cached state was already locked, keep accessVerified=true so AccessLockedScreen shows instantly.
-    // - If cached state was unlocked, keep accessVerified=false until server check finishes so suspended users never see HomeScreen flash.
-    _loadCachedUserImmediately();
+    // Verify existing Supabase session UID BEFORE ever hydrating offline cache.
+    // Never load another user's or another school's cached identity on startup.
+    final initialSessionUid = _supabase.auth.currentSession?.user.id;
+    OfflineCacheService.instance.enforceSessionOwnerSync(initialSessionUid);
+    if (initialSessionUid == null) {
+      TenantSessionCleanup.purgeSyncForMismatch();
+    } else {
+      _loadCachedUserImmediately(expectedUserId: initialSessionUid);
+    }
 
     _supabase.auth.onAuthStateChange.listen(
       (data) {
@@ -137,35 +143,50 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
         if (event == AuthChangeEvent.initialSession) {
           if (session != null) {
+            OfflineCacheService.instance.enforceSessionOwnerSync(session.user.id);
             if (_initialLoadStartedUserId == session.user.id) {
               _initialLoadStartedUserId = null;
               return;
             }
-            _loadUserData(silent: state.isAccessLocked).then((_) {
+            final sameUser = state.user?.id == session.user.id;
+            _loadUserData(silent: sameUser && state.isAccessLocked).then((_) {
               _subscribeToUserChanges();
             });
           } else {
-            final cached = OfflineCacheService.instance.getMap('cached_user');
-            if (cached == null) {
-              debugPrint('AuthNotifier: No session on initialSession');
-              state = AuthState(isLoading: false, accessVerified: true);
-            } else {
-              state = state.copyWith(isLoading: false, accessVerified: true);
-            }
+            _initialLoadStartedUserId = null;
+            _unsubscribeFromUserChanges();
+            TenantSessionCleanup.purgeSyncForMismatch();
+            debugPrint('AuthNotifier: No session on initialSession');
+            state = AuthState(isLoading: false, accessVerified: true);
           }
         } else if (event == AuthChangeEvent.signedIn) {
           if (session != null) {
-            _loadUserData(silent: state.isAccessLocked).then((_) {
+            final switchedUser = state.user != null && state.user!.id != session.user.id;
+            if (switchedUser) {
+              _unsubscribeFromUserChanges();
+              state = AuthState(isLoading: true, accessVerified: false);
+            }
+            OfflineCacheService.instance.enforceSessionOwnerSync(session.user.id);
+            _loadUserData(silent: !switchedUser && state.isAccessLocked).then((_) {
               _subscribeToUserChanges();
             });
           }
         } else if (event == AuthChangeEvent.signedOut) {
+          final prevUid = state.user?.id;
           _initialLoadStartedUserId = null;
           _unsubscribeFromUserChanges();
           state = AuthState(accessVerified: true);
+          unawaited(
+            TenantSessionCleanup.purgeAccountData(
+              previousUserId: prevUid,
+              revokePushToken: false,
+            ),
+          );
         } else if (event == AuthChangeEvent.tokenRefreshed) {
           if (session != null) {
-            _loadUserData(silent: true).then((_) {
+            final switchedUser = state.user != null && state.user!.id != session.user.id;
+            OfflineCacheService.instance.enforceSessionOwnerSync(session.user.id);
+            _loadUserData(silent: !switchedUser).then((_) {
               _subscribeToUserChanges();
             });
           }
@@ -190,48 +211,70 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } else {
       Future.delayed(const Duration(seconds: 2), () {
         if (!state.accessVerified && _supabase.auth.currentSession == null) {
-          final cached = OfflineCacheService.instance.getMap('cached_user');
-          if (cached == null) {
-            debugPrint('AuthNotifier: Timeout waiting for session, marking as not authenticated');
-            state = AuthState(isLoading: false, accessVerified: true);
-          } else {
-            state = state.copyWith(isLoading: false, accessVerified: true);
-          }
+          TenantSessionCleanup.purgeSyncForMismatch();
+          debugPrint('AuthNotifier: Timeout waiting for session, marking as not authenticated');
+          state = AuthState(isLoading: false, accessVerified: true);
         }
       });
     }
   }
 
-  void _loadCachedUserImmediately() {
+  void _loadCachedUserImmediately({required String? expectedUserId}) {
+    if (expectedUserId == null || expectedUserId.isEmpty) return;
     try {
       final cachedUserMap = OfflineCacheService.instance.getMap('cached_user');
-      if (cachedUserMap != null) {
-        final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
-        final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
+      if (cachedUserMap == null) return;
 
-        final user = UserModel.fromJson(cachedUserMap);
-        final enrollment = cachedEnrollmentMap != null
-            ? EnrollmentModel.fromJson(cachedEnrollmentMap)
-            : null;
-        final school = cachedSchoolMap != null
-            ? SchoolModel.fromJson(cachedSchoolMap)
-            : null;
-        final cachedSchoolSuspended =
-            OfflineCacheService.instance.getBool('cached_school_suspended') ??
-            (school != null && (!school.isActive || school.isSuspended));
-        final isCachedLocked = cachedSchoolSuspended || user.isSuspended;
-
-        state = AuthState(
-          isLoading: !isCachedLocked,
-          isAuthenticated: true,
-          user: user,
-          enrollment: enrollment,
-          school: school,
-          schoolSuspended: cachedSchoolSuspended,
-          accessVerified: isCachedLocked,
-        );
-        debugPrint('AuthNotifier: Loaded cached user on startup: ${user.fullName}, locked=$isCachedLocked');
+      final user = UserModel.fromJson(cachedUserMap);
+      if (user.id != expectedUserId) {
+        debugPrint('AuthNotifier: Cached user ID mismatch (${user.id} != $expectedUserId) -> purging');
+        TenantSessionCleanup.purgeSyncForMismatch();
+        return;
       }
+
+      final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
+      final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
+
+      EnrollmentModel? enrollment;
+      if (cachedEnrollmentMap != null) {
+        final parsedEnr = EnrollmentModel.fromJson(cachedEnrollmentMap);
+        if (parsedEnr.userId == expectedUserId) {
+          enrollment = parsedEnr;
+        }
+      }
+
+      SchoolModel? school;
+      if (cachedSchoolMap != null) {
+        final parsedSchool = SchoolModel.fromJson(cachedSchoolMap);
+        if (user.schoolId == null ||
+            user.schoolId!.isEmpty ||
+            parsedSchool.id == user.schoolId) {
+          school = parsedSchool;
+        }
+      }
+
+      if (user.schoolId != null && user.schoolId!.isNotEmpty) {
+        OfflineCacheService.instance.enforceSessionOwnerSync(
+          expectedUserId,
+          schoolId: user.schoolId,
+        );
+      }
+
+      final cachedSchoolSuspended =
+          OfflineCacheService.instance.getBool('cached_school_suspended') ??
+          (school != null && (!school.isActive || school.isSuspended));
+      final isCachedLocked = cachedSchoolSuspended || user.isSuspended;
+
+      state = AuthState(
+        isLoading: !isCachedLocked,
+        isAuthenticated: true,
+        user: user,
+        enrollment: enrollment,
+        school: school,
+        schoolSuspended: cachedSchoolSuspended,
+        accessVerified: isCachedLocked,
+      );
+      debugPrint('AuthNotifier: Loaded verified cached user on startup: ${user.fullName}, locked=$isCachedLocked');
     } catch (e) {
       debugPrint('AuthNotifier: Error reading initial cached user: $e');
     }
@@ -422,15 +465,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   UserModel? _buildBaseUserForLock(String userId) {
-    if (state.user != null) return state.user;
+    if (state.user != null && state.user!.id == userId) return state.user;
     final cachedUserMap = OfflineCacheService.instance.getMap('cached_user');
-    if (cachedUserMap != null) {
+    if (cachedUserMap != null && cachedUserMap['id']?.toString() == userId) {
       try {
         return UserModel.fromJson(cachedUserMap);
       } catch (_) {}
     }
     final authUser = _supabase.auth.currentUser;
-    if (authUser == null) return null;
+    if (authUser == null || authUser.id != userId) return null;
     final meta = authUser.userMetadata ?? const <String, dynamic>{};
     return UserModel(
       id: userId,
@@ -457,19 +500,37 @@ class AuthNotifier extends StateNotifier<AuthState> {
             : baseUser.copyWith(isActive: false, accountStatus: 'paused_unpaid'));
 
     final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
-    final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
-    final cachedSchool = cachedSchoolMap != null
-        ? SchoolModel.fromJson(cachedSchoolMap)
-        : state.school;
+    EnrollmentModel? verifiedEnrollment =
+        (state.enrollment != null && state.enrollment!.userId == userId)
+            ? state.enrollment
+            : null;
+    if (verifiedEnrollment == null &&
+        cachedEnrollmentMap != null &&
+        cachedEnrollmentMap['user_id']?.toString() == userId) {
+      verifiedEnrollment = EnrollmentModel.fromJson(cachedEnrollmentMap);
+    }
 
-    state = state.copyWith(
+    final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
+    SchoolModel? verifiedSchool = (state.school != null &&
+            (lockedUser?.schoolId == null ||
+                state.school!.id == lockedUser!.schoolId))
+        ? state.school
+        : null;
+    if (verifiedSchool == null && cachedSchoolMap != null) {
+      final parsed = SchoolModel.fromJson(cachedSchoolMap);
+      if (lockedUser?.schoolId == null ||
+          lockedUser!.schoolId!.isEmpty ||
+          parsed.id == lockedUser.schoolId) {
+        verifiedSchool = parsed;
+      }
+    }
+
+    state = AuthState(
       isLoading: false,
       isAuthenticated: true,
-      user: lockedUser ?? state.user,
-      enrollment: cachedEnrollmentMap != null && state.enrollment == null
-          ? EnrollmentModel.fromJson(cachedEnrollmentMap)
-          : state.enrollment,
-      school: cachedSchool,
+      user: lockedUser,
+      enrollment: verifiedEnrollment,
+      school: verifiedSchool,
       errorMessage: null,
       accessDenied: false,
       schoolSuspended: schoolSuspended,
@@ -491,8 +552,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return;
     }
 
+    final switchingAccount = state.user != null && state.user!.id != userId;
+    if (switchingAccount) {
+      _unsubscribeFromUserChanges();
+      state = AuthState(isLoading: true, accessVerified: false);
+      await TenantSessionCleanup.purgeAccountData(
+        previousUserId: state.user?.id,
+        revokePushToken: false,
+      );
+    }
+
+    await OfflineCacheService.instance.bindSessionScope(
+      userId: userId,
+      schoolId: switchingAccount ? null : state.user?.schoolId,
+    );
+
     debugPrint('AuthProvider: Loading user data for $userId (silent=$silent)');
-    if (!silent && !state.isAccessLocked) {
+    if (!silent && !state.isAccessLocked && !switchingAccount) {
       state = state.copyWith(isLoading: true);
     }
 
@@ -600,40 +676,51 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
         debugPrint('AuthProvider: No user profile found for ID $userId (offline or RLS)');
         final cachedUserMap = OfflineCacheService.instance.getMap('cached_user');
-        if (cachedUserMap != null) {
+        if (cachedUserMap != null && cachedUserMap['id']?.toString() == userId) {
           final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
           final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
           final cachedUser = UserModel.fromJson(cachedUserMap);
-          final cachedSchool = cachedSchoolMap != null
-              ? SchoolModel.fromJson(cachedSchoolMap)
-              : state.school;
+
+          SchoolModel? cachedSchool;
+          if (cachedSchoolMap != null) {
+            final parsedSchool = SchoolModel.fromJson(cachedSchoolMap);
+            if (cachedUser.schoolId == null ||
+                cachedUser.schoolId!.isEmpty ||
+                parsedSchool.id == cachedUser.schoolId) {
+              cachedSchool = parsedSchool;
+            }
+          }
+
+          EnrollmentModel? cachedEnrollment;
+          if (cachedEnrollmentMap != null) {
+            final parsedEnr = EnrollmentModel.fromJson(cachedEnrollmentMap);
+            if (parsedEnr.userId == userId) {
+              cachedEnrollment = parsedEnr;
+            }
+          }
+
           final cachedSchoolSuspended =
               OfflineCacheService.instance.getBool('cached_school_suspended') ??
-              (cachedSchool != null && (!cachedSchool.isActive || cachedSchool.isSuspended)) ||
-              state.schoolSuspended;
+              (cachedSchool != null && (!cachedSchool.isActive || cachedSchool.isSuspended));
 
           // CRITICAL SECURITY GUARD:
           // If the student or school was already suspended, NEVER allow an offline fallback
           // to reactivate them into the app!
-          final wasLocked = state.isAccessLocked ||
-              cachedUser.isSuspended ||
-              cachedSchoolSuspended;
+          final wasLocked = cachedUser.isSuspended || cachedSchoolSuspended;
 
           final effectiveUser = wasLocked && !cachedUser.isSuspended
               ? cachedUser.copyWith(accountStatus: 'paused_unpaid', isActive: false)
               : cachedUser;
 
-          state = state.copyWith(
+          state = AuthState(
             isLoading: false,
             isAuthenticated: true,
             user: effectiveUser,
-            enrollment: cachedEnrollmentMap != null
-                ? EnrollmentModel.fromJson(cachedEnrollmentMap)
-                : state.enrollment,
+            enrollment: cachedEnrollment,
             school: cachedSchool,
             errorMessage: null,
             accessDenied: false,
-            schoolSuspended: wasLocked ? (cachedSchoolSuspended || state.schoolSuspended) : false,
+            schoolSuspended: wasLocked ? cachedSchoolSuspended : false,
             accessVerified: true,
           );
           ConnectivityService.instance.reportNetworkError('Server unreachable / offline');
@@ -663,9 +750,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (user.role != 'student') {
         // Non-student trying to access student app
         debugPrint('AuthProvider: User is not a student, role=${user.role}');
-        await _supabase.auth.signOut(scope: SignOutScope.local);
+        _unsubscribeFromUserChanges();
+        try {
+          await _supabase.auth.signOut(scope: SignOutScope.local);
+        } catch (_) {}
+        await TenantSessionCleanup.purgeAccountData(
+          previousUserId: userId,
+          revokePushToken: false,
+        );
         state = AuthState(
           accessDenied: true,
+          accessVerified: true,
           errorMessage: 'Access denied. This app is for students only. Please use the admin dashboard.',
         );
         return;
@@ -879,16 +974,33 @@ class AuthNotifier extends StateNotifier<AuthState> {
           ? user.copyWith(accountStatus: 'paused_unpaid', isActive: false)
           : user;
 
-      // Preserve cached school branding if direct query was blocked due to user suspension
-      if (school == null) {
+      // Preserve cached school branding ONLY if it belongs to effectiveUser.schoolId
+      if (school == null && effectiveUser.schoolId != null && effectiveUser.schoolId!.isNotEmpty) {
         final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
-        school = cachedSchoolMap != null
-            ? SchoolModel.fromJson(cachedSchoolMap)
-            : state.school;
+        if (cachedSchoolMap != null) {
+          final parsed = SchoolModel.fromJson(cachedSchoolMap);
+          if (parsed.id == effectiveUser.schoolId) {
+            school = parsed;
+          }
+        }
+        if (school == null &&
+            state.school != null &&
+            state.school!.id == effectiveUser.schoolId) {
+          school = state.school;
+        }
       }
-      enrollment ??= state.enrollment;
+      if (enrollment == null &&
+          state.enrollment != null &&
+          state.enrollment!.userId == effectiveUser.id) {
+        enrollment = state.enrollment;
+      }
 
-      state = state.copyWith(
+      await OfflineCacheService.instance.bindSessionScope(
+        userId: effectiveUser.id,
+        schoolId: effectiveUser.schoolId,
+      );
+
+      state = AuthState(
         isLoading: false,
         isAuthenticated: true,
         user: effectiveUser,
@@ -900,14 +1012,36 @@ class AuthNotifier extends StateNotifier<AuthState> {
         accessVerified: true,
       );
 
-      // Save to persistent offline cache
-      OfflineCacheService.instance.setJson('cached_user', effectiveUser.toJson());
-      OfflineCacheService.instance.setBool('cached_school_suspended', schoolSuspended);
+      // Save to identity-bound persistent offline cache
+      OfflineCacheService.instance.setJson(
+        'cached_user',
+        effectiveUser.toJson(),
+        userId: effectiveUser.id,
+        schoolId: effectiveUser.schoolId,
+      );
+      OfflineCacheService.instance.setBool(
+        'cached_school_suspended',
+        schoolSuspended,
+        userId: effectiveUser.id,
+        schoolId: effectiveUser.schoolId,
+      );
       if (enrollment != null) {
-        OfflineCacheService.instance.setJson('cached_enrollment', enrollment.toJson());
+        OfflineCacheService.instance.setJson(
+          'cached_enrollment',
+          enrollment.toJson(),
+          userId: effectiveUser.id,
+          schoolId: effectiveUser.schoolId,
+        );
+      } else {
+        OfflineCacheService.instance.remove('cached_enrollment');
       }
       if (school != null) {
-        OfflineCacheService.instance.setJson('cached_school', school.toJson());
+        OfflineCacheService.instance.setJson(
+          'cached_school',
+          school.toJson(),
+          userId: effectiveUser.id,
+          schoolId: effectiveUser.schoolId,
+        );
       }
       ConnectivityService.instance.reportNetworkSuccess();
 
@@ -923,52 +1057,70 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       ConnectivityService.instance.reportNetworkError(e);
 
-      // Offline / Server down fallback
+      // Offline / Server down fallback ONLY for matching authenticated userId
       final cachedUserMap = OfflineCacheService.instance.getMap('cached_user');
-      if (cachedUserMap != null) {
+      if (cachedUserMap != null && cachedUserMap['id']?.toString() == userId) {
         final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
         final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
         final cachedUser = UserModel.fromJson(cachedUserMap);
-        final cachedSchool = cachedSchoolMap != null
-            ? SchoolModel.fromJson(cachedSchoolMap)
-            : state.school;
+
+        SchoolModel? cachedSchool;
+        if (cachedSchoolMap != null) {
+          final parsed = SchoolModel.fromJson(cachedSchoolMap);
+          if (cachedUser.schoolId == null ||
+              cachedUser.schoolId!.isEmpty ||
+              parsed.id == cachedUser.schoolId) {
+            cachedSchool = parsed;
+          }
+        }
+        if (cachedSchool == null &&
+            state.school != null &&
+            cachedUser.schoolId != null &&
+            state.school!.id == cachedUser.schoolId) {
+          cachedSchool = state.school;
+        }
+
+        EnrollmentModel? cachedEnrollment;
+        if (cachedEnrollmentMap != null) {
+          final parsedEnr = EnrollmentModel.fromJson(cachedEnrollmentMap);
+          if (parsedEnr.userId == userId) {
+            cachedEnrollment = parsedEnr;
+          }
+        }
+        if (cachedEnrollment == null &&
+            state.enrollment != null &&
+            state.enrollment!.userId == userId) {
+          cachedEnrollment = state.enrollment;
+        }
+
         final cachedSchoolSuspended =
             OfflineCacheService.instance.getBool('cached_school_suspended') ??
-            (cachedSchool != null && (!cachedSchool.isActive || cachedSchool.isSuspended)) ||
-            state.schoolSuspended;
+            (cachedSchool != null && (!cachedSchool.isActive || cachedSchool.isSuspended));
 
-        // CRITICAL SECURITY GUARD:
-        // If the student or school was already suspended, NEVER allow an offline fallback
-        // to reactivate them into the app!
-        final wasLocked = state.isAccessLocked ||
-            cachedUser.isSuspended ||
-            cachedSchoolSuspended;
+        final wasLocked = cachedUser.isSuspended || cachedSchoolSuspended;
 
         final effectiveUser = wasLocked && !cachedUser.isSuspended
             ? cachedUser.copyWith(accountStatus: 'paused_unpaid', isActive: false)
             : cachedUser;
 
-        state = state.copyWith(
+        state = AuthState(
           isLoading: false,
           isAuthenticated: true,
           user: effectiveUser,
-          enrollment: cachedEnrollmentMap != null
-              ? EnrollmentModel.fromJson(cachedEnrollmentMap)
-              : state.enrollment,
+          enrollment: cachedEnrollment,
           school: cachedSchool,
           errorMessage: null,
           accessDenied: false,
-          schoolSuspended: wasLocked ? (cachedSchoolSuspended || state.schoolSuspended) : false,
+          schoolSuspended: wasLocked ? cachedSchoolSuspended : false,
           accessVerified: true,
         );
-        debugPrint('AuthProvider: Preserved session from offline cache after error (wasLocked=$wasLocked)');
+        debugPrint('AuthProvider: Preserved verified session from offline cache after error (wasLocked=$wasLocked)');
         return;
       }
 
-      state = state.copyWith(
+      state = AuthState(
         isLoading: false,
         isAuthenticated: false,
-        errorMessage: e.toString(),
         accessVerified: true,
       );
     }
@@ -1016,11 +1168,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String? selectedUserId,
   }) async {
     final cleaned = identifier.trim();
-    state = state.copyWith(
+    final previousUid = state.user?.id ?? _supabase.auth.currentUser?.id;
+    _unsubscribeFromUserChanges();
+    state = AuthState(
       isLoading: true,
+      isAuthenticated: false,
       errorMessage: null,
       accessDenied: false,
       accessVerified: false,
+    );
+    await TenantSessionCleanup.purgeAccountData(
+      previousUserId: previousUid,
+      revokePushToken: previousUid != null,
+      preserveDevicePreferences: true,
     );
 
     try {
@@ -1031,7 +1191,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           body: {
             'identifier': cleaned,
             'password': password,
-            if (selectedUserId != null) 'selected_user_id': selectedUserId,
+            'selected_user_id': ?selectedUserId,
           },
         );
 
@@ -1134,15 +1294,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> signOut({bool global = false}) async {
+    final prevUid = state.user?.id ?? _supabase.auth.currentUser?.id;
+    _initialLoadStartedUserId = null;
+    _unsubscribeFromUserChanges();
+    await TenantSessionCleanup.purgeAccountData(
+      previousUserId: prevUid,
+      revokePushToken: prevUid != null,
+      preserveDevicePreferences: true,
+    );
     try {
       await _supabase.auth.signOut(
         scope: global ? SignOutScope.global : SignOutScope.local,
       );
-    } catch (_) {}
-    try {
-      await OfflineCacheService.instance.clearAll();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
     } catch (_) {}
     state = AuthState(accessVerified: true);
   }

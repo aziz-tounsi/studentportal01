@@ -13,13 +13,13 @@ class StudentResultsRepository {
   /// Get current student's enrollment info
   Future<Map<String, dynamic>?> getCurrentEnrollment() async {
     final userId = _client.auth.currentUser?.id;
-    const cacheKey = 'cached_results_enrollment';
+    if (userId == null || userId.isEmpty) return null;
+    final schoolId = OfflineCacheService.instance.activeSchoolId ?? '';
+    final cacheKey = 'cached_results_enrollment_${schoolId}_$userId';
 
-    if (ConnectivityService.instance.isOffline || userId == null) {
-      final cached = OfflineCacheService.instance.getMap(cacheKey)
-          ?? OfflineCacheService.instance.getMap('cached_enrollment');
+    if (ConnectivityService.instance.isOffline) {
+      final cached = OfflineCacheService.instance.getMap(cacheKey);
       if (cached != null) return cached;
-      if (userId == null) return null;
     }
 
     try {
@@ -27,6 +27,7 @@ class StudentResultsRepository {
           .from('enrollments')
           .select('''
             id,
+            user_id,
             student_code,
             is_active,
             academic_year_id,
@@ -40,6 +41,7 @@ class StudentResultsRepository {
             classes (
               id,
               name,
+              school_id,
               niveau_id,
               section_id,
               niveaux (
@@ -62,7 +64,13 @@ class StudentResultsRepository {
           .timeout(const Duration(seconds: 4));
 
       if (response != null) {
-        await OfflineCacheService.instance.setJson(cacheKey, response);
+        final resSchoolId = (response['classes'] as Map?)?['school_id']?.toString() ?? schoolId;
+        await OfflineCacheService.instance.setJson(
+          cacheKey,
+          response,
+          userId: userId,
+          schoolId: resSchoolId.isNotEmpty ? resSchoolId : null,
+        );
         ConnectivityService.instance.reportNetworkSuccess();
         return response;
       }
@@ -80,7 +88,12 @@ class StudentResultsRepository {
             .maybeSingle()
             .timeout(const Duration(seconds: 4));
         if (response != null) {
-          await OfflineCacheService.instance.setJson(cacheKey, response);
+          await OfflineCacheService.instance.setJson(
+            cacheKey,
+            response,
+            userId: userId,
+            schoolId: schoolId.isNotEmpty ? schoolId : null,
+          );
           ConnectivityService.instance.reportNetworkSuccess();
           return response;
         }
@@ -89,24 +102,31 @@ class StudentResultsRepository {
       }
     }
 
-    // Offline / error fallback
-    final cached = OfflineCacheService.instance.getMap(cacheKey)
-        ?? OfflineCacheService.instance.getMap('cached_enrollment');
+    // Offline / error fallback strictly for current userId
+    final cached = OfflineCacheService.instance.getMap(cacheKey);
     if (cached != null) return cached;
     return null;
   }
 
   /// Get semesters for the current academic year
   Future<List<Map<String, dynamic>>> getSemesters(String academicYearId) async {
-    final cacheKey = 'cached_semesters_$academicYearId';
+    final schoolId = OfflineCacheService.instance.activeSchoolId ?? '';
+    final cacheKey = 'cached_semesters_${schoolId}_$academicYearId';
     try {
-      final response = await _client
+      var query = _client
           .from('semesters')
           .select()
-          .eq('academic_year_id', academicYearId)
-          .order('number');
+          .eq('academic_year_id', academicYearId);
+      if (schoolId.isNotEmpty) {
+        query = query.eq('school_id', schoolId);
+      }
+      final response = await query.order('number');
       final list = List<Map<String, dynamic>>.from(response);
-      await OfflineCacheService.instance.setJson(cacheKey, list);
+      await OfflineCacheService.instance.setJson(
+        cacheKey,
+        list,
+        schoolId: schoolId.isNotEmpty ? schoolId : null,
+      );
       ConnectivityService.instance.reportNetworkSuccess();
       return list;
     } catch (e) {
@@ -123,12 +143,18 @@ class StudentResultsRepository {
     required String semesterId,
     int? semesterNumber,
   }) async {
-    final cacheKey = 'cached_grades_${enrollmentId}_$semesterId';
+    final userId = _client.auth.currentUser?.id ?? OfflineCacheService.instance.activeUserId ?? '';
+    final schoolId = OfflineCacheService.instance.activeSchoolId ?? '';
+    if (userId.isEmpty || enrollmentId.isEmpty) return [];
+
+    final cacheKey = 'cached_grades_${userId}_${schoolId}_${enrollmentId}_$semesterId';
+    final semCacheKey = semesterNumber != null
+        ? 'cached_grades_sem_${userId}_${enrollmentId}_$semesterNumber'
+        : null;
 
     List<SubjectGradesSummary>? getCachedGrades() {
       final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-          ?? (semesterNumber != null ? OfflineCacheService.instance.getListOfMaps('cached_grades_sem_$semesterNumber') : null)
-          ?? OfflineCacheService.instance.getListOfMaps('cached_grades_latest');
+          ?? (semCacheKey != null ? OfflineCacheService.instance.getListOfMaps(semCacheKey) : null);
       if (cached != null && cached.isNotEmpty) {
         try {
           return cached.map((m) => SubjectGradesSummary.fromJson(m)).toList();
@@ -161,7 +187,7 @@ class StudentResultsRepository {
     final gradeLevelId = classData?['niveau_id'] ?? classData?['grade_level_id'];
     final sectionId = classData?['section_id'];
 
-    // 1. Resolve all semester IDs matching this semester number to support multi-year / migrated schemas
+    // 1. Resolve sibling semester IDs strictly within the same school_id
     final Set<String> targetSemesterIds = {semesterId};
     try {
       final semRow = await _client
@@ -170,10 +196,12 @@ class StudentResultsRepository {
           .eq('id', semesterId)
           .maybeSingle();
       final semNumber = semRow?['number'] as int?;
-      if (semNumber != null) {
+      final semSchoolId = semRow?['school_id']?.toString() ?? schoolId;
+      if (semNumber != null && semSchoolId.isNotEmpty) {
         final matchingRows = await _client
             .from('semesters')
             .select('id')
+            .eq('school_id', semSchoolId)
             .eq('number', semNumber);
         for (final r in (matchingRows as List)) {
           final id = r['id']?.toString();
@@ -379,17 +407,17 @@ class StudentResultsRepository {
       await OfflineCacheService.instance.setJson(
         cacheKey,
         result.map((s) => s.toJson()).toList(),
+        userId: userId,
+        schoolId: schoolId.isNotEmpty ? schoolId : null,
       );
-      if (semesterNumber != null) {
+      if (semCacheKey != null) {
         await OfflineCacheService.instance.setJson(
-          'cached_grades_sem_$semesterNumber',
+          semCacheKey,
           result.map((s) => s.toJson()).toList(),
+          userId: userId,
+          schoolId: schoolId.isNotEmpty ? schoolId : null,
         );
       }
-      await OfflineCacheService.instance.setJson(
-        'cached_grades_latest',
-        result.map((s) => s.toJson()).toList(),
-      );
     }
     ConnectivityService.instance.reportNetworkSuccess();
     return result;

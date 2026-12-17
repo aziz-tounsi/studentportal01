@@ -76,6 +76,7 @@ class SuggestionReply {
 /// Model for student suggestion
 class Suggestion {
   final String id;
+  final String? studentId;
   final String title;
   final String body;
   final String suggestionType;
@@ -89,6 +90,7 @@ class Suggestion {
 
   Suggestion({
     required this.id,
+    this.studentId,
     required this.title,
     required this.body,
     this.suggestionType = 'general',
@@ -108,6 +110,7 @@ class Suggestion {
   }) {
     return Suggestion(
       id: json['id']?.toString() ?? '',
+      studentId: json['student_id']?.toString(),
       title: json['title']?.toString() ?? json['subject']?.toString() ?? '',
       body: json['body']?.toString() ?? json['content']?.toString() ?? json['message']?.toString() ?? '',
       suggestionType: json['suggestion_type']?.toString() ?? 'general',
@@ -124,6 +127,7 @@ class Suggestion {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'student_id': studentId,
       'title': title,
       'body': body,
       'suggestion_type': suggestionType,
@@ -156,15 +160,14 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
   final supabase = Supabase.instance.client;
   final authState = ref.watch(authProvider);
 
-  final userId = authState.user?.id 
-      ?? supabase.auth.currentUser?.id 
-      ?? OfflineCacheService.instance.getMap('cached_user')?['id'] as String?;
+  final userId = authState.user?.id ?? supabase.auth.currentUser?.id;
+  final schoolId = authState.user?.schoolId;
 
-  if (userId == null) {
+  if (authState.isLoading || userId == null || userId.isEmpty) {
     return [];
   }
 
-  final cacheKey = 'suggestions_$userId';
+  final cacheKey = 'suggestions_${schoolId ?? 's'}_$userId';
 
   try {
     // Fetch suggestions
@@ -178,7 +181,12 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
     final suggestionIds = suggestions.map((s) => s['id']?.toString() ?? '').where((id) => id.isNotEmpty).toList();
 
     if (suggestionIds.isEmpty) {
-      await OfflineCacheService.instance.setJson(cacheKey, []);
+      await OfflineCacheService.instance.setJson(
+        cacheKey,
+        [],
+        userId: userId,
+        schoolId: schoolId,
+      );
       ConnectivityService.instance.reportNetworkSuccess();
       return [];
     }
@@ -230,16 +238,15 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
         )
         .toList();
 
-    // Persist to offline cache
+    // Persist strictly to scoped offline cache
     await OfflineCacheService.instance.setJson(
       cacheKey,
       results.map((s) => s.toJson()).toList(),
+      userId: userId,
+      schoolId: schoolId,
     );
-    await OfflineCacheService.instance.setJson(
-      'suggestions_latest',
-      results.map((s) => s.toJson()).toList(),
-    );
-    // Realtime subscription for suggestions and replies
+
+    // Realtime subscription scoped to this student
     RealtimeChannel? channel;
     try {
       channel = supabase
@@ -248,6 +255,11 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'suggestions',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'student_id',
+              value: userId,
+            ),
             callback: (_) {
               debugPrint('Realtime: suggestions table changed -> refreshing');
               ref.invalidateSelf();
@@ -278,12 +290,11 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
     debugPrint('suggestionsProvider error (offline?): $e');
     ConnectivityService.instance.reportNetworkError(e);
 
-    // Offline fallback from cache
-    final cached = OfflineCacheService.instance.getList(cacheKey) 
-        ?? OfflineCacheService.instance.getList('suggestions_latest');
+    final cached = OfflineCacheService.instance.getList(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       return cached
           .map((item) => Suggestion.fromCachedJson(Map<String, dynamic>.from(item as Map)))
+          .where((s) => s.studentId == userId)
           .toList();
     }
     return [];
@@ -411,7 +422,7 @@ final readSuggestionsCountProvider = Provider<int>((ref) {
 final readRepliedSuggestionsProvider =
     StateNotifierProvider<ReadRepliedSuggestionsNotifier, Set<String>>((ref) {
   final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? 'default_user';
+  final userId = authState.user?.id ?? '';
   return ReadRepliedSuggestionsNotifier(userId);
 });
 
@@ -420,13 +431,14 @@ class ReadRepliedSuggestionsNotifier extends StateNotifier<Set<String>> {
   static const _storagePrefix = 'read_replied_suggestions_';
 
   ReadRepliedSuggestionsNotifier(this.userId) : super({}) {
-    _loadFromCache();
-    if (userId.isNotEmpty && userId != 'default_user') {
+    if (userId.isNotEmpty) {
+      _loadFromCache();
       _syncRemote();
     }
   }
 
   void _loadFromCache() {
+    if (userId.isEmpty) return;
     try {
       final cachedList = OfflineCacheService.instance.getList('$_storagePrefix$userId');
       if (cachedList != null) {
@@ -438,7 +450,7 @@ class ReadRepliedSuggestionsNotifier extends StateNotifier<Set<String>> {
   }
 
   Future<void> _syncRemote() async {
-    if (userId.isEmpty || userId == 'default_user') return;
+    if (userId.isEmpty) return;
     try {
       final remoteIds = await StudentSeenService.fetchSeenIds(
         userId,

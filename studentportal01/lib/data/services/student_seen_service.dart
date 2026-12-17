@@ -214,14 +214,25 @@ class StudentSeenService {
     return result;
   }
 
-  /// Syncs any pending offline seen receipts to Supabase
+  /// Syncs any pending offline seen receipts belonging to the active user to Supabase
   static Future<void> syncPendingQueue() async {
     if (_isSyncing) return;
     _isSyncing = true;
     try {
-      final queue = _getPendingQueue();
+      String? activeUserId;
+      try {
+        activeUserId = Supabase.instance.client.auth.currentUser?.id;
+      } catch (_) {
+        return;
+      }
+      if (activeUserId == null || activeUserId.isEmpty) {
+        return;
+      }
+
+      final queue = _getPendingQueue()
+          .where((item) => item['user_id']?.toString() == activeUserId)
+          .toList();
       if (queue.isEmpty) {
-        _isSyncing = false;
         return;
       }
 
@@ -232,7 +243,7 @@ class StudentSeenService {
         final userId = item['user_id'] as String?;
         final itemType = item['item_type'] as String?;
         final itemId = item['item_id'] as String?;
-        if (userId != null && itemType != null && itemId != null) {
+        if (userId == activeUserId && itemType != null && itemId != null) {
           try {
             await Supabase.instance.client.from('student_seen_items').upsert({
               'student_id': userId,
@@ -250,12 +261,16 @@ class StudentSeenService {
 
       if (toRemove.isNotEmpty) {
         final currentQueue = _getPendingQueue();
-        currentQueue.removeWhere((item) => toRemove.any((r) =>
-            r['user_id'] == item['user_id'] &&
-            r['item_type'] == item['item_type'] &&
-            r['item_id'] == item['item_id']));
+        currentQueue.removeWhere((item) =>
+            item['user_id']?.toString() != activeUserId ||
+            toRemove.any((r) =>
+                r['user_id'] == item['user_id'] &&
+                r['item_type'] == item['item_type'] &&
+                r['item_id'] == item['item_id']));
         OfflineCacheService.instance.setJson(_pendingQueueKey, currentQueue);
       }
+    } catch (e) {
+      debugPrint('[StudentSeenService] syncPendingQueue note: $e');
     } finally {
       _isSyncing = false;
     }

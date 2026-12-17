@@ -332,30 +332,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          SizedBox(
-            height: 40,
-            child: OutlinedButton.icon(
-              onPressed: () => context.push('/settings/report-bug'),
-              icon: const Icon(Icons.bug_report_outlined, size: 16),
-              label: const Text('Signaler un bug'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFDC2626),
-                side: BorderSide(
-                  color: const Color(0xFFEF4444).withOpacity(0.35),
-                ),
-                backgroundColor: const Color(0xFFFEF2F2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -733,34 +709,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) {
     final currentUserId = authState.user?.id;
     final schoolId = authState.user?.schoolId;
+    final callerRole = (authState.user?.role ?? 'staff').toLowerCase();
+    final isSuperAdminCaller = callerRole == 'super_admin';
+    final isAdminOrOwnerCaller = callerRole == 'owner' || callerRole == 'admin';
+    final canManageTeam = isSuperAdminCaller || isAdminOrOwnerCaller;
 
     return _buildCardContainer(
-      title: 'Administrateurs de l\'établissement',
-      subtitle:
-          'Ajoutez ou gérez les comptes d\'accès au tableau de bord de votre école',
-      trailing: SizedBox(
-        height: 36,
-        child: ElevatedButton.icon(
-          onPressed: schoolId == null
-              ? null
-              : () => _showAddAdminDialog(context, schoolId),
-          icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
-          label: const Text('Ajouter un admin'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _brand,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+      title: 'Administrateurs & Staff de l\'établissement',
+      subtitle: callerRole == 'staff'
+          ? 'Rôle Staff : même accès au tableau de bord, sans possibilité de supprimer ou déconnecter un membre'
+          : 'Administrateur : peut ajouter/supprimer et déconnecter les comptes Staff. Seule la Console SaaS gère les comptes Administrateur.',
+      trailing: canManageTeam
+          ? SizedBox(
+              height: 36,
+              child: ElevatedButton.icon(
+                onPressed: schoolId == null
+                    ? null
+                    : () => _showAddAdminDialog(context, schoolId),
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                label: const Text('Ajouter un admin'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _brand,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            )
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Lecture seule (Staff)',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
+                ),
+              ),
             ),
-            textStyle: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ),
       children: [
         if (_loadingAdmins && _schoolAdmins.isEmpty)
           const Padding(
@@ -787,9 +784,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             final id = adm['id']?.toString() ?? '';
             final name = adm['full_name']?.toString() ?? 'Administrateur';
             final email = adm['email']?.toString() ?? '';
-            final role = adm['role']?.toString() ?? 'admin';
+            final role = (adm['role']?.toString() ?? 'admin').toLowerCase();
             final isSelf = id == currentUserId;
             final isOwner = role == 'owner';
+            final isStaffTarget = role == 'staff';
+            final canDeleteTarget = !isSelf &&
+                (isSuperAdminCaller || (isAdminOrOwnerCaller && isStaffTarget));
 
             return Column(
               children: [
@@ -812,12 +812,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           children: [
                             Row(
                               children: [
-                                Text(
-                                  name,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF1E293B),
+                                Flexible(
+                                  child: Text(
+                                    name,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF1E293B),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 if (isSelf) ...[
@@ -858,29 +861,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         decoration: BoxDecoration(
                           color: isOwner
                               ? _brand.withOpacity(0.08)
-                              : const Color(0xFFF8FAFC),
+                              : (isStaffTarget
+                                  ? const Color(0xFFFFFBEB)
+                                  : const Color(0xFFF8FAFC)),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: isOwner
                                 ? _brand.withOpacity(0.25)
-                                : const Color(0xFFE2E8F0),
+                                : (isStaffTarget
+                                    ? const Color(0xFFFDE68A)
+                                    : const Color(0xFFE2E8F0)),
                           ),
                         ),
                         child: Text(
                           isOwner
                               ? 'Propriétaire'
-                              : (role == 'staff' ? 'Staff' : 'Administrateur'),
+                              : (isStaffTarget ? 'Staff' : 'Administrateur'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: isOwner ? _brand : const Color(0xFF475569),
+                            color: isOwner
+                                ? _brand
+                                : (isStaffTarget
+                                    ? const Color(0xFFB45309)
+                                    : const Color(0xFF475569)),
                           ),
                         ),
                       ),
-                      if (!isSelf && !isOwner) ...[
+                      if (canDeleteTarget) ...[
                         const SizedBox(width: 8),
                         IconButton(
-                          tooltip: 'Supprimer cet accès',
+                          tooltip: isStaffTarget
+                              ? 'Supprimer & déconnecter ce compte Staff'
+                              : 'Supprimer cet accès',
                           icon: const Icon(
                             Icons.delete_outline_rounded,
                             size: 18,
@@ -888,6 +901,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           ),
                           onPressed: () =>
                               _confirmDeleteAdmin(context, id, name, schoolId!),
+                        ),
+                      ] else if (!isSelf && (isOwner || role == 'admin')) ...[
+                        const SizedBox(width: 8),
+                        Tooltip(
+                          message:
+                              'Protégé : seule la Console SaaS peut modifier, suspendre ou déconnecter un compte Administrateur.',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.admin_panel_settings_outlined,
+                                  size: 13,
+                                  color: Color(0xFF64748B),
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Console SaaS',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ],
@@ -1200,11 +1247,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         // Card 1: Configuration du cycle automatique
         _buildCardContainer(
           title: 'Cycle de sauvegarde automatique',
-          subtitle: 'Planifiez des instantanés réguliers stockés directement sur Supabase Storage',
+          subtitle:
+              'Instantanés complets automatiques dans Supabase (Base de données & Stockage), sans service externe requis',
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: backupState.config.autoEnabled ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
+              color: backupState.config.autoEnabled
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(100),
             ),
             child: Text(
@@ -1212,7 +1262,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: backupState.config.autoEnabled ? const Color(0xFF059669) : const Color(0xFF64748B),
+                color: backupState.config.autoEnabled
+                    ? const Color(0xFF059669)
+                    : const Color(0xFF64748B),
               ),
             ),
           ),
@@ -1223,25 +1275,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 children: [
                   Row(
                     children: [
-                      Expanded(
+                      const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Sauvegarde automatique régulière',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFF1E293B)),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: Color(0xFF1E293B),
+                              ),
                             ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Effectue automatiquement une copie complète de la base de données et des applications',
-                              style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                            SizedBox(height: 4),
+                            Text(
+                              'Capture automatiquement le tableau de bord et l\'application élève (élèves, notes, paiements, classes, emplois...)',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
                           ],
                         ),
                       ),
                       ModernAnimatedSwitch(
                         value: backupState.config.autoEnabled,
-                        onChanged: (val) => backupNotifier.toggleAutoBackup(val),
+                        onChanged: (val) =>
+                            backupNotifier.toggleAutoBackup(val),
                       ),
                     ],
                   ),
@@ -1250,40 +1310,84 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      Expanded(
+                      const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Fréquence du cycle de sauvegarde',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFF1E293B)),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: Color(0xFF1E293B),
+                              ),
                             ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Sélectionnez l\'intervalle entre chaque capture complète',
-                              style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                            SizedBox(height: 4),
+                            Text(
+                              'Sélectionnez la durée exacte entre chaque sauvegarde automatique',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
                           ],
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: DropdownButtonHideUnderline(
                           child: DropdownButton<String>(
-                            value: backupState.config.cycle,
+                            value: const [
+                              '6h',
+                              '12h',
+                              'daily',
+                              'weekly',
+                              'monthly',
+                            ].contains(backupState.config.cycle)
+                                ? backupState.config.cycle
+                                : 'daily',
                             borderRadius: BorderRadius.circular(12),
                             dropdownColor: Colors.white,
                             elevation: 4,
-                            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: Color(0xFF64748B)),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                            icon: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 20,
+                              color: Color(0xFF64748B),
+                            ),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1E293B),
+                            ),
                             items: const [
-                              DropdownMenuItem(value: 'daily', child: Text('Quotidienne (Chaque jour)')),
-                              DropdownMenuItem(value: 'weekly', child: Text('Hebdomadaire (Chaque semaine)')),
-                              DropdownMenuItem(value: 'monthly', child: Text('Mensuelle (Chaque mois)')),
+                              DropdownMenuItem(
+                                value: '6h',
+                                child: Text('Toutes les 6 heures'),
+                              ),
+                              DropdownMenuItem(
+                                value: '12h',
+                                child: Text('Toutes les 12 heures'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'daily',
+                                child: Text('Quotidienne (Chaque jour)'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'weekly',
+                                child: Text('Hebdomadaire (Chaque semaine)'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'monthly',
+                                child: Text('Mensuelle (Chaque mois)'),
+                              ),
                             ],
                             onChanged: (val) {
                               if (val != null) backupNotifier.updateCycle(val);
@@ -1303,7 +1407,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         // Card 2: Sauvegarde manuelle immédiate
         _buildCardContainer(
           title: 'Sauvegarde manuelle immédiate',
-          subtitle: 'Déclenchez instantanément une sauvegarde complète de toutes les données',
+          subtitle:
+              'Créez instantanément un point de restauration complet dans Supabase',
           children: [
             Padding(
               padding: const EdgeInsets.all(24),
@@ -1320,65 +1425,83 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: const Color(0xFFDDD6FE)),
                         ),
-                        child: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF6D4CF6), size: 22),
+                        child: const Icon(
+                          Icons.cloud_upload_rounded,
+                          color: Color(0xFF6D4CF6),
+                          size: 22,
+                        ),
                       ),
                       const SizedBox(width: 14),
-                      Expanded(
+                      const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Instant Snapshot complet',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF1E293B)),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                color: Color(0xFF1E293B),
+                              ),
                             ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Exporte tous les élèves, professeurs, classes, notes, paiements et présences dans un fichier JSON vérifié.',
-                              style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                            SizedBox(height: 2),
+                            Text(
+                              'Sauvegarde toutes les tables (élèves, comptes Auth, professeurs, classes, notes, paiements, présences, annonces, emplois) pour restauration en 1 clic.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 16),
                       ElevatedButton.icon(
-                        onPressed: backupState.isCreatingBackup
-                            ? null
-                            : () async {
-                                final ok = await backupNotifier.triggerManualBackup();
-                                if (ok && context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: const Row(
-                                        children: [
-                                          Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Sauvegarde complète créée et archivée sur Supabase !'),
-                                        ],
-                                      ),
-                                      backgroundColor: const Color(0xFF059669),
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                    ),
-                                  );
-                                }
-                              },
+                        onPressed:
+                            (backupState.isCreatingBackup ||
+                                    backupState.isRestoring)
+                                ? null
+                                : () async {
+                                    final ok =
+                                        await backupNotifier
+                                            .triggerManualBackup();
+                                    if (ok && context.mounted) {
+                                      FeedbackPill.showSuccess(
+                                        context,
+                                        'Sauvegarde complète créée et stockée sur Supabase !',
+                                      );
+                                    }
+                                  },
                         icon: backupState.isCreatingBackup
                             ? const SizedBox(
                                 width: 16,
                                 height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
                               )
                             : const Icon(Icons.backup_rounded, size: 18),
                         label: Text(
-                          backupState.isCreatingBackup ? 'Sauvegarde en cours...' : 'Sauvegarder maintenant',
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                          backupState.isCreatingBackup
+                              ? 'Sauvegarde en cours...'
+                              : 'Sauvegarder maintenant',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF6D4CF6),
                           foregroundColor: Colors.white,
                           elevation: 2,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                       ),
                     ],
@@ -1394,12 +1517,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 18),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: Color(0xFF059669),
+                            size: 18,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               backupState.successMessage!,
-                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF065F46), fontWeight: FontWeight.w500),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF065F46),
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                         ],
@@ -1417,12 +1548,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626), size: 18),
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: Color(0xFFDC2626),
+                            size: 18,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               backupState.errorMessage!,
-                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF991B1B), fontWeight: FontWeight.w500),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF991B1B),
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                         ],
@@ -1436,13 +1575,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ),
         const SizedBox(height: 18),
 
-        // Card 3: Historique et téléchargement des sauvegardes
+        // Card 3: Historique, Restauration & Téléchargement
         _buildCardContainer(
-          title: 'Historique des sauvegardes',
-          subtitle: 'Liste des instantanés conservés sur Supabase avec possibilité de téléchargement local',
+          title: 'Historique & Restauration des sauvegardes',
+          subtitle:
+              'Restaurez à tout moment l\'ensemble de vos données (Dashboard + App Élève) à partir d\'un instantané',
           trailing: Text(
             '${backupState.backups.length} sauvegarde(s)',
-            style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: Color(0xFF64748B),
+              fontWeight: FontWeight.w600,
+            ),
           ),
           children: [
             if (backupState.isLoading)
@@ -1463,17 +1607,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           color: Color(0xFFF1F5F9),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.cloud_off_rounded, color: Color(0xFF94A3B8), size: 28),
+                        child: const Icon(
+                          Icons.cloud_off_rounded,
+                          color: Color(0xFF94A3B8),
+                          size: 28,
+                        ),
                       ),
                       const SizedBox(height: 12),
                       const Text(
                         'Aucune sauvegarde enregistrée',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Color(0xFF334155)),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: Color(0xFF334155),
+                        ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Cliquez sur "Sauvegarder maintenant" pour créer votre premier instantané.',
-                        style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                        'Cliquez sur "Sauvegarder maintenant" pour créer votre premier point de restauration.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ],
                   ),
@@ -1484,10 +1639,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: backupState.backups.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
                 itemBuilder: (context, index) {
                   final bkp = backupState.backups[index];
-                  return _buildBackupRow(context, bkp, backupNotifier);
+                  return _buildBackupRow(
+                    context,
+                    bkp,
+                    backupState,
+                    backupNotifier,
+                  );
                 },
               ),
           ],
@@ -1498,12 +1659,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   Widget _buildBackupOverviewCard(BackupState state) {
     final lastDate = state.config.lastBackupAt != null
-        ? DateFormat('dd/MM/yyyy HH:mm', 'fr_FR').format(state.config.lastBackupAt!)
+        ? DateFormat('dd/MM/yyyy HH:mm', 'fr_FR')
+            .format(state.config.lastBackupAt!.toLocal())
         : (state.backups.isNotEmpty ? state.backups.first.formattedDate : 'Jamais');
 
-    final cycleLabel = state.config.cycle == 'daily'
-        ? 'Quotidienne'
-        : (state.config.cycle == 'weekly' ? 'Hebdomadaire' : 'Mensuelle');
+    final nextDate = state.config.autoEnabled && state.config.nextBackupAt != null
+        ? DateFormat('dd/MM/yyyy HH:mm', 'fr_FR')
+            .format(state.config.nextBackupAt!.toLocal())
+        : null;
+
+    final cycleLabel = state.config.cycleLabel;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1514,41 +1679,72 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
       child: Row(
         children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F3FF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.shield_outlined,
+              color: Color(0xFF6D4CF6),
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 16),
           Expanded(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.shield_outlined, color: Color(0xFF475569), size: 26),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Protection & Sauvegarde des Données',
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Protection, Sauvegarde & Restauration des Données',
+                      style: TextStyle(
+                        color: Color(0xFF1E293B),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: state.config.serverCronActive
+                            ? const Color(0xFFECFDF5)
+                            : const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        state.config.serverCronActive
+                            ? 'Planificateur serveur pg_cron actif'
+                            : '100% natif Supabase (aucun abonnement requis)',
                         style: TextStyle(
-                          color: Color(0xFF1E293B),
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          fontSize: 16,
+                          color: state.config.serverCronActive
+                              ? const Color(0xFF059669)
+                              : const Color(0xFF2563EB),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Dernière sauvegarde : $lastDate • Cycle : $cycleLabel • ${state.backups.length} instantané${state.backups.length > 1 ? 's' : ''}',
-                        style: const TextStyle(
-                          color: Color(0xFF64748B),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Dernière sauvegarde : $lastDate • Cycle : $cycleLabel'
+                  '${nextDate != null ? ' • Prochaine : $nextDate' : ''}'
+                  ' • ${state.backups.length} instantané${state.backups.length > 1 ? 's' : ''}',
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -1559,7 +1755,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Widget _buildBackupRow(BuildContext context, BackupItem bkp, BackupNotifier notifier) {
+  Widget _buildBackupRow(
+    BuildContext context,
+    BackupItem bkp,
+    BackupState state,
+    BackupNotifier notifier,
+  ) {
+    final isThisRestoring =
+        state.isRestoring && state.restoringBackupId == bkp.id;
+    final busy = state.isRestoring || state.isCreatingBackup;
+    final summaryText = bkp.summaryLine;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       child: Row(
@@ -1568,64 +1774,282 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
+              color: bkp.triggerType == 'pre_restore'
+                  ? const Color(0xFFFFFBEB)
+                  : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.insert_drive_file_outlined, color: Color(0xFF64748B), size: 20),
+            child: Icon(
+              bkp.triggerType == 'pre_restore'
+                  ? Icons.safety_check_outlined
+                  : Icons.storage_rounded,
+              color: bkp.triggerType == 'pre_restore'
+                  ? const Color(0xFFD97706)
+                  : const Color(0xFF64748B),
+              size: 20,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        bkp.filename,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Color(0xFF1E293B)),
+                    Text(
+                      bkp.filename,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: Color(0xFF1E293B),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFECFDF5),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Text(
                         'Réussie',
-                        style: TextStyle(color: Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          color: Color(0xFF059669),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: bkp.triggerType == 'scheduled'
+                            ? const Color(0xFFF5F3FF)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        bkp.triggerLabel,
+                        style: TextStyle(
+                          color: bkp.triggerType == 'scheduled'
+                              ? const Color(0xFF6D4CF6)
+                              : const Color(0xFF475569),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${bkp.formattedDate} • Taille : ${bkp.formattedSize}',
+                  '${bkp.formattedDate} • Taille : ${bkp.formattedSize}'
+                  '${summaryText.isNotEmpty ? ' • $summaryText' : ''}'
+                  '${bkp.restoredAt != null ? ' • Restaurée le ${DateFormat('dd/MM HH:mm', 'fr_FR').format(bkp.restoredAt!.toLocal())}' : ''}',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          ElevatedButton.icon(
-            onPressed: () => notifier.download(bkp),
-            icon: const Icon(Icons.download_rounded, size: 16),
-            label: const Text('Télécharger', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFF8FAFC),
-              foregroundColor: const Color(0xFF1E293B),
-              elevation: 0,
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+          const SizedBox(width: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _confirmRestoreBackup(context, bkp, notifier),
+                icon: isThisRestoring
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.restore_rounded, size: 16),
+                label: Text(
+                  isThisRestoring ? 'Restauration...' : 'Restaurer',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF6D4CF6),
+                  backgroundColor: const Color(0xFFF5F3FF),
+                  side: const BorderSide(color: Color(0xFFDDD6FE)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: busy ? null : () => notifier.download(bkp),
+                icon: const Icon(Icons.download_rounded, size: 16),
+                label: const Text(
+                  'Télécharger',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF8FAFC),
+                  foregroundColor: const Color(0xFF1E293B),
+                  elevation: 0,
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Supprimer cet instantané',
+                onPressed: busy
+                    ? null
+                    : () => _confirmDeleteBackup(context, bkp, notifier),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: Color(0xFF94A3B8),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmRestoreBackup(
+    BuildContext context,
+    BackupItem bkp,
+    BackupNotifier notifier,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.restore_rounded, color: Color(0xFF6D4CF6), size: 22),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Restaurer cette sauvegarde ?',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Toutes les données de votre établissement (élèves, comptes, classes, notes, paiements, absences, emplois du temps, annonces) seront restaurées exactement à l\'état du ${bkp.formattedDate}.\n\nUne sauvegarde automatique de sécurité de votre état actuel sera enregistrée juste avant la restauration.',
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.45,
+              color: Color(0xFF475569),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.restore_rounded, size: 16),
+              label: const Text('Restaurer maintenant'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6D4CF6),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final success = await notifier.restoreBackup(bkp);
+    if (!mounted) return;
+    if (success) {
+      ref.read(authProvider.notifier).bumpDataEpoch();
+      final sid = ref.read(authProvider).user?.schoolId;
+      if (sid != null) {
+        _loadSchoolAdmins(sid, force: true);
+      }
+      FeedbackPill.showSuccess(
+        context,
+        'Base de données restaurée ! Vos applications sont à jour.',
+      );
+    } else {
+      FeedbackPill.showError(
+        context,
+        ref.read(backupProvider).errorMessage ??
+            'Échec de la restauration.',
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteBackup(
+    BuildContext context,
+    BackupItem bkp,
+    BackupNotifier notifier,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Supprimer cette sauvegarde ?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'L\'instantané "${bkp.filename}" (${bkp.formattedDate}) sera supprimé.',
+          style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await notifier.deleteBackup(bkp);
+    }
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -2307,7 +2731,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       barrierColor: Colors.black.withOpacity(0.08),
       builder: (ctx) => BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: _AddAdminModal(schoolId: schoolId),
+        child: AddAdminModal(schoolId: schoolId),
       ),
     );
 
@@ -2419,10 +2843,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Supprimer l\'accès administrateur',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          title: const Text(
+            'Supprimer & déconnecter ce compte Staff ?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
           content: Text(
-            'Voulez-vous vraiment supprimer le compte administrateur de $adminName ?',
+            'Le compte Staff "$adminName" sera supprimé et immédiatement déconnecté de tous ses appareils actifs.',
             style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
           ),
           actions: [
@@ -2437,7 +2863,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 foregroundColor: Colors.white,
                 elevation: 0,
               ),
-              child: const Text('Supprimer'),
+              child: const Text('Supprimer & déconnecter'),
             ),
           ],
         ),
@@ -2445,24 +2871,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
 
     if (ok == true) {
-      final success = await UserManagementService.deleteUser(adminId);
+      bool success = false;
+      String? errMsg;
+      try {
+        success = await UserManagementService.deleteUser(adminId);
+      } catch (e) {
+        errMsg = UserFriendlyError.format(e);
+      }
       if (mounted) {
         if (success) {
           await _loadSchoolAdmins(schoolId, force: true);
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Accès administrateur supprimé'),
-                backgroundColor: Color(0xFF059669),
-              ),
+            FeedbackPill.showSuccess(
+              context,
+              'Compte Staff "$adminName" supprimé et déconnecté.',
             );
           }
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Impossible de supprimer cet administrateur'),
-              backgroundColor: Color(0xFFDC2626),
-            ),
+          FeedbackPill.showError(
+            context,
+            errMsg ?? 'Impossible de supprimer ce compte.',
           );
         }
       }
@@ -3138,19 +3566,21 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
 // ═══════════════════════════════════════════════════════════════════
 // ADD SCHOOL ADMIN LOGIN MODAL
 // ═══════════════════════════════════════════════════════════════════
-class _AddAdminModal extends StatefulWidget {
+class AddAdminModal extends StatefulWidget {
   final String schoolId;
-  const _AddAdminModal({required this.schoolId});
+  const AddAdminModal({required this.schoolId});
 
   @override
-  State<_AddAdminModal> createState() => _AddAdminModalState();
+  State<AddAdminModal> createState() => AddAdminModalState();
 }
 
-class _AddAdminModalState extends State<_AddAdminModal> {
+class AddAdminModalState extends State<AddAdminModal> {
+  final _formKey = GlobalKey<FormState>();
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
   late final TextEditingController _passwordCtrl;
   String _selectedRole = 'admin';
+  bool _showPassword = true;
   bool _isLoading = false;
   String? _error;
 
@@ -3175,19 +3605,10 @@ class _AddAdminModalState extends State<_AddAdminModal> {
   }
 
   Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim().toLowerCase();
     final pwd = _passwordCtrl.text.trim();
-
-    if (name.isEmpty || email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Veuillez saisir un nom complet et un email valide.');
-      return;
-    }
-    if (pwd.length < 6) {
-      setState(
-          () => _error = 'Le mot de passe temporaire doit contenir au moins 6 caractères.');
-      return;
-    }
 
     setState(() {
       _isLoading = true;
@@ -3226,214 +3647,570 @@ class _AddAdminModalState extends State<_AddAdminModal> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Ajouter un administrateur',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1E293B),
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Créez un accès supplémentaire pour le tableau de bord de votre école',
-                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 18),
+  Widget _buildSectionHeader(String title) {
+    return Row(
+      children: [
+        Container(
+          width: 3,
+          height: 16,
+          decoration: BoxDecoration(
+            color: const Color(0xFF6D4CF6),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.8,
+            color: Color(0xFF4B5563),
+          ),
+        ),
+      ],
+    );
+  }
 
-              if (_error != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFFCA5A5)),
+  Widget _buildFieldLabel(String label) {
+    return Text(
+      label,
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: AppColors.slate700,
+      ),
+    );
+  }
+
+  Widget _buildTextField({
+    required TextEditingController controller,
+    required String label,
+    required String placeholder,
+    TextInputType? keyboardType,
+    String? Function(String?)? validator,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(label),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          enabled: !_isLoading,
+          validator: validator,
+          keyboardType: keyboardType,
+          style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+          decoration: InputDecoration(
+            hintText: placeholder,
+            hintStyle: const TextStyle(
+              color: AppColors.textTertiary,
+              fontSize: 14,
+            ),
+            filled: true,
+            fillColor: AppColors.slate50,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 14,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.borderLight),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.borderLight),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFFDC2626)),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoleDropdown() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('Rôle attribué'),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            color: _isLoading ? AppColors.slate100 : AppColors.slate50,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('admin_modal_role_$_selectedRole'),
+              value: _selectedRole,
+              items: const [
+                DropdownMenuItem(
+                  value: 'admin',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 17,
+                        color: Color(0xFF6D4CF6),
+                      ),
+                      SizedBox(width: 10),
+                      Text('Administrateur'),
+                    ],
                   ),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFFB91C1C),
-                      fontWeight: FontWeight.w500,
-                    ),
+                ),
+                DropdownMenuItem(
+                  value: 'staff',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.badge_outlined,
+                        size: 17,
+                        color: Color(0xFFD97706),
+                      ),
+                      SizedBox(width: 10),
+                      Text('Staff / Secrétariat'),
+                    ],
                   ),
                 ),
               ],
-
-              const Text(
-                'NOM COMPLET',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _nameCtrl,
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Ex: Sami Ben Ali',
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              const Text(
-                'ADRESSE E-MAIL',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'admin2@ecole.tn',
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              const Text(
-                'RÔLE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                value: _selectedRole,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'admin', child: Text('Administrateur')),
-                  DropdownMenuItem(value: 'staff', child: Text('Staff / Secrétariat')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _selectedRole = v);
-                },
-              ),
-              const SizedBox(height: 12),
-
-              const Text(
-                'MOT DE PASSE TEMPORAIRE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _passwordCtrl,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontFamily: 'monospace',
-                ),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.white,
-                  suffixIcon: IconButton(
-                    tooltip: 'Générer',
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    onPressed: () {
-                      setState(() {
-                        _passwordCtrl.text = _generateTempPassword();
-                      });
+              onChanged: _isLoading
+                  ? null
+                  : (v) {
+                      if (v != null) setState(() => _selectedRole = v);
                     },
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: AppColors.textTertiary,
+              ),
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: const InputDecoration(
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 2,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+              dropdownColor: Colors.white,
+              isExpanded: true,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: _selectedRole == 'admin'
+                ? const Color(0xFFF5F3FF)
+                : const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _selectedRole == 'admin'
+                  ? const Color(0xFFDDD6FE)
+                  : const Color(0xFFFDE68A),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                _selectedRole == 'admin'
+                    ? Icons.admin_panel_settings_outlined
+                    : Icons.info_outline_rounded,
+                size: 16,
+                color: _selectedRole == 'admin'
+                    ? const Color(0xFF6D4CF6)
+                    : const Color(0xFFB45309),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _selectedRole == 'admin'
+                      ? 'Même accès complet au tableau de bord que le Staff, avec en plus le droit de supprimer et déconnecter les comptes Staff.'
+                      : 'Même accès au tableau de bord que l\'Administrateur, mais ne peut déconnecter ni supprimer aucun autre membre.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                    color: _selectedRole == 'admin'
+                        ? const Color(0xFF4C1D95)
+                        : const Color(0xFF92400E),
                   ),
                 ),
-              ),
-              const SizedBox(height: 22),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: _isLoading ? null : () => Navigator.pop(context),
-                    child: const Text('Annuler'),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _isLoading ? null : _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6D4CF6),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: Text(_isLoading ? 'Création...' : 'Créer le compte'),
-                  ),
-                ],
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPasswordField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('Mot de passe temporaire'),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.slate50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderLight),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _passwordCtrl,
+                        enabled: !_isLoading,
+                        obscureText: !_showPassword,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
+                          color: AppColors.textPrimary,
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().length < 6) {
+                            return 'Minimum 6 caractères';
+                          }
+                          return null;
+                        },
+                        decoration: const InputDecoration(
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          border: InputBorder.none,
+                          hintText: 'Mot de passe...',
+                          hintStyle: TextStyle(
+                            color: AppColors.textTertiary,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => _showPassword = !_showPassword),
+                      icon: Icon(
+                        _showPassword ? Icons.visibility_off : Icons.visibility,
+                        size: 18,
+                        color: AppColors.textTertiary,
+                      ),
+                      splashRadius: 18,
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        Clipboard.setData(
+                          ClipboardData(text: _passwordCtrl.text),
+                        );
+                        FeedbackPill.showInfo(context, 'Mot de passe copié');
+                      },
+                      icon: const Icon(
+                        Icons.copy_rounded,
+                        size: 17,
+                        color: AppColors.textTertiary,
+                      ),
+                      splashRadius: 18,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            InkWell(
+              onTap: _isLoading
+                  ? null
+                  : () => setState(
+                      () => _passwordCtrl.text = _generateTempPassword(),
+                    ),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.slate100,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderLight),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.refresh, size: 17, color: AppColors.slate600),
+                    SizedBox(width: 6),
+                    Text(
+                      'GÉNÉRER',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.slate600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: Container(
+        width: 560,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.2),
+              blurRadius: 50,
+              offset: const Offset(0, 20),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                border: Border(bottom: BorderSide(color: AppColors.slate100)),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ajouter un administrateur',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Créez un accès Administrateur ou Staff pour le tableau de bord de votre école.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _isLoading ? null : () => Navigator.pop(context),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.slate50,
+                      ),
+                      child: const Icon(
+                        Icons.close,
+                        size: 18,
+                        color: AppColors.textTertiary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 22,
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_error != null) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 18),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFFCA5A5),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                size: 17,
+                                color: Color(0xFFDC2626),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFFB91C1C),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      _buildSectionHeader('Identité & Connexion'),
+                      const SizedBox(height: 16),
+                      _buildTextField(
+                        controller: _nameCtrl,
+                        label: 'Nom complet',
+                        placeholder: 'Ex: Sami Ben Ali',
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Requis' : null,
+                      ),
+                      const SizedBox(height: 16),
+                      _buildTextField(
+                        controller: _emailCtrl,
+                        label: 'Adresse e-mail',
+                        placeholder: 'admin2@ecole.tn',
+                        keyboardType: TextInputType.emailAddress,
+                        validator: (v) {
+                          final val = v?.trim() ?? '';
+                          if (val.isEmpty || !val.contains('@')) {
+                            return 'Adresse e-mail invalide';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                      _buildSectionHeader('Rôle & Sécurité'),
+                      const SizedBox(height: 16),
+                      _buildRoleDropdown(),
+                      const SizedBox(height: 18),
+                      _buildPasswordField(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // Footer
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(16),
+                ),
+                border: Border(top: BorderSide(color: AppColors.slate100)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  SizedBox(
+                    height: 40,
+                    child: OutlinedButton(
+                      onPressed:
+                          _isLoading ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF4B5563),
+                        side: const BorderSide(color: AppColors.borderLight),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: const Text(
+                        'Annuler',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    height: 40,
+                    child: ElevatedButton.icon(
+                      onPressed: _isLoading ? null : _submit,
+                      icon: _isLoading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.check_rounded, size: 16),
+                      label: Text(
+                        _isLoading ? 'Création...' : 'Créer le compte',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6D4CF6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        elevation: 2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

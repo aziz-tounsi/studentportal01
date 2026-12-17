@@ -169,15 +169,15 @@ class _AdminSessionsPanelState extends State<AdminSessionsPanel> {
   bool _isControllable(Map<String, dynamic> s) {
     final st = _effectiveStatus(s);
     if (st == 'revoked' || st == 'logged_out' || st == 'expired') return false;
-    final canManageSchool = const {
-      'owner',
-      'admin',
-      'manager',
-      'super_admin',
-    }.contains(widget.currentUserRole);
-    if (canManageSchool) return true;
-    final uid = _clientOrNull()?.auth.currentUser?.id;
-    return uid != null && s['user_id']?.toString() == uid;
+    final caller = widget.currentUserRole.toLowerCase();
+    final targetRole = (s['user_role']?.toString() ?? 'admin').toLowerCase();
+    if (caller == 'super_admin') return true;
+    if (caller == 'owner' || caller == 'admin' || caller == 'manager') {
+      // School admins/owners can ONLY kick Staff accounts out; only SaaS Console kicks school admins.
+      return targetRole == 'staff';
+    }
+    // Staff cannot kick anyone out.
+    return false;
   }
 
   List<Map<String, dynamic>> get _filteredSessions {
@@ -605,6 +605,38 @@ class _AdminSessionsPanelState extends State<AdminSessionsPanel> {
           ),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
 
+          if (widget.currentUserRole.toLowerCase() == 'staff')
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: Color(0xFFB45309),
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Rôle Staff (lecture seule) : seul un Administrateur peut déconnecter un compte Staff, et seule la Console SaaS peut déconnecter un Administrateur.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Sessions list
           if (_isLoading && _sessions.isEmpty)
             const Padding(
@@ -877,6 +909,41 @@ class _AdminSessionsPanelState extends State<AdminSessionsPanel> {
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
+                ),
+              ),
+            ),
+          ] else if ((st == 'active' || st == 'idle' || st == 'inactive') &&
+              (role == 'owner' || role == 'admin') &&
+              widget.currentUserRole.toLowerCase() != 'staff') ...[
+            const SizedBox(width: 12),
+            Tooltip(
+              message:
+                  'Seule la Console SaaS peut déconnecter un compte Administrateur ou Propriétaire.',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.admin_panel_settings_outlined,
+                      size: 13,
+                      color: Color(0xFF64748B),
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Console SaaS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

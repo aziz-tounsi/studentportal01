@@ -10,6 +10,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../data/models/announcement_model.dart';
 import '../../widgets/bouncing_wrapper.dart';
+import '../../widgets/skeleton_network_image.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/nav_bar_provider.dart';
 
 // =====================================================
@@ -57,14 +59,21 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   }
   
   void _setupRealtimeSubscription() {
+    final effectiveClassId = classId ?? ref.read(authProvider).enrollment?.classId;
+    if (effectiveClassId == null || effectiveClassId.isEmpty) return;
     final supabase = Supabase.instance.client;
     
     _subscription = supabase
-      .channel('announcements_class_changes_${classId ?? 'all'}')
+      .channel('announcements_class_changes_$effectiveClassId')
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'announcements_class',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'class_id',
+          value: effectiveClassId,
+        ),
         callback: (payload) {
           // Reload on any change
           loadMessages();
@@ -75,13 +84,25 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   
   Future<void> loadMessages() async {
     try {
+      final authState = ref.read(authProvider);
+      final effectiveClassId = classId ?? authState.enrollment?.classId;
+      final schoolId = authState.user?.schoolId;
+      if (authState.isLoading || !authState.isAuthenticated || effectiveClassId == null || effectiveClassId.isEmpty) {
+        state = const MessagesState(messages: [], isLoading: false);
+        return;
+      }
+
       state = state.copyWith(isLoading: state.messages.isEmpty);
       
       final supabase = Supabase.instance.client;
       
-      var query = supabase.from('announcements_class').select().isFilter('deleted_at', null);
-      if (classId != null && classId!.isNotEmpty) {
-        query = query.eq('class_id', classId!);
+      var query = supabase
+          .from('announcements_class')
+          .select()
+          .eq('class_id', effectiveClassId)
+          .isFilter('deleted_at', null);
+      if (schoolId != null && schoolId.isNotEmpty) {
+        query = query.eq('school_id', schoolId);
       }
       
       final response = await query
@@ -527,8 +548,11 @@ class _MessageCard extends StatelessWidget {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.network(
-                                message.imageAttachments.first.fileUrl,
+                              SkeletonNetworkImage(
+                                imageUrl: message.imageAttachments.first.fileUrl,
+                                width: double.infinity,
+                                height: double.infinity,
+                                placeholderHeight: 56,
                                 fit: BoxFit.cover,
                                 errorBuilder: (context, error, stackTrace) =>
                                     Container(
@@ -539,15 +563,6 @@ class _MessageCard extends StatelessWidget {
                                         color: Colors.grey[400],
                                       ),
                                     ),
-                                loadingBuilder: (context, child, loadingProgress) {
-                                  if (loadingProgress == null) return child;
-                                   return Container(
-                                    color: Colors.grey[100],
-                                    child: const Center(
-                                      child: IosLoader.small(size: 14),
-                                    ),
-                                  );
-                                },
                               ),
                               // Show image count badge if multiple
                               if (message.imageAttachments.length > 1)
@@ -616,7 +631,16 @@ class _MessageCard extends StatelessWidget {
           ),
           body: Center(
             child: InteractiveViewer(
-              child: Image.network(url, fit: BoxFit.contain),
+              child: SkeletonNetworkImage(
+                imageUrl: url,
+                placeholderWidth: 260,
+                placeholderHeight: 260,
+                fit: BoxFit.contain,
+                borderRadius: BorderRadius.circular(20),
+                baseColor: const Color(0xFF1F2937),
+                highlightColor: const Color(0xFF374151),
+                showPlaceholderIcon: true,
+              ),
             ),
           ),
         ),
@@ -636,9 +660,15 @@ class _MessageCard extends StatelessWidget {
                 itemCount: images.length,
                 itemBuilder: (context, index) => InteractiveViewer(
                   child: Center(
-                    child: Image.network(
-                      images[index].fileUrl,
+                    child: SkeletonNetworkImage(
+                      imageUrl: images[index].fileUrl,
+                      placeholderWidth: 260,
+                      placeholderHeight: 260,
                       fit: BoxFit.contain,
+                      borderRadius: BorderRadius.circular(20),
+                      baseColor: const Color(0xFF1F2937),
+                      highlightColor: const Color(0xFF374151),
+                      showPlaceholderIcon: true,
                       errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.broken_image,
                         size: 64,
@@ -1052,10 +1082,13 @@ class _MessageCard extends StatelessWidget {
             onTap: () => _showImageGalleryViewer(context, images, index),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppSizes.radiusM),
-              child: Image.network(
-                image.fileUrl,
+              child: SkeletonNetworkImage(
+                imageUrl: image.fileUrl,
                 fit: BoxFit.cover,
                 width: double.infinity,
+                placeholderHeight: 200,
+                borderRadius: BorderRadius.circular(AppSizes.radiusM),
+                showPlaceholderIcon: true,
                 errorBuilder: (context, error, stackTrace) => Container(
                   height: 200,
                   color: Colors.grey[200],

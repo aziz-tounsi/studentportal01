@@ -51,6 +51,47 @@
       color: #0F172A;
       letter-spacing: -0.4px;
     }
+    #app-splash .splash-progress {
+      width: 160px;
+      height: 6px;
+      border-radius: 999px;
+      background-color: #E2E8F0;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    #app-splash .splash-progress-fill {
+      height: 100%;
+      width: 8%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #7C3AED 0%, #DB0081 100%);
+      position: relative;
+      overflow: hidden;
+      animation: splashPillFill 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    #app-splash .splash-progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.42) 50%,
+        transparent 100%
+      );
+      transform: translateX(-100%);
+      animation: splashPillShimmer 1.35s ease-in-out infinite;
+    }
+    @keyframes splashPillFill {
+      0% { width: 8%; }
+      45% { width: 64%; }
+      80% { width: 88%; }
+      100% { width: 96%; }
+    }
+    @keyframes splashPillShimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(180%); }
+    }
   </style>
 
   <script>
@@ -247,6 +288,9 @@
   <div id="app-splash" aria-label="Talim">
     <img src="icons/Icon-192.png" alt="Talim" />
     <div class="splash-title">Talim</div>
+    <div class="splash-progress" role="progressbar" aria-label="Chargement">
+      <div class="splash-progress-fill"></div>
+    </div>
   </div>
   <script>
     window.addEventListener('flutter-first-frame', function () {

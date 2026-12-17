@@ -51,6 +51,7 @@ class AnnouncementAttachment {
 /// Model for announcements in student app
 class StudentAnnouncement {
   final String id;
+  final String? schoolId;
   final String title;
   final String body;
   final String? announcementType;
@@ -69,6 +70,7 @@ class StudentAnnouncement {
 
   StudentAnnouncement({
     required this.id,
+    this.schoolId,
     required this.title,
     required this.body,
     this.announcementType,
@@ -129,6 +131,7 @@ class StudentAnnouncement {
 
     return StudentAnnouncement(
       id: json['id'] as String,
+      schoolId: json['school_id'] as String?,
       title: json['title'] as String? ?? '',
       body: json['body'] as String? ?? '',
       announcementType: rawType,
@@ -152,6 +155,7 @@ class StudentAnnouncement {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'school_id': schoolId,
       'title': title,
       'body': body,
       'announcement_type': announcementType,
@@ -346,17 +350,12 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
     }
   }
   
-  final cacheKey = 'global_announcements_${schoolId ?? 'default'}';
-  if (schoolId == null) {
-    debugPrint('globalAnnouncementsProvider: No school_id available, checking cache');
-    final cached = OfflineCacheService.instance.getListOfMaps('global_announcements_default') ??
-        OfflineCacheService.instance.getListOfMaps(cacheKey);
-    if (cached != null) {
-      return cached.map((e) => StudentAnnouncement.fromJson(e)).toList();
-    }
+  final currentUserId = authState.user?.id ?? session?.user.id;
+  if (schoolId == null || schoolId.isEmpty || currentUserId == null) {
     return [];
   }
 
+  final cacheKey = 'global_announcements_${schoolId}_$currentUserId';
   debugPrint('globalAnnouncementsProvider: Fetching for school_id=$schoolId');
 
   try {
@@ -398,7 +397,7 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
         .toList();
     final list = await _maskHiddenTeachers(supabase, rawList);
 
-    // Realtime subscription for global announcements
+    // Realtime subscription scoped to active school
     RealtimeChannel? channel;
     try {
       channel = supabase
@@ -407,6 +406,11 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'announcements_global',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'school_id',
+              value: schoolId,
+            ),
             callback: (_) {
               debugPrint('Realtime: announcements_global changed -> refreshing');
               ref.invalidateSelf();
@@ -422,18 +426,24 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
       });
     } catch (_) {}
 
-    OfflineCacheService.instance.setJson(cacheKey, list.map((a) => a.toJson()).toList());
-    OfflineCacheService.instance.setJson('global_announcements_default', list.map((a) => a.toJson()).toList());
+    OfflineCacheService.instance.setJson(
+      cacheKey,
+      list.map((a) => a.toJson()).toList(),
+      userId: currentUserId,
+      schoolId: schoolId,
+    );
     ConnectivityService.instance.reportNetworkSuccess();
     return list;
   } catch (e) {
     debugPrint('globalAnnouncementsProvider error: $e');
     ConnectivityService.instance.reportNetworkError(e);
 
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey) ??
-        OfflineCacheService.instance.getListOfMaps('global_announcements_default');
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
     if (cached != null && cached.isNotEmpty) {
-      return cached.map((e) => StudentAnnouncement.fromJson(e)).toList();
+      return cached
+          .map((e) => StudentAnnouncement.fromJson(e))
+          .where((a) => a.schoolId == schoolId)
+          .toList();
     }
 
     return [];
@@ -496,17 +506,14 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
     }
   }
   
-  final cacheKey = 'class_messages_${classId ?? 'default'}_$groupId';
-  if (classId == null) {
-    debugPrint('classMessagesProvider: No class_id available, checking cache');
-    final cached = OfflineCacheService.instance.getListOfMaps('class_messages_default') ??
-        OfflineCacheService.instance.getListOfMaps(cacheKey);
-    if (cached != null) {
-      return cached.map((e) => StudentAnnouncement.fromJson(e)).toList();
-    }
+  final currentUserId = authState.user?.id ?? session?.user.id;
+  final schoolId = authState.user?.schoolId ?? authState.enrollment?.classInfo?.schoolId;
+
+  if (classId == null || classId.isEmpty || currentUserId == null) {
     return [];
   }
 
+  final cacheKey = 'class_messages_${schoolId ?? 's'}_${classId}_${groupId ?? 'all'}_$currentUserId';
   debugPrint('classMessagesProvider: Fetching for class_id=$classId, group_id=$groupId');
 
   try {
@@ -528,30 +535,38 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
         .limit(50);
 
     final announcements = response as List;
-    final currentUserId = authState.user?.id ?? session?.user.id;
     final List<dynamic> allRows = [...announcements];
 
-    if (currentUserId != null) {
-      try {
-        final targetedRes = await supabase
-            .from('announcements_class')
-            .select()
-            .contains('payload', {'target_student_id': currentUserId})
-            .isFilter('deleted_at', null)
-            .limit(30);
-        for (final t in targetedRes as List) {
-          if (!allRows.any((a) => a['id'] == t['id'])) {
-            allRows.add(t);
-          }
+    try {
+      var targetedQuery = supabase
+          .from('announcements_class')
+          .select()
+          .contains('payload', {'target_student_id': currentUserId})
+          .isFilter('deleted_at', null);
+      if (schoolId != null && schoolId.isNotEmpty) {
+        targetedQuery = targetedQuery.eq('school_id', schoolId);
+      }
+      final targetedRes = await targetedQuery.limit(30);
+      for (final t in targetedRes as List) {
+        if (!allRows.any((a) => a['id'] == t['id'])) {
+          allRows.add(t);
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     final visibleRows = allRows.where((a) {
+      final rowSchoolId = a['school_id']?.toString();
+      if (schoolId != null &&
+          schoolId.isNotEmpty &&
+          rowSchoolId != null &&
+          rowSchoolId.isNotEmpty &&
+          rowSchoolId != schoolId) {
+        return false;
+      }
       final payload = a['payload'] is Map ? (a['payload'] as Map) : null;
       final targetStudentId = payload?['target_student_id']?.toString() ?? a['target_student_id']?.toString();
       if (targetStudentId != null && targetStudentId.isNotEmpty) {
-        return currentUserId != null && targetStudentId == currentUserId;
+        return targetStudentId == currentUserId;
       }
       return true;
     }).toList();
@@ -589,7 +604,7 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
       return b.publishedAt.compareTo(a.publishedAt);
     });
 
-    // Realtime subscription for class messages
+    // Realtime subscription scoped to student's class
     RealtimeChannel? channel;
     try {
       channel = supabase
@@ -598,6 +613,11 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'announcements_class',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'class_id',
+              value: classId,
+            ),
             callback: (_) {
               debugPrint('Realtime: announcements_class changed -> refreshing');
               ref.invalidateSelf();
@@ -613,18 +633,27 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
       });
     } catch (_) {}
 
-    OfflineCacheService.instance.setJson(cacheKey, list.map((a) => a.toJson()).toList());
-    OfflineCacheService.instance.setJson('class_messages_default', list.map((a) => a.toJson()).toList());
+    OfflineCacheService.instance.setJson(
+      cacheKey,
+      list.map((a) => a.toJson()).toList(),
+      userId: currentUserId,
+      schoolId: schoolId,
+    );
     ConnectivityService.instance.reportNetworkSuccess();
     return list;
   } catch (e) {
     debugPrint('classMessagesProvider error: $e');
     ConnectivityService.instance.reportNetworkError(e);
 
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey) ??
-        OfflineCacheService.instance.getListOfMaps('class_messages_default');
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
     if (cached != null && cached.isNotEmpty) {
-      return cached.map((e) => StudentAnnouncement.fromJson(e)).toList();
+      return cached
+          .map((e) => StudentAnnouncement.fromJson(e))
+          .where((a) =>
+              schoolId == null ||
+              schoolId.isEmpty ||
+              a.schoolId == schoolId)
+          .toList();
     }
 
     return [];
@@ -648,7 +677,7 @@ final allAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
 final readAnnouncementsProvider =
     StateNotifierProvider<ReadAnnouncementsNotifier, Set<String>>((ref) {
   final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? 'default_user';
+  final userId = authState.user?.id ?? '';
   return ReadAnnouncementsNotifier(userId);
 });
 
@@ -657,13 +686,14 @@ class ReadAnnouncementsNotifier extends StateNotifier<Set<String>> {
   static const _storagePrefix = 'read_announcements_ids_';
 
   ReadAnnouncementsNotifier(this.userId) : super({}) {
-    _loadFromCache();
-    if (userId.isNotEmpty && userId != 'default_user') {
+    if (userId.isNotEmpty) {
+      _loadFromCache();
       _syncRemote();
     }
   }
 
   void _loadFromCache() {
+    if (userId.isEmpty) return;
     try {
       final cachedList = OfflineCacheService.instance.getList('$_storagePrefix$userId');
       if (cachedList != null) {
@@ -675,7 +705,7 @@ class ReadAnnouncementsNotifier extends StateNotifier<Set<String>> {
   }
 
   Future<void> _syncRemote() async {
-    if (userId.isEmpty || userId == 'default_user') return;
+    if (userId.isEmpty) return;
     try {
       final remoteIds = await StudentSeenService.fetchSeenIds(
         userId,

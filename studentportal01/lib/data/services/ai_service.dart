@@ -508,14 +508,20 @@ class FileTextExtractor {
   }
 }
 
-/// Saves conversations to local storage
-Future<Directory> getConversationDir() async {
+/// Saves conversations to local storage strictly partitioned by active user ID
+Future<Directory> getConversationDir({String? userId}) async {
   if (kIsWeb) {
     return Directory('/tmp');
   }
   try {
+    final activeUid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : (Supabase.instance.client.auth.currentUser?.id ?? '');
+    if (activeUid.isEmpty) {
+      return Directory('/tmp/nova_unauthenticated');
+    }
     final appDir = await getApplicationDocumentsDirectory();
-    final dir = Directory('${appDir.path}/nova_conversations');
+    final dir = Directory('${appDir.path}/nova_conversations/$activeUid');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return dir;
   } catch (_) {

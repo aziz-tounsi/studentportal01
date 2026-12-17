@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import 'package:shimmer/shimmer.dart';
+import '../../widgets/skeleton_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/l10n/app_localizations.dart';
@@ -34,7 +34,7 @@ final docsSemesterProvider = StateProvider<int>((ref) => 1);
 final readDocumentsProvider =
     StateNotifierProvider<ReadDocumentsNotifier, Set<String>>((ref) {
   final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? 'default_user';
+  final userId = authState.user?.id ?? '';
   return ReadDocumentsNotifier(userId);
 });
 
@@ -43,13 +43,14 @@ class ReadDocumentsNotifier extends StateNotifier<Set<String>> {
   static const _storagePrefix = 'read_documents_ids_';
 
   ReadDocumentsNotifier(this.userId) : super({}) {
-    _loadFromCache();
-    if (userId.isNotEmpty && userId != 'default_user') {
+    if (userId.isNotEmpty) {
+      _loadFromCache();
       _syncRemote();
     }
   }
 
   void _loadFromCache() {
+    if (userId.isEmpty) return;
     try {
       final cachedList = OfflineCacheService.instance.getList('$_storagePrefix$userId');
       if (cachedList != null) {
@@ -61,7 +62,7 @@ class ReadDocumentsNotifier extends StateNotifier<Set<String>> {
   }
 
   Future<void> _syncRemote() async {
-    if (userId.isEmpty || userId == 'default_user') return;
+    if (userId.isEmpty) return;
     try {
       final remoteIds = await StudentSeenService.fetchSeenIds(
         userId,
@@ -83,13 +84,11 @@ class ReadDocumentsNotifier extends StateNotifier<Set<String>> {
   Future<void> syncRemote() => _syncRemote();
 
   Future<void> markAsRead(String id) async {
-    if (state.contains(id)) return;
+    if (userId.isEmpty || state.contains(id)) return;
     final updated = Set<String>.from(state)..add(id);
     state = updated;
     await OfflineCacheService.instance.setJson('$_storagePrefix$userId', updated.toList());
-    if (userId.isNotEmpty && userId != 'default_user') {
-      unawaited(StudentSeenService.markItemSeen(userId, StudentSeenService.typeDocument, id));
-    }
+    unawaited(StudentSeenService.markItemSeen(userId, StudentSeenService.typeDocument, id));
   }
 
   bool isRead(String id) => state.contains(id);
@@ -102,11 +101,17 @@ List<DocumentModel> parseVisibleStudentDocuments(
   String? userId,
   String? classId,
   String? groupId,
+  String? schoolId,
 }) {
   final docs = <DocumentModel>[];
   for (final row in rawRows) {
     try {
       final doc = DocumentModel.fromJson(row);
+      if (schoolId != null &&
+          schoolId.isNotEmpty &&
+          doc.schoolId != schoolId) {
+        continue;
+      }
       if (doc.isVisibleToStudent(
         userId: userId,
         classId: classId,
@@ -122,48 +127,38 @@ List<DocumentModel> parseVisibleStudentDocuments(
 
 /// All documents from Supabase visible to the signed-in student (with Realtime + offline cache).
 final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) async {
-  final studentCtx = await ref.watch(studentContextProvider.future);
   final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return [];
+  }
+
+  final studentCtx = await ref.watch(studentContextProvider.future);
   final supabase = Supabase.instance.client;
 
-  final schoolId = studentCtx?.schoolId 
-      ?? authState.user?.schoolId 
-      ?? (OfflineCacheService.instance.getMap('cached_user')?['school_id']?.toString());
-  final userId = studentCtx?.userId 
-      ?? authState.user?.id 
-      ?? (OfflineCacheService.instance.getMap('cached_user')?['id']?.toString());
-  final classId = studentCtx?.classId 
-      ?? authState.enrollment?.classId 
-      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['class_id']?.toString());
-  final groupId = studentCtx?.groupId
-      ?? authState.enrollment?.groupId
-      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['group_id']?.toString());
+  final userId = authState.user!.id;
+  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId;
+  if (schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+  if (studentCtx != null && studentCtx.schoolId.isNotEmpty && studentCtx.schoolId != schoolId) {
+    return [];
+  }
 
-  final primaryCacheKey =
-      'documents_school_${schoolId ?? 'none'}_user_${userId ?? 'anon'}';
-  const latestCacheKey = 'documents_latest';
+  final classId = studentCtx?.classId ?? authState.enrollment?.classId;
+  final groupId = studentCtx?.groupId ?? authState.enrollment?.groupId;
+
+  final primaryCacheKey = 'documents_school_${schoolId}_user_$userId';
 
   List<DocumentModel> readCachedDocuments() {
-    for (final key in [primaryCacheKey, latestCacheKey]) {
-      final cached = OfflineCacheService.instance.getListOfMaps(key);
-      if (cached != null && cached.isNotEmpty) {
-        final parsed = parseVisibleStudentDocuments(
-          cached,
-          userId: userId,
-          classId: classId,
-          groupId: groupId,
-        );
-        if (parsed.isNotEmpty) return parsed;
-        // Safety net: if filtering by userId/classId filtered out all documents offline, return all valid docs from cache
-        final fallback = cached.map((r) {
-          try {
-            return DocumentModel.fromJson(r);
-          } catch (_) {
-            return null;
-          }
-        }).whereType<DocumentModel>().toList();
-        if (fallback.isNotEmpty) return fallback;
-      }
+    final cached = OfflineCacheService.instance.getListOfMaps(primaryCacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return parseVisibleStudentDocuments(
+        cached,
+        userId: userId,
+        classId: classId,
+        groupId: groupId,
+        schoolId: schoolId,
+      );
     }
     return [];
   }
@@ -173,15 +168,20 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
     return readCachedDocuments();
   }
 
-  // Listen for new/updated/deleted admin documents in real time when enabled.
+  // Listen for new/updated/deleted admin documents in real time scoped by school_id.
   RealtimeChannel? channel;
   try {
     channel = supabase
-        .channel('student_documents_${schoolId ?? 'global'}')
+        .channel('student_documents_$schoolId')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'documents',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'school_id',
+            value: schoolId,
+          ),
           callback: (_) => ref.invalidateSelf(),
         )
         .subscribe();
@@ -193,10 +193,6 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
       }
     });
   } catch (_) {}
-
-  if (schoolId == null || schoolId.isEmpty) {
-    return readCachedDocuments();
-  }
 
   try {
     final response = await supabase
@@ -215,11 +211,12 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
     for (final row in rawRows) {
       try {
         final doc = DocumentModel.fromJson(row);
-        if (doc.isVisibleToStudent(
-          userId: userId,
-          classId: classId,
-          groupId: groupId,
-        )) {
+        if (doc.schoolId == schoolId &&
+            doc.isVisibleToStudent(
+              userId: userId,
+              classId: classId,
+              groupId: groupId,
+            )) {
           visibleRows.add(row);
           visibleDocs.add(doc);
         }
@@ -228,8 +225,12 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
 
     visibleDocs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    OfflineCacheService.instance.setJson(primaryCacheKey, visibleRows);
-    OfflineCacheService.instance.setJson(latestCacheKey, visibleRows);
+    OfflineCacheService.instance.setJson(
+      primaryCacheKey,
+      visibleRows,
+      userId: userId,
+      schoolId: schoolId,
+    );
     ConnectivityService.instance.reportNetworkSuccess();
 
     return visibleDocs;
@@ -1151,21 +1152,12 @@ class _DocumentCard extends ConsumerWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.network(
-                      doc.fileUrl,
+                    SkeletonNetworkImage(
+                      imageUrl: doc.fileUrl,
+                      width: 52,
+                      height: 52,
+                      placeholderHeight: 52,
                       fit: BoxFit.cover,
-                      loadingBuilder: (context, child, loadingProgress) {
-                        if (loadingProgress == null) return child;
-                        return Shimmer.fromColors(
-                          baseColor: const Color(0xFFE2E8F0),
-                          highlightColor: const Color(0xFFF8FAFC),
-                          child: Container(
-                            width: double.infinity,
-                            height: double.infinity,
-                            color: Colors.white,
-                          ),
-                        );
-                      },
                       errorBuilder: (context, error, stackTrace) => Container(
                         color: Colors.grey[200],
                         child: const Icon(Icons.broken_image, size: 22, color: Colors.grey),

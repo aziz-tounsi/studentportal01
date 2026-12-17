@@ -20,6 +20,7 @@ import '../../widgets/admin_sort_dropdown.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../widgets/feedback_pill.dart';
+import '../../widgets/modern_animated_switch.dart';
 import '../../widgets/entity_bulk_import_views.dart';
 
 
@@ -2336,7 +2337,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                                 : const Center(child: Text('—', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))),
                           ),
                         ),
-                      // App Élève visibility toggle pill
+                      // App Élève visibility toggle switch
                       DataCell(
                         SizedBox(
                           width: appVisW,
@@ -2345,48 +2346,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                               message: isVisibleInApp
                                   ? 'Visible sur l\'app élève (cliquer pour masquer)'
                                   : 'Masqué sur l\'app élève (cliquer pour afficher)',
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: () => _toggleStudentVisibility(prof, !isVisibleInApp),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: isVisibleInApp
-                                        ? const Color(0xFFECFDF5)
-                                        : const Color(0xFFFFFBEB),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: isVisibleInApp
-                                          ? const Color(0xFFA7F3D0)
-                                          : const Color(0xFFFDE68A),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isVisibleInApp
-                                            ? Icons.visibility_outlined
-                                            : Icons.visibility_off_outlined,
-                                        size: 13,
-                                        color: isVisibleInApp
-                                            ? const Color(0xFF059669)
-                                            : const Color(0xFFD97706),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        isVisibleInApp ? 'Visible' : 'Masqué',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: isVisibleInApp
-                                              ? const Color(0xFF059669)
-                                              : const Color(0xFFB45309),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              child: ModernAnimatedSwitch(
+                                value: isVisibleInApp,
+                                onChanged: (val) =>
+                                    _toggleStudentVisibility(prof, val),
                               ),
                             ),
                           ),

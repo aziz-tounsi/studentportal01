@@ -125,18 +125,24 @@ Color _getSubjectColor(String subjectCode) {
 }
 
 List<TimetableSlotModel>? getCachedTimetableForScreen({
+  String? userId,
+  String? schoolId,
   String? classId,
   String selectedType = 'regular',
   int selectedSemesterNumber = 1,
 }) {
-  final cacheKey = classId != null 
-      ? 'timetable_screen_${classId}_${selectedType}_$selectedSemesterNumber'
-      : 'timetable_screen_${selectedType}_$selectedSemesterNumber';
+  if (userId == null ||
+      userId.isEmpty ||
+      classId == null ||
+      classId.isEmpty) {
+    return null;
+  }
+  final prefix = 'timetable_screen_${schoolId ?? 's'}_${userId}_$classId';
+  final cacheKey = '${prefix}_${selectedType}_$selectedSemesterNumber';
 
-  final cached = OfflineCacheService.instance.getListOfMaps(cacheKey)
-      ?? (classId != null ? OfflineCacheService.instance.getListOfMaps('timetable_screen_${classId}_regular_$selectedSemesterNumber') : null)
-      ?? OfflineCacheService.instance.getListOfMaps('timetable_screen_latest_$selectedSemesterNumber')
-      ?? OfflineCacheService.instance.getListOfMaps('timetable_screen_latest');
+  final cached = OfflineCacheService.instance.getListOfMaps(cacheKey) ??
+      OfflineCacheService.instance
+          .getListOfMaps('${prefix}_regular_$selectedSemesterNumber');
   if (cached != null && cached.isNotEmpty) {
     return cached.map((s) => TimetableSlotModel.fromJson(s)).toList();
   }
@@ -145,11 +151,17 @@ List<TimetableSlotModel>? getCachedTimetableForScreen({
 
 final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
   final authState = ref.watch(authProvider);
+  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+    return [];
+  }
+  final userId = authState.user!.id;
   final contextAsync = await ref.watch(studentContextProvider.future);
+  final schoolId = authState.user!.schoolId ?? contextAsync?.schoolId;
+  final classId = contextAsync?.classId ?? authState.enrollment?.classId;
 
-  final classId = contextAsync?.classId 
-      ?? authState.enrollment?.classId 
-      ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['class_id'] as String?);
+  if (schoolId == null || schoolId.isEmpty || classId == null || classId.isEmpty) {
+    return [];
+  }
 
   final isExamPeriodActive = await ref.watch(isExamPeriodProvider.future);
   final selectedType = isExamPeriodActive ? 'exam' : 'regular';
@@ -162,11 +174,12 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
     }
   } catch (_) {}
 
-  final cacheKey = classId != null 
-      ? 'timetable_screen_${classId}_${selectedType}_$selectedSemesterNumber'
-      : 'timetable_screen_${selectedType}_$selectedSemesterNumber';
+  final cacheKey =
+      'timetable_screen_${schoolId}_${userId}_${classId}_${selectedType}_$selectedSemesterNumber';
 
   List<TimetableSlotModel>? getCachedTimetable() => getCachedTimetableForScreen(
+    userId: userId,
+    schoolId: schoolId,
     classId: classId,
     selectedType: selectedType,
     selectedSemesterNumber: selectedSemesterNumber,
@@ -176,12 +189,6 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
   if (ConnectivityService.instance.isOffline) {
     final cachedList = getCachedTimetable();
     if (cachedList != null && cachedList.isNotEmpty) return cachedList;
-  }
-
-  if (classId == null) {
-    final cachedList = getCachedTimetable();
-    if (cachedList != null) return cachedList;
-    return [];
   }
 
   final supabase = Supabase.instance.client;
@@ -246,6 +253,7 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
           .from('teacher_assignments')
           .select(
               'subject_id, class_id, teacher_id, users!teacher_id(full_name, photo_url, visible_in_student_app)')
+          .eq('class_id', classId)
           .eq('is_active', true);
 
       for (final ta in (teacherAssResp as List)) {
@@ -335,14 +343,8 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
       OfflineCacheService.instance.setJson(
         cacheKey,
         list.map((s) => s.toJson()).toList(),
-      );
-      OfflineCacheService.instance.setJson(
-        'timetable_screen_latest_$selectedSemesterNumber',
-        list.map((s) => s.toJson()).toList(),
-      );
-      OfflineCacheService.instance.setJson(
-        'timetable_screen_latest',
-        list.map((s) => s.toJson()).toList(),
+        userId: userId,
+        schoolId: schoolId,
       );
     }
     ConnectivityService.instance.reportNetworkSuccess();
@@ -467,9 +469,9 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
     final isLocked = isSemesterLocked(selectedSemester, semesters);
     final studentCtx = ref.watch(studentContextProvider).valueOrNull;
     final authState = ref.watch(authProvider);
-    final classId = studentCtx?.classId 
-        ?? authState.enrollment?.classId 
-        ?? (OfflineCacheService.instance.getMap('cached_enrollment')?['class_id'] as String?);
+    final userId = authState.user?.id ?? studentCtx?.userId;
+    final schoolId = authState.user?.schoolId ?? studentCtx?.schoolId;
+    final classId = studentCtx?.classId ?? authState.enrollment?.classId;
 
     return Material(
       type: MaterialType.transparency,
@@ -681,6 +683,8 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                           loading: () => const EmploiSkeleton(),
                           error: (e, _) {
                             final cachedSlots = getCachedTimetableForScreen(
+                              userId: userId,
+                              schoolId: schoolId,
                               classId: classId,
                               selectedType: selectedType,
                               selectedSemesterNumber: selectedSemester,

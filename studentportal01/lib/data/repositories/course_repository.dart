@@ -20,8 +20,18 @@ class CourseRepository {
     bool? hasAttachments,
     String orderBy = 'published_at',
     bool ascending = false,
+    String? userId,
+    String? schoolId,
+    String? classId,
   }) async {
-    final cacheKey = 'cached_courses_${subject ?? "all"}_${teacherName ?? "all"}_${searchQuery ?? "all"}_${orderBy}_$ascending';
+    final uid = userId ?? _supabase.auth.currentUser?.id ?? OfflineCacheService.instance.activeUserId ?? '';
+    final sid = schoolId ?? OfflineCacheService.instance.activeSchoolId ?? '';
+    final cid = classId ?? '';
+    if (uid.isEmpty) return [];
+
+    final prefix = 'cached_courses_${uid}_${sid}_$cid';
+    final cacheKey = '${prefix}_${subject ?? "all"}_${teacherName ?? "all"}_${searchQuery ?? "all"}_${orderBy}_$ascending';
+    final defaultKey = '${prefix}_default';
     try {
       var query = _supabase
           .from('courses')
@@ -48,7 +58,7 @@ class CourseRepository {
       final orderedQuery = query.order(orderBy, ascending: ascending);
 
       final response = await orderedQuery;
-      
+
       final courses = (response as List)
           .map((json) => CourseModel.fromJson(json))
           .toList();
@@ -56,13 +66,17 @@ class CourseRepository {
       await OfflineCacheService.instance.setJson(
         cacheKey,
         courses.map((c) => c.toJson()).toList(),
+        userId: uid,
+        schoolId: sid.isNotEmpty ? sid : null,
       );
 
-      // If unfiltered, also store as default fallback
+      // If unfiltered, store as user/school/class-scoped default fallback
       if (subject == null && teacherName == null && searchQuery == null) {
         await OfflineCacheService.instance.setJson(
-          'cached_courses_default',
+          defaultKey,
           courses.map((c) => c.toJson()).toList(),
+          userId: uid,
+          schoolId: sid.isNotEmpty ? sid : null,
         );
       }
 
@@ -78,9 +92,9 @@ class CourseRepository {
       debugPrint('fetchCourses error: $e');
       ConnectivityService.instance.reportNetworkError(e);
 
-      // Offline / error fallback: check specific cache or default cache
+      // Offline / error fallback strictly scoped by user/school/class
       final cachedList = OfflineCacheService.instance.getListOfMaps(cacheKey) ??
-          OfflineCacheService.instance.getListOfMaps('cached_courses_default');
+          OfflineCacheService.instance.getListOfMaps(defaultKey);
 
       if (cachedList != null) {
         try {
@@ -115,8 +129,14 @@ class CourseRepository {
   }
 
   /// Fetch a single course by ID with all attachments
-  Future<CourseModel?> fetchCourseById(String courseId) async {
-    final cacheKey = 'cached_course_$courseId';
+  Future<CourseModel?> fetchCourseById(
+    String courseId, {
+    String? userId,
+    String? schoolId,
+  }) async {
+    final uid = userId ?? _supabase.auth.currentUser?.id ?? OfflineCacheService.instance.activeUserId ?? '';
+    final sid = schoolId ?? OfflineCacheService.instance.activeSchoolId ?? '';
+    final cacheKey = 'cached_course_${uid}_${sid}_$courseId';
     try {
       final response = await _supabase
           .from('courses')
@@ -128,18 +148,27 @@ class CourseRepository {
           .single();
 
       final course = CourseModel.fromJson(response);
-      await OfflineCacheService.instance.setJson(cacheKey, course.toJson());
+      if (uid.isNotEmpty) {
+        await OfflineCacheService.instance.setJson(
+          cacheKey,
+          course.toJson(),
+          userId: uid,
+          schoolId: sid.isNotEmpty ? sid : null,
+        );
+      }
       ConnectivityService.instance.reportNetworkSuccess();
       return course;
     } catch (e) {
       debugPrint('fetchCourseById error: $e');
       ConnectivityService.instance.reportNetworkError(e);
-      final cached = OfflineCacheService.instance.getMap(cacheKey);
-      if (cached != null) {
-        try {
-          return CourseModel.fromJson(cached);
-        } catch (err) {
-          debugPrint('Failed to parse cached course: $err');
+      if (uid.isNotEmpty) {
+        final cached = OfflineCacheService.instance.getMap(cacheKey);
+        if (cached != null) {
+          try {
+            return CourseModel.fromJson(cached);
+          } catch (err) {
+            debugPrint('Failed to parse cached course: $err');
+          }
         }
       }
       return null;
@@ -147,8 +176,14 @@ class CourseRepository {
   }
 
   /// Get list of unique subjects from all courses
-  Future<List<String>> fetchSubjects() async {
-    const cacheKey = 'cached_course_subjects';
+  Future<List<String>> fetchSubjects({
+    String? userId,
+    String? schoolId,
+    String? classId,
+  }) async {
+    final uid = userId ?? _supabase.auth.currentUser?.id ?? OfflineCacheService.instance.activeUserId ?? '';
+    final sid = schoolId ?? OfflineCacheService.instance.activeSchoolId ?? '';
+    final cacheKey = 'cached_course_subjects_${uid}_${sid}_${classId ?? ''}';
     try {
       final response = await _supabase
           .from('courses')
@@ -161,23 +196,38 @@ class CourseRepository {
           .toList();
 
       subjects.sort();
-      await OfflineCacheService.instance.setJson(cacheKey, subjects);
+      if (uid.isNotEmpty) {
+        await OfflineCacheService.instance.setJson(
+          cacheKey,
+          subjects,
+          userId: uid,
+          schoolId: sid.isNotEmpty ? sid : null,
+        );
+      }
       ConnectivityService.instance.reportNetworkSuccess();
       return subjects;
     } catch (e) {
       debugPrint('fetchSubjects error: $e');
       ConnectivityService.instance.reportNetworkError(e);
-      final cached = OfflineCacheService.instance.getList(cacheKey);
-      if (cached != null) {
-        return cached.map((e) => e.toString()).toList();
+      if (uid.isNotEmpty) {
+        final cached = OfflineCacheService.instance.getList(cacheKey);
+        if (cached != null) {
+          return cached.map((e) => e.toString()).toList();
+        }
       }
       return [];
     }
   }
 
   /// Get list of unique teacher names
-  Future<List<String>> fetchTeacherNames() async {
-    const cacheKey = 'cached_course_teachers';
+  Future<List<String>> fetchTeacherNames({
+    String? userId,
+    String? schoolId,
+    String? classId,
+  }) async {
+    final uid = userId ?? _supabase.auth.currentUser?.id ?? OfflineCacheService.instance.activeUserId ?? '';
+    final sid = schoolId ?? OfflineCacheService.instance.activeSchoolId ?? '';
+    final cacheKey = 'cached_course_teachers_${uid}_${sid}_${classId ?? ''}';
     try {
       final response = await _supabase
           .from('courses')
@@ -190,15 +240,24 @@ class CourseRepository {
           .toList();
 
       teachers.sort();
-      await OfflineCacheService.instance.setJson(cacheKey, teachers);
+      if (uid.isNotEmpty) {
+        await OfflineCacheService.instance.setJson(
+          cacheKey,
+          teachers,
+          userId: uid,
+          schoolId: sid.isNotEmpty ? sid : null,
+        );
+      }
       ConnectivityService.instance.reportNetworkSuccess();
       return teachers;
     } catch (e) {
       debugPrint('fetchTeacherNames error: $e');
       ConnectivityService.instance.reportNetworkError(e);
-      final cached = OfflineCacheService.instance.getList(cacheKey);
-      if (cached != null) {
-        return cached.map((e) => e.toString()).toList();
+      if (uid.isNotEmpty) {
+        final cached = OfflineCacheService.instance.getList(cacheKey);
+        if (cached != null) {
+          return cached.map((e) => e.toString()).toList();
+        }
       }
       return [];
     }

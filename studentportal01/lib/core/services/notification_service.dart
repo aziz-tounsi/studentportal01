@@ -373,6 +373,42 @@ class LocalNotificationService {
     }
   }
 
+  /// Removes this device's FCM token row for [userId] on logout / account switch.
+  static Future<void> removeDeviceTokenForUser(String userId) async {
+    if (kIsWeb || userId.isEmpty) return;
+    try {
+      await _tokenRefreshSub?.cancel();
+      _tokenRefreshSub = null;
+      String? token;
+      try {
+        // ignore: deprecated_member_use
+        token = await FirebaseMessaging.instance.getToken().timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => null,
+        );
+      } catch (_) {}
+      var query = Supabase.instance.client
+          .from('user_fcm_tokens')
+          .delete()
+          .eq('user_id', userId);
+      if (token != null && token.isNotEmpty) {
+        query = query.eq('token', token);
+      }
+      await query.timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('FCM token removal note: $e');
+    }
+  }
+
+  /// Clears in-memory deduplication history and active OS notifications for the previous session.
+  static void clearSessionAlerts() {
+    _recentNotifications.clear();
+    if (kIsWeb || !_isInitialized) return;
+    unawaited(
+      Future.sync(() => _notificationsPlugin.cancelAll()).catchError((_) {}),
+    );
+  }
+
   static Future<void> showNotification({
     int id = 0,
     required String title,

@@ -12,6 +12,7 @@ import '../../../core/theme/responsive.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../data/services/core_data_service.dart';
 import '../../../data/services/offline_cache_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/student_context_provider.dart';
 import '../../widgets/mon_solde_skeleton.dart';
 import '../../widgets/bouncing_wrapper.dart';
@@ -166,17 +167,22 @@ final academicYearDatesProvider =
     FutureProvider<({DateTime? start, DateTime? end})>((ref) async {
       try {
         final context = await ref.watch(studentContextProvider.future);
+        if (context == null || context.schoolId.isEmpty) {
+          return (start: null, end: null);
+        }
         final supabase = Supabase.instance.client;
 
-        // Get academic year ID - try context first, then fallback
-        String? academicYearId = context?.academicYearId;
+        // Get academic year ID - try context first, then fallback scoped strictly by school_id
+        String? academicYearId = context.academicYearId;
         if (academicYearId == null || academicYearId.isEmpty) {
           try {
             final yearResp = await supabase
                 .from('academic_years')
                 .select('id, start_date, end_date')
+                .eq('school_id', context.schoolId)
                 .eq('is_current', true)
                 .order('start_date', ascending: false)
+                .limit(1)
                 .maybeSingle();
             if (yearResp != null) {
               return (
@@ -191,6 +197,7 @@ final academicYearDatesProvider =
         final resp = await supabase
             .from('academic_years')
             .select('start_date, end_date')
+            .eq('school_id', context.schoolId)
             .eq('id', academicYearId)
             .maybeSingle();
         if (resp == null) return (start: null, end: null);
@@ -203,11 +210,16 @@ final academicYearDatesProvider =
       }
     });
 
-// Pricing fallback provider - fetches pricing from payment_pricing for all categories
+// Pricing fallback provider - fetches pricing from payment_pricing scoped strictly by student & school
 final pricingFallbackProvider = FutureProvider<Map<String, double>>((
   ref,
 ) async {
-  const cacheKey = 'cached_payment_pricing';
+  final context = await ref.watch(studentContextProvider.future);
+  if (context == null || context.userId.isEmpty || context.schoolId.isEmpty) {
+    return <String, double>{};
+  }
+
+  final cacheKey = 'cached_payment_pricing_${context.schoolId}_${context.userId}';
   final cached = OfflineCacheService.instance.getMap(cacheKey);
   final cachedPricing = cached != null
       ? cached.map((k, v) => MapEntry(k, (v as num).toDouble()))
@@ -217,19 +229,15 @@ final pricingFallbackProvider = FutureProvider<Map<String, double>>((
     return cachedPricing;
   }
   try {
-    final context = await ref.watch(studentContextProvider.future);
-    if (context == null) {
-      return cachedPricing;
-    }
     final supabase = Supabase.instance.client;
-    final Map<String, double> pricing = Map.from(cachedPricing);
+    final Map<String, double> pricing = <String, double>{};
 
-    // Fast direct query on payment_pricing table (single query for all categories)
+    // Fast direct query on payment_pricing table strictly scoped to this school
     try {
-      var query = supabase.from('payment_pricing').select('category, amount, section_id, niveau_id');
-      if (context.schoolId.isNotEmpty) {
-        query = query.eq('school_id', context.schoolId);
-      }
+      var query = supabase
+          .from('payment_pricing')
+          .select('category, amount, section_id, niveau_id')
+          .eq('school_id', context.schoolId);
       if (context.niveauId != null && context.niveauId!.isNotEmpty) {
         query = query.eq('niveau_id', context.niveauId!);
       }
@@ -249,7 +257,7 @@ final pricingFallbackProvider = FutureProvider<Map<String, double>>((
     } catch (_) {}
 
     // Fallback: school-wide pricing if no niveau-specific pricing found
-    if (pricing.isEmpty && context.schoolId.isNotEmpty) {
+    if (pricing.isEmpty) {
       try {
         final fallbackResp = await supabase
             .from('payment_pricing')
@@ -267,9 +275,15 @@ final pricingFallbackProvider = FutureProvider<Map<String, double>>((
     }
 
     if (pricing.isNotEmpty) {
-      OfflineCacheService.instance.setJson(cacheKey, pricing);
+      OfflineCacheService.instance.setJson(
+        cacheKey,
+        pricing,
+        userId: context.userId,
+        schoolId: context.schoolId,
+      );
+      return pricing;
     }
-    return pricing;
+    return cachedPricing;
   } catch (e) {
     return cachedPricing;
   }
@@ -443,7 +457,10 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
                 },
                 loading: () => const MonSoldeSkeleton(),
                 error: (error, stack) {
-                  final cached = OfflineCacheService.instance.getListOfMaps('payments_latest');
+                  final uid = ref.read(authProvider).user?.id;
+                  final cached = (uid != null && uid.isNotEmpty)
+                      ? OfflineCacheService.instance.getListOfMaps('payments_$uid')
+                      : null;
                   final cachedPlans = (cached != null && cached.isNotEmpty)
                       ? cached.map((e) => PaymentPlanInfo.fromJson(e)).toList()
                       : <PaymentPlanInfo>[];

@@ -1,10 +1,10 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
-import 'package:shimmer/shimmer.dart';
 import '../../../core/utils/file_download_helper.dart';
 import 'bouncing_wrapper.dart';
 import 'ios_bounce_zoom_transition.dart';
+import 'skeleton_network_image.dart';
 
 /// iOS-style interactive photo gallery viewer matching native iOS Photos:
 /// - Smooth single-finger drag in ANY direction to dismiss
@@ -303,9 +303,16 @@ class _IosPhotoGalleryViewerState extends State<IosPhotoGalleryViewer>
                       offset: _panOffset,
                       child: Transform.scale(
                         scale: _scale,
-                        child: Image.network(
-                          url,
+                        child: SkeletonNetworkImage(
+                          imageUrl: url,
+                          placeholderWidth: 260,
+                          placeholderHeight: 260,
                           fit: BoxFit.contain,
+                          borderRadius: BorderRadius.circular(20),
+                          baseColor: const Color(0xFF1F2937),
+                          highlightColor: const Color(0xFF374151),
+                          showPlaceholderIcon: true,
+                          placeholderIconSize: 38,
                           errorBuilder: (context, error, stackTrace) => Container(
                             color: Colors.grey[900],
                             child: const Column(
@@ -320,23 +327,6 @@ class _IosPhotoGalleryViewerState extends State<IosPhotoGalleryViewer>
                               ],
                             ),
                           ),
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return Center(
-                              child: Shimmer.fromColors(
-                                baseColor: Colors.white.withValues(alpha: 0.08),
-                                highlightColor: Colors.white.withValues(alpha: 0.22),
-                                child: Container(
-                                  width: 260,
-                                  height: 260,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
                         ),
                       ),
                     ),

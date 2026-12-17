@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/camera_photo_service.dart';
+import '../../../core/services/tenant_session_cleanup.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../data/services/ai_data_provider.dart';
 import '../../../data/services/ai_service.dart';
@@ -24,6 +25,7 @@ import '../../../core/utils/file_download_helper.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
 import '../../widgets/ios_photo_gallery_viewer.dart';
+import '../../widgets/skeleton_network_image.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../widgets/ios_bounce_zoom_transition.dart';
 
@@ -352,18 +354,39 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
   late AnimationController _suggestionsAnimCtrl;
   int _suggestionBatchIndex = 0;
 
-  // Cached snapshot & greeting cache
+  // Cached snapshot & greeting cache (strictly scoped per userId)
   StudentAISnapshot? _cachedSnapshot;
+  static String? _activeSessionUserId;
   static String? _cachedStudentFirstName;
   static String? _cachedWelcomeGreeting;
+  static bool _cleanupRegistered = false;
 
   // Persistent active session cache so ongoing conversation & scroll offset are never lost
   static List<_ChatMessage>? _activeSessionMessages;
   static String? _activeSessionConversationId;
   static double? _activeSessionScrollOffset;
 
-  static void syncActiveSession(List<_ChatMessage> messages, String? convId, [double? scrollOffset]) {
-    if (messages.isNotEmpty) {
+  // Tracks newly added message IDs so only newly sent/received bubbles bounce on entry
+  final Set<String> _pendingAnimateIds = <String>{};
+  int _msgSeq = 0;
+
+  static void clearInMemorySessionCache() {
+    _activeSessionUserId = null;
+    _cachedStudentFirstName = null;
+    _cachedWelcomeGreeting = null;
+    _activeSessionMessages = null;
+    _activeSessionConversationId = null;
+    _activeSessionScrollOffset = null;
+  }
+
+  static void syncActiveSession(
+    List<_ChatMessage> messages,
+    String? convId, [
+    double? scrollOffset,
+    String? userId,
+  ]) {
+    if (messages.isNotEmpty && userId != null && userId.isNotEmpty) {
+      _activeSessionUserId = userId;
       _activeSessionMessages = List.from(messages);
       _activeSessionConversationId = convId;
       if (scrollOffset != null) {
@@ -372,9 +395,19 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
     }
   }
 
+  String? get _currentUserId {
+    final uid = ref.read(authProvider).user?.id;
+    return (uid != null && uid.isNotEmpty) ? uid : null;
+  }
+
   @override
   void initState() {
     super.initState();
+    if (!_cleanupRegistered) {
+      _cleanupRegistered = true;
+      TenantSessionCleanup.registerMemoryResetCallback(clearInMemorySessionCache);
+    }
+
     _typingAnimCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -394,14 +427,31 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
       }
     });
 
-    SharedPreferences.getInstance().then((prefs) {
-      final savedName = prefs.getString('cached_student_first_name');
-      if (savedName != null && savedName.isNotEmpty) {
-        _cachedStudentFirstName = savedName;
-      }
-    });
+    final currentUid = _currentUserId;
+    if (_activeSessionUserId != currentUid) {
+      clearInMemorySessionCache();
+      _activeSessionUserId = currentUid;
+    }
 
-    if (_activeSessionMessages != null && _activeSessionMessages!.isNotEmpty) {
+    if (currentUid != null) {
+      SharedPreferences.getInstance().then((prefs) {
+        // Purge legacy unscoped key if present
+        if (prefs.containsKey('cached_student_first_name')) {
+          prefs.remove('cached_student_first_name');
+        }
+        final savedName = prefs.getString('cached_student_first_name_$currentUid');
+        if (mounted &&
+            _currentUserId == currentUid &&
+            savedName != null &&
+            savedName.isNotEmpty) {
+          _cachedStudentFirstName = savedName;
+        }
+      });
+    }
+
+    if (_activeSessionUserId == currentUid &&
+        _activeSessionMessages != null &&
+        _activeSessionMessages!.isNotEmpty) {
       _messages.addAll(_activeSessionMessages!);
       _currentConversationId = _activeSessionConversationId;
       if (_activeSessionScrollOffset != null) {
@@ -422,10 +472,23 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final currentUid = _currentUserId;
+    if (_activeSessionUserId != null && _activeSessionUserId != currentUid) {
+      clearInMemorySessionCache();
+      _messages.clear();
+      _currentConversationId = null;
+      _pendingAnimateIds.clear();
+    }
+    _activeSessionUserId = currentUid;
+
     // Render initial cached greeting message immediately on mount without waiting for network
-    if (_messages.isEmpty && _currentConversationId == null && (_activeSessionMessages == null || _activeSessionMessages!.isEmpty)) {
+    if (_messages.isEmpty &&
+        _currentConversationId == null &&
+        (_activeSessionMessages == null || _activeSessionMessages!.isEmpty)) {
       final authName = ref.read(authProvider).user?.fullName.split(' ').first;
-      final name = authName ?? _cachedStudentFirstName ?? '';
+      final name = (authName != null && authName.isNotEmpty)
+          ? authName
+          : (_cachedStudentFirstName ?? '');
       if (name.isNotEmpty) {
         _cachedStudentFirstName = name;
       }
@@ -457,9 +520,12 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
 
   Future<void> _initAI() async {
     if (!mounted) return;
+    final expectedUid = _currentUserId;
+    if (expectedUid == null) return;
     try {
       // Pre-fetch snapshot in background (will be ready when first message sent)
       final snapshot = await ref.read(studentAISnapshotProvider.future);
+      if (!mounted || _currentUserId != expectedUid) return;
       _cachedSnapshot = snapshot;
       final fullName = snapshot.studentContext?.fullName;
       if (fullName != null && fullName.isNotEmpty) {
@@ -467,7 +533,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
         if (firstName.isNotEmpty) {
           _cachedStudentFirstName = firstName;
           SharedPreferences.getInstance().then((prefs) {
-            prefs.setString('cached_student_first_name', firstName);
+            prefs.setString('cached_student_first_name_$expectedUid', firstName);
           });
           // Update welcome greeting if needed
           if (_messages.isNotEmpty &&
@@ -487,7 +553,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
         }
       }
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted || _currentUserId != expectedUid) return;
     if (_messages.isEmpty && _currentConversationId == null) {
       _addWelcome();
     }
@@ -496,8 +562,13 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
   // ─── Conversation Persistence ───────────────────────────────────────────────
   Future<void> _loadConversations() async {
     if (kIsWeb) return;
+    final uid = _currentUserId;
+    if (uid == null) {
+      if (mounted) setState(() => _conversations = []);
+      return;
+    }
     try {
-      final dir = await getConversationDir();
+      final dir = await getConversationDir(userId: uid);
       final files = dir.listSync().whereType<File>().toList();
       final convs = <_Conversation>[];
       for (final f in files) {
@@ -507,13 +578,17 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
         } catch (_) {}
       }
       convs.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      if (mounted) setState(() => _conversations = convs);
+      if (mounted && _currentUserId == uid) {
+        setState(() => _conversations = convs);
+      }
     } catch (_) {}
   }
 
   Future<void> _saveCurrentConversation() async {
     if (kIsWeb) return;
     if (_messages.isEmpty) return;
+    final uid = _currentUserId;
+    if (uid == null) return;
     final convId = _currentConversationId ??
         DateTime.now().millisecondsSinceEpoch.toString();
     _currentConversationId ??= convId;
@@ -537,7 +612,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
           .toList(),
       updatedAt: DateTime.now(),
     );
-    final dir = await getConversationDir();
+    final dir = await getConversationDir(userId: uid);
     await File('${dir.path}/$convId.json').writeAsString(jsonEncode(conv.toJson()));
     final idx = _conversations.indexWhere((c) => c.id == convId);
     if (idx >= 0) {
@@ -558,8 +633,10 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
       builder: (ctx) => _DeleteDialog(title: conv.title),
     );
     if (confirmed != true) return;
+    final uid = _currentUserId;
+    if (uid == null) return;
     try {
-      final dir = await getConversationDir();
+      final dir = await getConversationDir(userId: uid);
       final file = File('${dir.path}/$id.json');
       if (file.existsSync()) await file.delete();
     } catch (_) {}
@@ -576,6 +653,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
 
   void _loadConversation(_Conversation conv) {
     setState(() {
+      _pendingAnimateIds.clear();
       _messages.clear();
       for (final m in conv.messages) {
         _messages.add(_ChatMessage(
@@ -588,7 +666,7 @@ class _AIChatScreenState extends ConsumerState<AIChatScreen>
         ));
       }
       _currentConversationId = conv.id;
-      syncActiveSession(_messages, _currentConversationId, 0.0);
+      syncActiveSession(_messages, _currentConversationId, 0.0, _currentUserId);
       _showHistory = false;
       ref.read(backSwipeInterceptorProvider.notifier).state = null;
     });
@@ -672,16 +750,18 @@ I have **complete** access to your academic data — grades, timetable, absences
     }
 
     final ts = DateTime.now();
+    final msgId = 'u_${ts.microsecondsSinceEpoch}_${_msgSeq++}';
     setState(() {
+      _pendingAnimateIds.add(msgId);
       _messages.add(_ChatMessage(
-        id: ts.millisecondsSinceEpoch.toString(),
+        id: msgId,
         role: 'user',
         content: displayContent,
         timestamp: ts,
         attachedFileName: fileName,
         attachedImagePath: imagePath,
       ));
-      syncActiveSession(_messages, _currentConversationId);
+      syncActiveSession(_messages, _currentConversationId, null, _currentUserId);
       _isTyping = true;
       _inputController.clear();
       _pendingFileText = null;
@@ -696,6 +776,7 @@ I have **complete** access to your academic data — grades, timetable, absences
     required String userDisplayContent,
     String? fileText,
   }) async {
+    final expectedUid = _currentUserId;
     // Dynamically detect user's input language (strip trailing "📎 filename" when user typed text)
     String effectiveLang = Localizations.localeOf(context).languageCode;
     final typedText = userDisplayContent.replaceAll(RegExp(r'\n*📎[^\n]*$'), '').trim();
@@ -714,17 +795,19 @@ I have **complete** access to your academic data — grades, timetable, absences
     // Deterministic Privacy Guardrail: Strictly prevent cross-student queries & admin dashboard hallucinations
     final privacyRefusal = _checkPrivacyGuardrail(userDisplayContent, effectiveLang);
     if (privacyRefusal != null) {
-      if (!mounted) return;
+      if (!mounted || _currentUserId != expectedUid) return;
       final ts = DateTime.now();
+      final msgId = 'a_${ts.microsecondsSinceEpoch}_${_msgSeq++}';
       setState(() {
         _isTyping = false;
+        _pendingAnimateIds.add(msgId);
         _messages.add(_ChatMessage(
-          id: ts.millisecondsSinceEpoch.toString(),
+          id: msgId,
           role: 'assistant',
           content: privacyRefusal,
           timestamp: ts,
         ));
-        syncActiveSession(_messages, _currentConversationId);
+        syncActiveSession(_messages, _currentConversationId, null, _currentUserId);
       });
       _scrollToBottom();
       _saveCurrentConversation();
@@ -738,6 +821,7 @@ I have **complete** access to your academic data — grades, timetable, absences
       } catch (_) {
         _cachedSnapshot ??= await ref.read(studentAISnapshotProvider.future);
       }
+      if (!mounted || _currentUserId != expectedUid) return;
       final snapshot = _cachedSnapshot!;
 
       final pastMemory = _buildPastConversationsMemory();
@@ -768,27 +852,29 @@ I have **complete** access to your academic data — grades, timetable, absences
         languageCode: effectiveLang,
       );
 
-      if (!mounted) return;
+      if (!mounted || _currentUserId != expectedUid) return;
       final ts = DateTime.now();
       final cleanedReply = _sanitizeAiReply(reply);
       if (cleanedReply.isEmpty) {
         throw Exception('Réponse IA invalide.');
       }
+      final msgId = 'a_${ts.microsecondsSinceEpoch}_${_msgSeq++}';
       setState(() {
         _isTyping = false;
+        _pendingAnimateIds.add(msgId);
         _messages.add(_ChatMessage(
-          id: ts.millisecondsSinceEpoch.toString(),
+          id: msgId,
           role: 'assistant',
           content: cleanedReply,
           timestamp: ts,
         ));
-        syncActiveSession(_messages, _currentConversationId);
+        syncActiveSession(_messages, _currentConversationId, null, _currentUserId);
       });
       _scrollToBottom();
       _saveCurrentConversation();
     } catch (e, st) {
       debugPrint('Error calling AI service: $e\n$st');
-      if (!mounted) return;
+      if (!mounted || _currentUserId != expectedUid) return;
       final errStr = e.toString().toLowerCase();
       final isOffline = ConnectivityService.instance.isOffline ||
           errStr.contains('socketexception') ||
@@ -837,15 +923,17 @@ I have **complete** access to your academic data — grades, timetable, absences
       }
 
       final ts = DateTime.now();
+      final msgId = 'a_${ts.microsecondsSinceEpoch}_${_msgSeq++}';
       setState(() {
         _isTyping = false;
+        _pendingAnimateIds.add(msgId);
         _messages.add(_ChatMessage(
-          id: ts.millisecondsSinceEpoch.toString(),
+          id: msgId,
           role: 'assistant',
           content: errorMessage,
           timestamp: ts,
         ));
-        syncActiveSession(_messages, _currentConversationId);
+        syncActiveSession(_messages, _currentConversationId, null, _currentUserId);
       });
       _scrollToBottom();
       _saveCurrentConversation();
@@ -1026,6 +1114,7 @@ I have **complete** access to your academic data — grades, timetable, absences
     _activeSessionConversationId = null;
     _activeSessionScrollOffset = null;
     _currentConversationId = null;
+    _pendingAnimateIds.clear();
     _searchQuery = '';
     _searchController.clear();
     _suggestionBatchIndex++;
@@ -1038,7 +1127,11 @@ I have **complete** access to your academic data — grades, timetable, absences
 
   @override
   void dispose() {
-    if (_messages.isNotEmpty) {
+    final uid = _currentUserId;
+    if (_messages.isNotEmpty &&
+        uid != null &&
+        (_activeSessionUserId == null || _activeSessionUserId == uid)) {
+      _activeSessionUserId = uid;
       _activeSessionMessages = List.from(_messages);
       _activeSessionConversationId = _currentConversationId;
       if (_scrollController.hasClients) {
@@ -1078,7 +1171,16 @@ I have **complete** access to your academic data — grades, timetable, absences
       if (showQuickPrompts && i == 0) {
         listItems.add(_buildQuickPrompts());
       }
-      listItems.add(_MessageBubble(message: _messages[i]));
+      final msg = _messages[i];
+      final shouldAnimate = _pendingAnimateIds.contains(msg.id);
+      listItems.add(_MessageBubble(
+        key: ValueKey('chat_bubble_${msg.id}'),
+        message: msg,
+        animateOnEnter: shouldAnimate,
+        onEntranceDone: shouldAnimate
+            ? () => _pendingAnimateIds.remove(msg.id)
+            : null,
+      ));
     }
 
     return PopScope(
@@ -2342,69 +2444,227 @@ void _showExpandedImage(BuildContext context, String? imagePath) {
   );
 }
 
+// ─── Message Bubble Entrance Grow + Bounce Wrapper ─────────────────────────────
+class ChatBubbleEntranceWrapper extends StatefulWidget {
+  final Widget child;
+  final bool isUser;
+  final bool animate;
+  final VoidCallback? onCompleted;
+
+  const ChatBubbleEntranceWrapper({
+    super.key,
+    required this.child,
+    required this.isUser,
+    required this.animate,
+    this.onCompleted,
+  });
+
+  @override
+  State<ChatBubbleEntranceWrapper> createState() =>
+      _ChatBubbleEntranceWrapperState();
+}
+
+class _ChatBubbleEntranceWrapperState extends State<ChatBubbleEntranceWrapper>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  late Animation<double> _scaleAnim;
+  late Animation<Offset> _slideAnim;
+  late Animation<double> _opacityAnim;
+  bool _completed = false;
+
+  void _setupAnimation() {
+    if (_ctrl != null) return;
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+    _ctrl = ctrl;
+
+    _scaleAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.08, end: 1.09)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 58,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.09, end: 0.955)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 20,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.955, end: 1.022)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 13,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.022, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 9,
+      ),
+    ]).animate(ctrl);
+
+    final startDx = widget.isUser ? 0.18 : -0.18;
+    final overshootDx = widget.isUser ? -0.016 : 0.016;
+    _slideAnim = TweenSequence<Offset>([
+      TweenSequenceItem(
+        tween: Tween<Offset>(
+          begin: Offset(startDx, 0.04),
+          end: Offset(overshootDx, 0.0),
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 62,
+      ),
+      TweenSequenceItem(
+        tween: Tween<Offset>(
+          begin: Offset(overshootDx, 0.0),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 38,
+      ),
+    ]).animate(ctrl);
+
+    _opacityAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: ctrl,
+        curve: const Interval(0.0, 0.30, curve: Curves.easeOut),
+      ),
+    );
+
+    ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && !_completed) {
+        _completed = true;
+        widget.onCompleted?.call();
+      }
+    });
+    ctrl.forward();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) {
+      _setupAnimation();
+    } else {
+      _completed = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatBubbleEntranceWrapper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.animate && widget.animate && !_completed && _ctrl == null) {
+      _setupAnimation();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _ctrl;
+    if (ctrl == null) return widget.child;
+
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (context, child) {
+        return FadeTransition(
+          opacity: _opacityAnim,
+          child: FractionalTranslation(
+            translation: _slideAnim.value,
+            child: Transform.scale(
+              scale: _scaleAnim.value,
+              alignment:
+                  widget.isUser ? Alignment.bottomRight : Alignment.bottomLeft,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
 // ─── Message Bubble with Markdown Rendering ────────────────────────────────────
 class _MessageBubble extends StatelessWidget {
   final _ChatMessage message;
+  final bool animateOnEnter;
+  final VoidCallback? onEntranceDone;
 
-  const _MessageBubble({required this.message});
+  const _MessageBubble({
+    super.key,
+    required this.message,
+    this.animateOnEnter = false,
+    this.onEntranceDone,
+  });
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        children: [
-          if (!isUser) ...[
-            // Timo avatar
-            Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [_pink, _pinkLight],
-                ),
-              ),
-              alignment: Alignment.center,
-              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 14),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: isUser
-                ? _buildUserBubble(context, isRtl)
-                : Container(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.84,
-                    ),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(20),
-                        topRight: Radius.circular(20),
-                        bottomLeft: Radius.circular(5),
-                        bottomRight: Radius.circular(20),
-                      ),
-                      border: Border.all(color: const Color(0xFFE8ECF1)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x1A64748B),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: _buildAssistantContent(context),
+    return ChatBubbleEntranceWrapper(
+      isUser: isUser,
+      animate: animateOnEnter,
+      onCompleted: onEntranceDone,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment:
+              isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+          children: [
+            if (!isUser) ...[
+              // Timo avatar
+              Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [_pink, _pinkLight],
                   ),
-          ),
-          if (isUser) const SizedBox(width: 8),
-        ],
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.auto_awesome,
+                    color: Colors.white, size: 14),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: isUser
+                  ? _buildUserBubble(context, isRtl)
+                  : Container(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.of(context).size.width * 0.84,
+                      ),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(20),
+                          topRight: Radius.circular(20),
+                          bottomLeft: Radius.circular(5),
+                          bottomRight: Radius.circular(20),
+                        ),
+                        border: Border.all(color: const Color(0xFFE8ECF1)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1A64748B),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: _buildAssistantContent(context),
+                    ),
+            ),
+            if (isUser) const SizedBox(width: 8),
+          ],
+        ),
       ),
     );
   }
@@ -3711,20 +3971,12 @@ class _ChatEmbeddedImageCard extends StatelessWidget {
               children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 220, minHeight: 120),
-                  child: Image.network(
-                    imageUrl,
+                  child: SkeletonNetworkImage(
+                    imageUrl: imageUrl,
                     width: double.infinity,
+                    placeholderHeight: 150,
                     fit: BoxFit.cover,
-                    loadingBuilder: (ctx, child, progress) {
-                      if (progress == null) return child;
-                      return Container(
-                        height: 140,
-                        color: const Color(0xFFF1F5F9),
-                        child: const Center(
-                          child: CircularProgressIndicator(strokeWidth: 2, color: _pink),
-                        ),
-                      );
-                    },
+                    showPlaceholderIcon: true,
                     errorBuilder: (ctx, err, stack) {
                       return Container(
                         height: 120,

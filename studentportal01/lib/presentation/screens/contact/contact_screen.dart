@@ -7,42 +7,51 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/nav_bar_provider.dart';
+import '../../providers/school_provider.dart';
 import '../../widgets/contact_skeleton.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
 
-// Provider to fetch contact info from Supabase
+// Provider to fetch contact info strictly for the active student's school
 final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  try {
-    final supabase = Supabase.instance.client;
-    final response = await supabase
-        .from('app_settings')
-        .select()
-        .eq('key', 'contact_info')
-        .maybeSingle();
-    
-    if (response != null && response['value'] != null) {
-      return Map<String, dynamic>.from(response['value'] as Map);
+  final auth = ref.watch(authProvider);
+  final school = await ref.watch(schoolProvider.future);
+  final schoolId = school?.id ?? auth.user?.schoolId ?? '';
+
+  Map<String, dynamic> settings = {};
+  if (schoolId.isNotEmpty) {
+    try {
+      final supabase = Supabase.instance.client;
+      final response = await supabase
+          .from('app_settings')
+          .select()
+          .eq('key', 'contact_info')
+          .eq('school_id', schoolId)
+          .maybeSingle();
+
+      if (response != null && response['value'] != null) {
+        settings = Map<String, dynamic>.from(response['value'] as Map);
+      }
+    } catch (e) {
+      debugPrint('Note fetching scoped contact settings: $e');
     }
-  } catch (e) {
-    debugPrint('Error fetching contact info: $e');
   }
-  
-  // Default values
+
   return {
-    'phone': '53 518 054',
-    'email': 'lyceepythagore19@gmail.com',
-    'address': 'Rue El Emir Faicel, Kairouan',
-    'facebook': 'https://www.facebook.com/profile.php?id=100064041700592',
-    'instagram': 'https://www.instagram.com/',
-    'tiktok': 'https://www.tiktok.com/',
-    'maps': 'https://www.google.com/maps/dir/35.831194,10.594667/35.6744015,10.1017/@35.7573801,10.0281956,10z',
-    'website': 'https://aziz-tounsi.github.io/',
-    'hours': 'Lun - Sam: 08:00 - 17:00',
-    'schedule_badge': 'Ouvert à tous',
-    'schedule_description': '',
-    'schedule_days': {
+    'phone': settings['phone'] ?? school?.phone ?? '',
+    'email': settings['email'] ?? school?.email ?? '',
+    'address': settings['address'] ?? school?.address ?? '',
+    'facebook': settings['facebook'] ?? '',
+    'instagram': settings['instagram'] ?? '',
+    'tiktok': settings['tiktok'] ?? '',
+    'maps': settings['maps'] ?? '',
+    'website': settings['website'] ?? '',
+    'hours': settings['hours'] ?? 'Lun - Sam: 08:00 - 17:00',
+    'schedule_badge': settings['schedule_badge'] ?? 'Ouvert',
+    'schedule_description': settings['schedule_description'] ?? '',
+    'schedule_days': settings['schedule_days'] ?? const {
       'lun': {'label': 'Lun', 'fullName': 'Lundi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
       'mar': {'label': 'Mar', 'fullName': 'Mardi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
       'mer': {'label': 'Mer', 'fullName': 'Mercredi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
