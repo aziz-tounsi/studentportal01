@@ -10,6 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/ios_loader.dart';
@@ -752,8 +754,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
               : () async {
                   final confirm = await showDialog<bool>(
                     context: context,
-                    barrierColor: Colors.black.withOpacity(0.42),
-                    builder: (dCtx) => AlertDialog(
+                    barrierColor: Colors.black.withOpacity(0.08),
+                    builder: (dCtx) => BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                      child: AlertDialog(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         title: Row(
                           children: [
@@ -827,6 +831,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                           ),
                         ],
                       ),
+                    ),
                   );
                   if (confirm != true) return;
 
@@ -962,8 +967,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   Future<void> _resetPassword(Map<String, dynamic> user) async {
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           title: const Text('Réinitialiser le mot de passe'),
           content: Text(
             'Voulez-vous générer un nouveau mot de passe pour ${user['full_name']} ?',
@@ -1003,6 +1010,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
             ),
           ],
         ),
+      ),
     );
 
     if (confirm != true) return;
@@ -1018,8 +1026,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
         ref.invalidate(userProfileDataProvider(widget.userId));
         showDialog(
           context: context,
-          barrierColor: Colors.black.withOpacity(0.42),
-          builder: (ctx) => AlertDialog(
+          barrierColor: Colors.black.withOpacity(0.08),
+          builder: (ctx) => BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+            child: AlertDialog(
               title: Row(
                 children: [
                   Icon(Icons.check_circle, color: AppColors.success),
@@ -1080,6 +1090,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
               ),
             ],
           ),
+          ),
         );
       }
     } catch (e) {
@@ -1138,7 +1149,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
       }
     }
 
-    final fullNiveau = (niveauName != null && niveauName.isNotEmpty) ? niveauName : (niveauCode ?? legacyNiveau);
+    final formattedFromCode = formatNiveauFullName(legacyNiveau, code: niveauCode);
+    final fullNiveau = (niveauName != null && niveauName.isNotEmpty)
+        ? niveauName
+        : (formattedFromCode.isNotEmpty ? formattedFromCode : (niveauCode ?? legacyNiveau));
     final fullSection = (sectionName != null && sectionName.isNotEmpty) ? sectionName : sectionCode;
     final niveauDisplay = (fullNiveau != null && fullNiveau.isNotEmpty) ? fullNiveau : '-';
     final classeDisplay = (data.className != null && data.className!.isNotEmpty) ? data.className! : (sectionCode ?? '-');
@@ -1393,7 +1407,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Text('Mot de passe initial', style: TextStyle(color: AppColors.slate400, fontSize: 12, fontWeight: FontWeight.w500)),
+          Text('Mot de passe actuel', style: TextStyle(color: AppColors.slate400, fontSize: 12, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1992,19 +2006,11 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   Widget _buildActivityLog(UserProfileData data) {
     final activities = data.activityLog;
     final totalItems = activities.length;
-    final totalPages =
-        _activityPerPage == -1 ? 1 : (totalItems / _activityPerPage).ceil();
-    if (_activityPage > totalPages && totalPages > 0) {
-      _activityPage = totalPages;
-    }
-    final startIndex =
-        _activityPerPage == -1 ? 0 : (_activityPage - 1) * _activityPerPage;
-    final endIndex = _activityPerPage == -1
-        ? totalItems
-        : (startIndex + _activityPerPage).clamp(0, totalItems);
-    final pageActivities = (startIndex < totalItems)
-        ? activities.sublist(startIndex, endIndex)
-        : <Map<String, dynamic>>[];
+    final pageActivities = paginateItems(
+      activities,
+      page: _activityPage,
+      perPage: _activityPerPage,
+    ).items;
 
     return Container(
       decoration: BoxDecoration(
@@ -2170,128 +2176,16 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   }
 
   Widget _buildActivityPagination(int totalItems) {
-    final totalPages =
-        _activityPerPage == -1 ? 1 : (totalItems / _activityPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Text(
-            'Afficher par ',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _activityPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 14,
-                  color: AppColors.textTertiary,
-                ),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-                items: const [10, 20, 50, -1]
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text(
-                          v == -1 ? 'All' : '$v',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      _activityPerPage = v;
-                      _activityPage = 1;
-                    });
-                  }
-                },
-              ),
-            ),
-          ),
-          const Spacer(),
-          Text(
-            'Page $_activityPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _activityPage > 1
-                      ? () => setState(() => _activityPage--)
-                      : null,
-                  borderRadius:
-                      const BorderRadius.horizontal(left: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.chevron_left,
-                      size: 18,
-                      color: _activityPage > 1
-                          ? AppColors.textSecondary
-                          : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: AppColors.border),
-                InkWell(
-                  onTap: _activityPage < totalPages
-                      ? () => setState(() => _activityPage++)
-                      : null,
-                  borderRadius:
-                      const BorderRadius.horizontal(right: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: _activityPage < totalPages
-                          ? AppColors.textSecondary
-                          : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final slice = paginateCount(totalItems, page: _activityPage, perPage: _activityPerPage);
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _activityPerPage,
+      perPageOptions: const [10, 20, 50, -1],
+      onItemsPerPageChanged: (v) => setState(() {
+        _activityPerPage = v;
+        _activityPage = 1;
+      }),
+      onPageChanged: (p) => setState(() => _activityPage = p),
     );
   }
 
@@ -2672,7 +2566,9 @@ class _StudentPaymentsSheetState extends State<_StudentPaymentsSheet> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      child: SizedBox(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: SizedBox(
           width: 880,
           height: 680,
           child: Stack(
@@ -2711,6 +2607,7 @@ class _StudentPaymentsSheetState extends State<_StudentPaymentsSheet> {
             ],
           ),
         ),
+      ),
     );
   }
 

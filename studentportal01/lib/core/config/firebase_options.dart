@@ -33,7 +33,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyBS3AshMPQP57xW89hqg4dX1RsorS9y1VY',
-    appId: '1:1054904189680:android:d643124cc2291f086bb835',
+    appId: '1:1054904189680:android:76175e788c60649d6bb835',
     messagingSenderId: '1054904189680',
     projectId: 'studentportal-fb0c8',
     storageBucket: 'studentportal-fb0c8.firebasestorage.app',

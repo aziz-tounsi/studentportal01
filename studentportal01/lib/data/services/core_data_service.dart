@@ -132,6 +132,7 @@ class CurriculumEntry {
   final String subjectCode;
   final String subjectName;
   final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectCategory;
   final String? subjectColor;
   final double coefficient;
@@ -145,6 +146,7 @@ class CurriculumEntry {
     required this.subjectCode,
     required this.subjectName,
     this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectCategory,
     this.subjectColor,
     required this.coefficient,
@@ -160,6 +162,7 @@ class CurriculumEntry {
       subjectCode: json['subject_code'] ?? '',
       subjectName: json['subject_name'] ?? '',
       subjectNameAr: json['subject_name_ar'],
+      subjectNameEn: json['subject_name_en'],
       subjectCategory: json['subject_category'],
       subjectColor: json['subject_color'],
       coefficient: (json['coefficient'] as num?)?.toDouble() ?? 1.0,
@@ -167,6 +170,23 @@ class CurriculumEntry {
       isMandatory: json['is_mandatory'] ?? true,
       isActive: json['is_active'] ?? true,
     );
+  }
+
+  /// Returns the localized subject name using DB translations first.
+  String localizedSubjectName(String lang) {
+    final code = lang.toLowerCase();
+    if (code == 'ar' &&
+        subjectNameAr != null &&
+        subjectNameAr!.trim().isNotEmpty) {
+      return subjectNameAr!.trim();
+    }
+    if (code == 'en' &&
+        subjectNameEn != null &&
+        subjectNameEn!.trim().isNotEmpty) {
+      return subjectNameEn!.trim();
+    }
+    if (subjectName.trim().isNotEmpty) return subjectName.trim();
+    return subjectNameAr?.trim() ?? subjectNameEn?.trim() ?? '';
   }
 }
 
@@ -284,6 +304,8 @@ class TimetableSlotInfo {
   final String sessionType;
   final String subjectCode;
   final String subjectName;
+  final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectColor;
   final String? groupId;
 
@@ -298,6 +320,8 @@ class TimetableSlotInfo {
     required this.sessionType,
     required this.subjectCode,
     required this.subjectName,
+    this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectColor,
     this.groupId,
   });
@@ -314,6 +338,8 @@ class TimetableSlotInfo {
       sessionType: json['session_type'] ?? 'CI',
       subjectCode: json['subject_code'] ?? '',
       subjectName: json['subject_name'] ?? '',
+      subjectNameAr: json['subject_name_ar'],
+      subjectNameEn: json['subject_name_en'],
       subjectColor: json['subject_color'],
       groupId: json['group_id'],
     );
@@ -841,6 +867,7 @@ class CoreDataService {
           subjectCode: subj?['code'] ?? '',
           subjectName: subj?['name'] ?? '',
           subjectNameAr: subj?['name_ar'],
+          subjectNameEn: subj?['name_en'],
           subjectCategory: subj?['category'],
           subjectColor: subj?['color'],
           coefficient: (e['coefficient'] as num?)?.toDouble() ?? 1.0,

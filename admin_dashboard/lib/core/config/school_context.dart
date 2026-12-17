@@ -32,11 +32,22 @@ class SchoolContext {
     }
 
     if (ref != null) {
-      final authSchoolId = ref.read(authProvider).user?.schoolId;
-      if (authSchoolId != null && authSchoolId.isNotEmpty) {
-        _cachedUserId = user.id;
-        _cachedSchoolId = authSchoolId;
-        return authSchoolId;
+      final authState = ref.read(authProvider);
+      if (!authState.isAuthenticated || authState.user == null) {
+        if (_cachedUserId != user.id) {
+          clearCache();
+        }
+      } else {
+        final authSchoolId = authState.user?.schoolId;
+        if (authSchoolId != null && authSchoolId.isNotEmpty) {
+          _cachedUserId = user.id;
+          _cachedSchoolId = authSchoolId;
+          return authSchoolId;
+        }
+        // Auth state is authenticated with a different or cleared school: drop stale cache
+        if (_cachedUserId == user.id) {
+          _cachedSchoolId = null;
+        }
       }
     }
 
@@ -82,5 +93,22 @@ class SchoolContext {
       throw Exception('school_id manquant pour l\'utilisateur');
     }
     return schoolId;
+  }
+
+  /// Convenience resolver for Flutter widgets using [WidgetRef].
+  static Future<String?> resolveForWidget(
+    SupabaseClient client,
+    WidgetRef ref,
+  ) async {
+    final tenantSchoolId = ref.read(authTenantProvider).schoolId;
+    if (tenantSchoolId != null && tenantSchoolId.isNotEmpty) {
+      final user = client.auth.currentUser;
+      if (user != null) {
+        _cachedUserId = user.id;
+        _cachedSchoolId = tenantSchoolId;
+      }
+      return tenantSchoolId;
+    }
+    return resolveSchoolIdNullable(client);
   }
 }

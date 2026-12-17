@@ -1,12 +1,15 @@
 // ignore_for_file: unused_element, unused_local_variable, depend_on_referenced_packages, deprecated_member_use, unnecessary_underscores
 
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../providers/suggestions_provider.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/grade_levels_provider.dart';
@@ -138,33 +141,9 @@ String _getRelativeTime(DateTime dt) {
   return "Reçu le ${DateFormat('d MMM yyyy', 'fr_FR').format(dt)}";
 }
 
-/// Convert abbreviated level code (e.g. 9B, 7B) to full French name
+/// Convert abbreviated level code (e.g. 4P, 9B, 4S) to full French name
 String _getFullNiveauName(String raw) {
-  final clean = raw.trim();
-  if (clean.isEmpty) return '';
-  final upper = clean.toUpperCase();
-  if (upper == '7B' || upper == '7' || upper.startsWith('7EME') || upper.startsWith('7È') || upper.startsWith('7E')) {
-    return '7ème année de base';
-  }
-  if (upper == '8B' || upper == '8' || upper.startsWith('8EME') || upper.startsWith('8È') || upper.startsWith('8E')) {
-    return '8ème année de base';
-  }
-  if (upper == '9B' || upper == '9' || upper.startsWith('9EME') || upper.startsWith('9È') || upper.startsWith('9E')) {
-    return '9ème année de base';
-  }
-  if (upper == '1S' || upper.startsWith('1ERE') || upper.startsWith('1È') || upper.startsWith('1ER')) {
-    return '1ère année secondaire';
-  }
-  if (upper == '2S' || upper.startsWith('2EME') || upper.startsWith('2È') || upper.startsWith('2E')) {
-    return '2ème année secondaire';
-  }
-  if (upper == '3S' || upper.startsWith('3EME') || upper.startsWith('3È') || upper.startsWith('3E')) {
-    return '3ème année secondaire';
-  }
-  if (upper == '4S' || upper == 'BAC' || upper.startsWith('4EME') || upper.startsWith('4È') || upper.startsWith('4E')) {
-    return '4ème année (Bac)';
-  }
-  return clean;
+  return formatNiveauFullName(raw);
 }
 
 /// Highlight matching text in a string
@@ -350,8 +329,10 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -414,6 +395,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ),
           ],
         ),
+      ),
     );
 
     if (confirm == true) {
@@ -895,7 +877,10 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
         onTap: () => setState(() => _showFilters = false),
         child: Stack(
           children: [
-            Container(color: Colors.black.withValues(alpha: 0.40)),
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: Container(color: Colors.black.withValues(alpha: 0.30)),
+            ),
             Positioned(
               top: 0,
               bottom: 0,
@@ -1270,11 +1255,11 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
       return a.id.compareTo(b.id);
     });
     
-    final totalPages = _itemsPerPage == -1 ? 1 : (list.length / _itemsPerPage).ceil().clamp(1, 999999);
-    if (_currentPage > totalPages && totalPages > 0) _currentPage = totalPages;
-    final startIndex = _itemsPerPage == -1 ? 0 : (_currentPage - 1) * _itemsPerPage;
-    final endIndex = _itemsPerPage == -1 ? list.length : (startIndex + _itemsPerPage).clamp(0, list.length);
-    final pageSuggestions = list.sublist(startIndex.clamp(0, list.length), endIndex.clamp(0, list.length));
+    final pageSuggestions = paginateItems(
+      list,
+      page: _currentPage,
+      perPage: _itemsPerPage,
+    ).items;
 
     return Container(
       color: const Color(0xFFF8FAFC),
@@ -1418,87 +1403,16 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
   }
 
   Widget _buildPagination(int totalItems) {
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Items per page
-          Text('Afficher par ', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _itemsPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                items: _perPageOptions.map((v) => DropdownMenuItem(
-                  value: v,
-                  child: Text(v == -1 ? 'All' : '$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                )).toList(),
-                onChanged: (v) => setState(() {
-                  _itemsPerPage = v!;
-                  _currentPage = 1;
-                }),
-              ),
-            ),
-          ),
-          const Spacer(),
-          // Page info
-          Text(
-            'Page $_currentPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const SizedBox(width: 12),
-          // Prev/Next
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_left, size: 18, color: _currentPage > 1 ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: AppColors.border),
-                InkWell(
-                  onTap: _currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_right, size: 18, color: _currentPage < totalPages ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final slice = paginateCount(totalItems, page: _currentPage, perPage: _itemsPerPage);
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _itemsPerPage,
+      perPageOptions: _perPageOptions,
+      onItemsPerPageChanged: (v) => setState(() {
+        _itemsPerPage = v;
+        _currentPage = 1;
+      }),
+      onPageChanged: (p) => setState(() => _currentPage = p),
     );
   }
 
@@ -1540,8 +1454,10 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
   Future<void> _confirmDelete(Suggestion s) async {
     final confirm = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
@@ -1616,6 +1532,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ),
           ],
         ),
+      ),
     );
 
     if (confirm == true) {
@@ -1803,8 +1720,10 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
   void _showDetailDialog(BuildContext context, Suggestion s) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => Dialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         elevation: 0,
         backgroundColor: Colors.transparent,
@@ -2197,6 +2116,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

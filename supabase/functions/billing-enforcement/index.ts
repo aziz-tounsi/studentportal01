@@ -17,6 +17,7 @@ serve(async (req: Request) => {
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
   if (!supabaseUrl || !supabaseServiceKey) {
@@ -26,7 +27,46 @@ serve(async (req: Request) => {
     );
   }
 
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!bearerToken) {
+    return new Response(
+      JSON.stringify({ error: "Missing Authorization header" }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
   const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+
+  if (bearerToken !== supabaseServiceKey) {
+    if (!supabaseAnonKey) {
+      return new Response(
+        JSON.stringify({ error: "Forbidden" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: `Bearer ${bearerToken}` } },
+    });
+    const { data: { user: callerUser }, error: authErr } = await callerClient.auth.getUser();
+    if (authErr || !callerUser) {
+      return new Response(
+        JSON.stringify({ error: "Invalid or expired token" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const { data: profile } = await adminClient
+      .from("users")
+      .select("role")
+      .eq("id", callerUser.id)
+      .maybeSingle();
+    if (profile?.role !== "super_admin") {
+      return new Response(
+        JSON.stringify({ error: "Forbidden: Super admin access required" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+  }
 
   try {
     const results = {

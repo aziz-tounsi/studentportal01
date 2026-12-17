@@ -120,17 +120,29 @@ class _ManagerPermissionsDialogState extends ConsumerState<ManagerPermissionsDia
   }
 
   Future<void> _savePermissions() async {
-    setState(() => _isSaving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final userId = widget.userId;
+    final selectedPerms = Set<String>.from(_selectedPermissions);
+
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Enregistrement des permissions en cours...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+
     try {
       final supabase = Supabase.instance.client;
       
       // Delete all existing permissions for this user
-      await supabase.from('user_permissions').delete().eq('user_id', widget.userId);
+      await supabase.from('user_permissions').delete().eq('user_id', userId);
       
       // Insert new permissions
-      if (_selectedPermissions.isNotEmpty) {
-        final inserts = _selectedPermissions.map((perm) => {
-          'user_id': widget.userId,
+      if (selectedPerms.isNotEmpty) {
+        final inserts = selectedPerms.map((perm) => {
+          'user_id': userId,
           'permission_key': perm,
           'granted': true,
         }).toList();
@@ -138,28 +150,23 @@ class _ManagerPermissionsDialogState extends ConsumerState<ManagerPermissionsDia
         await supabase.from('user_permissions').insert(inserts);
       }
       
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Permissions enregistrées'), backgroundColor: AppColors.success),
-        );
-      }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(content: Text('Permissions enregistrées'), backgroundColor: AppColors.success),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              UserFriendlyError.format(
-                e,
-                fallback: 'Unable to save permissions right now. Please try again.',
-              ),
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            UserFriendlyError.format(
+              e,
+              fallback: 'Unable to save permissions right now. Please try again.',
             ),
-            backgroundColor: AppColors.error,
           ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 

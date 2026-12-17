@@ -1,9 +1,12 @@
 import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/services/web_export_helper.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/csv_helper.dart';
 import '../../core/utils/error_messages.dart';
 import 'ios_loader.dart';
 
@@ -62,7 +65,9 @@ class AdminBulkImportView extends StatefulWidget {
   final List<String> previewColumns;
   final List<List<String>> previewRows;
   final Future<void> Function() onDownloadTemplate;
+  final Future<void> Function()? onDownloadCsvTemplate;
   final Map<String, String>? Function(List<String> cells) parseCells;
+  final List<Map<String, String>> Function(List<List<String>> rows)? parseTable;
   final String Function(Map<String, String> item) itemTitleBuilder;
   final String Function(Map<String, String> item) itemSubtitleBuilder;
   final String? Function(Map<String, String> item)? itemMetaBuilder;
@@ -74,6 +79,7 @@ class AdminBulkImportView extends StatefulWidget {
   ) onImport;
   final bool showCredentialsSection;
   final String credentialsExportPrefix;
+  final String credentialsExtraHeader;
 
   const AdminBulkImportView({
     super.key,
@@ -86,7 +92,9 @@ class AdminBulkImportView extends StatefulWidget {
     required this.previewColumns,
     required this.previewRows,
     required this.onDownloadTemplate,
+    this.onDownloadCsvTemplate,
     required this.parseCells,
+    this.parseTable,
     required this.itemTitleBuilder,
     required this.itemSubtitleBuilder,
     this.itemMetaBuilder,
@@ -95,9 +103,10 @@ class AdminBulkImportView extends StatefulWidget {
     required this.onImport,
     this.showCredentialsSection = false,
     this.credentialsExportPrefix = 'identifiants_generes',
+    this.credentialsExtraHeader = 'Détails',
   });
 
-  /// Helper to build and save an `.xlsx` workbook via `FilePicker`.
+  /// Helper to build and save an `.xlsx` workbook via Web download or `FilePicker`.
   static Future<void> saveExcelWorkbook({
     required String fileName,
     required BulkImportSheetData primarySheet,
@@ -140,44 +149,53 @@ class AdminBulkImportView extends StatefulWidget {
 
     final bytes = excel.encode();
     if (bytes != null) {
+      final raw = Uint8List.fromList(bytes);
+      if (kIsWeb) {
+        downloadBytesAsFile(
+          raw,
+          fileName,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        );
+      } else {
+        await FilePicker.platform.saveFile(
+          dialogTitle: 'Enregistrer le modèle',
+          fileName: fileName,
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx'],
+          bytes: raw,
+        );
+      }
+    }
+  }
+
+  /// Helper to build and save a UTF-8 BOM `.csv` template (`;` delimited for Excel).
+  static Future<void> saveCsvTemplate({
+    required String fileName,
+    required List<String> headers,
+    required List<List<String>> rows,
+    String separator = ';',
+  }) async {
+    final raw = CsvHelper.encodeCsvWithBom(
+      [headers, ...rows],
+      separator: separator,
+    );
+    if (kIsWeb) {
+      downloadBytesAsFile(raw, fileName, 'text/csv;charset=utf-8');
+    } else {
       await FilePicker.platform.saveFile(
-        dialogTitle: 'Enregistrer le modèle',
+        dialogTitle: 'Enregistrer le modèle CSV',
         fileName: fileName,
         type: FileType.custom,
-        allowedExtensions: const ['xlsx'],
-        bytes: Uint8List.fromList(bytes),
+        allowedExtensions: const ['csv'],
+        bytes: raw,
       );
     }
   }
 
   /// Splits a CSV line supporting quoted fields and `;` or `,` delimiters.
   static List<String> splitCsvLine(String line) {
-    final commaCount = ','.allMatches(line).length;
-    final semiCount = ';'.allMatches(line).length;
-    final sep = semiCount > commaCount ? ';' : ',';
-
-    final result = <String>[];
-    final current = StringBuffer();
-    var inQuotes = false;
-
-    for (var i = 0; i < line.length; i++) {
-      final ch = line[i];
-      if (ch == '"') {
-        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
-          current.write('"');
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (ch == sep && !inQuotes) {
-        result.add(current.toString().trim());
-        current.clear();
-      } else {
-        current.write(ch);
-      }
-    }
-    result.add(current.toString().trim());
-    return result;
+    final records = CsvHelper.parseRecords(line);
+    return records.isEmpty ? const [] : records.first;
   }
 
   @override
@@ -413,38 +431,77 @@ class _AdminBulkImportViewState extends State<AdminBulkImportView> {
             ],
           ),
           const SizedBox(height: 18),
-          SizedBox(
-            height: 40,
-            child: ElevatedButton.icon(
-              onPressed: () async {
-                try {
-                  await widget.onDownloadTemplate();
-                } catch (e) {
-                  if (!mounted) return;
-                  setState(() {
-                    _status = UserFriendlyError.format(
-                      e,
-                      fallback: 'Erreur lors du téléchargement du modèle.',
-                    );
-                  });
-                }
-              },
-              icon: const Icon(Icons.download_rounded, size: 18),
-              label: const Text(
-                'Télécharger .XLSX',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6D4CF6),
-                foregroundColor: Colors.white,
-                elevation: 2,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              SizedBox(
+                height: 40,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await widget.onDownloadTemplate();
+                    } catch (e) {
+                      if (!mounted) return;
+                      setState(() {
+                        _status = UserFriendlyError.format(
+                          e,
+                          fallback: 'Erreur lors du téléchargement du modèle.',
+                        );
+                      });
+                    }
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text(
+                    'Télécharger .XLSX',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6D4CF6),
+                    foregroundColor: Colors.white,
+                    elevation: 2,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    shadowColor: const Color(0xFF6D4CF6).withValues(alpha: 0.3),
+                  ),
                 ),
-                shadowColor: const Color(0xFF6D4CF6).withValues(alpha: 0.3),
               ),
-            ),
+              if (widget.onDownloadCsvTemplate != null)
+                SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await widget.onDownloadCsvTemplate!();
+                      } catch (e) {
+                        if (!mounted) return;
+                        setState(() {
+                          _status = UserFriendlyError.format(
+                            e,
+                            fallback: 'Erreur lors du téléchargement du modèle CSV.',
+                          );
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.table_chart_outlined, size: 17),
+                    label: const Text(
+                      'Télécharger .CSV',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF6D4CF6),
+                      side: const BorderSide(color: Color(0xFFD8D0FE)),
+                      backgroundColor: const Color(0xFFF5F3FF),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -1285,32 +1342,38 @@ class _AdminBulkImportViewState extends State<AdminBulkImportView> {
         final items = <Map<String, String>>[];
 
         if (fileName.endsWith('.csv')) {
-          final content = String.fromCharCodes(bytes);
-          final lines = content
-              .split(RegExp(r'\r?\n'))
-              .map((l) => l.trim())
-              .where((l) => l.isNotEmpty)
-              .toList();
-
-          for (var i = 1; i < lines.length; i++) {
-            final cells = AdminBulkImportView.splitCsvLine(lines[i]);
-            if (cells.every((c) => c.isEmpty)) continue;
-            final parsed = widget.parseCells(cells);
-            if (parsed != null) items.add(parsed);
+          final rows = CsvHelper.parseCsvBytes(bytes);
+          if (widget.parseTable != null) {
+            items.addAll(widget.parseTable!(rows));
+          } else {
+            for (var i = 1; i < rows.length; i++) {
+              final cells = rows[i];
+              if (cells.every((c) => c.isEmpty)) continue;
+              final parsed = widget.parseCells(cells);
+              if (parsed != null) items.add(parsed);
+            }
           }
         } else {
           final excel = Excel.decodeBytes(bytes);
           for (final table in excel.tables.keys) {
             final sheet = excel.tables[table]!;
-            for (var i = 1; i < sheet.maxRows; i++) {
+            final rows = <List<String>>[];
+            for (var i = 0; i < sheet.maxRows; i++) {
               final row = sheet.rows[i];
               if (row.isEmpty) continue;
               final cells = row
                   .map((cell) => cell?.value?.toString().trim() ?? '')
                   .toList();
               if (cells.every((c) => c.isEmpty)) continue;
-              final parsed = widget.parseCells(cells);
-              if (parsed != null) items.add(parsed);
+              rows.add(cells);
+            }
+            if (widget.parseTable != null) {
+              items.addAll(widget.parseTable!(rows));
+            } else {
+              for (var i = 1; i < rows.length; i++) {
+                final parsed = widget.parseCells(rows[i]);
+                if (parsed != null) items.add(parsed);
+              }
             }
             break;
           }
@@ -1399,7 +1462,12 @@ class _AdminBulkImportViewState extends State<AdminBulkImportView> {
       fileName: '${widget.credentialsExportPrefix}_$timestamp.xlsx',
       primarySheet: BulkImportSheetData(
         name: 'Identifiants',
-        headers: const ['Nom complet', 'Email', 'Mot de passe', 'Matière'],
+        headers: [
+          'Nom complet',
+          'Email',
+          'Mot de passe',
+          widget.credentialsExtraHeader,
+        ],
         rows: _createdCredentials
             .map(
               (c) => [

@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import 'auth_provider.dart';
 
 class TimetableSlot {
   final String id;
@@ -41,7 +42,13 @@ class TimetableState {
 
 class TimetableNotifier extends AsyncNotifier<TimetableState> {
   @override
-  Future<TimetableState> build() async => _load();
+  Future<TimetableState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return TimetableState();
+    }
+    return _load();
+  }
 
   Future<TimetableState> _load() async {
     final supabase = SupabaseConfig.client;

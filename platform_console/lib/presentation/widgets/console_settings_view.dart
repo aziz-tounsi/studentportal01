@@ -5,6 +5,7 @@ import '../../core/localization/console_translations.dart';
 import '../../core/theme/console_theme.dart';
 import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
+import 'console_admin_sessions_panel.dart';
 
 class ConsoleSettingsView extends ConsumerStatefulWidget {
   final PlatformState platformState;
@@ -199,19 +200,24 @@ class _ConsoleSettingsViewState extends ConsumerState<ConsoleSettingsView>
           ),
           const SizedBox(height: 24),
 
-          // Tab View Content
-          SizedBox(
-            height: 640,
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildLanguageTab(tr, currentLang),
-                _buildPlatformConfigTab(tr),
-                _buildSubscriptionPlansTab(tr),
-                _buildSecurityTab(tr),
-                _buildSystemTab(tr),
-              ],
-            ),
+          // Tab Content rendered naturally inside page scroll
+          AnimatedBuilder(
+            animation: _tabController,
+            builder: (context, _) {
+              switch (_tabController.index) {
+                case 0:
+                  return _buildLanguageTab(tr, currentLang);
+                case 1:
+                  return _buildPlatformConfigTab(tr);
+                case 2:
+                  return _buildSubscriptionPlansTab(tr);
+                case 3:
+                  return _buildSecurityTab(tr, currentLang);
+                case 4:
+                default:
+                  return _buildSystemTab(tr);
+              }
+            },
           ),
         ],
       ),
@@ -832,16 +838,15 @@ class _ConsoleSettingsViewState extends ConsumerState<ConsoleSettingsView>
   // ---------------------------------------------------------------------------
   // TAB 3: Super Admin Security & Profile
   // ---------------------------------------------------------------------------
-  Widget _buildSecurityTab(ConsoleStrings tr) {
+  Widget _buildSecurityTab(ConsoleStrings tr, ConsoleLanguage currentLang) {
     final user = widget.user ?? {};
     final fullName = user['full_name']?.toString() ?? 'Super Administrator';
     final email = user['email']?.toString() ?? 'admin@pythagore.tn';
     final role = user['role']?.toString() ?? 'super_admin';
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
           Container(
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
@@ -987,9 +992,13 @@ class _ConsoleSettingsViewState extends ConsumerState<ConsoleSettingsView>
               ],
             ),
           ),
+          const SizedBox(height: 22),
+          ConsoleAdminSessionsPanel(
+            schools: widget.platformState.schools,
+            language: currentLang,
+          ),
         ],
-      ),
-    );
+      );
   }
 
   // ---------------------------------------------------------------------------

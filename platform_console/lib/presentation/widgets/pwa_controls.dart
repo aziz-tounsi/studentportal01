@@ -16,51 +16,93 @@ class PwaUpdateBanner extends ConsumerWidget {
     }
 
     return Material(
-      color: const Color(0xFF1E1B4B),
+      color: const Color(0xFFF8FAFC),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: const BoxDecoration(
           border: Border(
-            bottom: BorderSide(color: Color(0xFF6366F1)),
+            bottom: BorderSide(color: Color(0xFFE2E8F0)),
           ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.system_update_alt_rounded,
-              size: 16,
-              color: Color(0xFFA5B4FC),
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: const Icon(
+                Icons.system_update_alt_rounded,
+                size: 14,
+                color: Color(0xFF475569),
+              ),
             ),
             const SizedBox(width: 10),
             Flexible(
-              child: Text(
-                'Nouvelle mise à jour disponible (${pwa.latestVersion ?? ''}) — Appliquer sans réinstaller',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(
+                      text: 'Nouvelle mise à jour disponible',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                    if (pwa.latestVersion != null &&
+                        pwa.latestVersion!.isNotEmpty)
+                      TextSpan(
+                        text: ' (${pwa.latestVersion})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    const TextSpan(
+                      text: ' — Appliquer sans réinstaller',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             const SizedBox(width: 12),
-            ElevatedButton(
+            FilledButton(
               onPressed: () => ref.read(pwaManagerProvider.notifier).applyUpdateNow(),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6366F1),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                minimumSize: const Size(0, 30),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+              style: const ButtonStyle(
+                backgroundColor: WidgetStatePropertyAll(Color(0xFF111827)),
+                foregroundColor: WidgetStatePropertyAll(Colors.white),
+                overlayColor: WidgetStatePropertyAll(Color(0x14FFFFFF)),
+                elevation: WidgetStatePropertyAll(0),
+                shadowColor: WidgetStatePropertyAll(Colors.transparent),
+                surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                ),
+                minimumSize: WidgetStatePropertyAll(Size(0, 30)),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                  ),
                 ),
               ),
               child: const Text(
                 'Mettre à jour',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
           ],

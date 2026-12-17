@@ -92,7 +92,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         lower.contains('incorrect email or password') ||
         lower.contains('invalid password') ||
         lower.contains('user not found')) {
-      return 'Incorrect email or password. Please check your credentials and try again.';
+      return 'Incorrect email or password. Make sure you use the Director login email (not the school contact email) and try again.';
     }
     if (lower.contains('email not confirmed') ||
         lower.contains('email_not_confirmed') ||
@@ -126,6 +126,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         lower.contains('503') ||
         lower.contains('504')) {
       return 'The server is temporarily unavailable. Please try again shortly.';
+    }
+    if (lower.contains('unable to load your account') ||
+        lower.contains('impossible de charger') ||
+        lower.contains('profil') ||
+        lower.contains('account not found') ||
+        lower.contains('compte introuvable')) {
+      return rawError;
     }
 
     // Clean English fallback instead of technical database/stack errors
@@ -231,24 +238,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             // Logo bar
                             Row(
                               children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.primary.withOpacity(0.35),
-                                        blurRadius: 20,
-                                        offset: const Offset(0, 8),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const SchoolLogoPreview(
-                                    logoUrl: null,
-                                    size: 48,
-                                    borderRadius: AppRadius.sm,
-                                  ),
+                                const SchoolLogoPreview(
+                                  logoUrl: null,
+                                  size: 48,
+                                  borderRadius: AppRadius.sm,
                                 ),
                                 const SizedBox(width: 14),
                                 Column(
@@ -396,23 +389,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               children: [
                                 // Mobile Logo
                                 if (size.width <= 900) ...[
-                                  Center(
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(AppRadius.lg),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: const Color(0xFFDB0081).withOpacity(0.28),
-                                            blurRadius: 24,
-                                            offset: const Offset(0, 10),
-                                          ),
-                                        ],
-                                      ),
-                                      child: const SchoolLogoPreview(
-                                        logoUrl: null,
-                                        size: 68,
-                                        borderRadius: AppRadius.lg,
-                                      ),
+                                  const Center(
+                                    child: SchoolLogoPreview(
+                                      logoUrl: null,
+                                      size: 68,
+                                      borderRadius: AppRadius.lg,
                                     ),
                                   ),
                                   const SizedBox(height: 28),
@@ -609,7 +590,9 @@ class _AuroraFeatureCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Container(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.06),
@@ -656,6 +639,7 @@ class _AuroraFeatureCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
     );
   }
 }

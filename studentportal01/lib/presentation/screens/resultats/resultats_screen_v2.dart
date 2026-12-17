@@ -518,6 +518,10 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
           .where(
             (g) =>
                 g.subjectName.toLowerCase().contains(_searchQuery) ||
+                (g.subjectNameAr?.toLowerCase().contains(_searchQuery) ??
+                    false) ||
+                (g.subjectNameEn?.toLowerCase().contains(_searchQuery) ??
+                    false) ||
                 (g.subjectCode?.toLowerCase().contains(_searchQuery) ?? false),
           )
           .toList();
@@ -1032,7 +1036,9 @@ class _GlassySubjectCardState extends State<_GlassySubjectCard>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.subject.subjectName,
+                              widget.subject.localizedSubjectName(
+                                l10n.locale.languageCode,
+                              ),
                               style: ArabicTypography.subtitleStyle(
                                 context,
                                 fontWeight: FontWeight.w700,
@@ -1248,7 +1254,12 @@ class _GlassySubjectCardState extends State<_GlassySubjectCard>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          l10n.formatGradeComponentName(component.componentName),
+                          component.localizedComponentName(
+                            l10n.locale.languageCode,
+                            fallback: l10n.formatGradeComponentName(
+                              component.componentName,
+                            ),
+                          ),
                           style: ArabicTypography.bodyStyle(
                             context,
                             fontSize: 14,

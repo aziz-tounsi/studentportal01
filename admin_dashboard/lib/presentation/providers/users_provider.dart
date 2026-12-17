@@ -8,6 +8,7 @@ import '../../data/services/user_management_service.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
+import 'auth_provider.dart';
 
 final usersProvider = AsyncNotifierProvider<UsersNotifier, UsersState>(
   UsersNotifier.new,
@@ -23,6 +24,7 @@ class UsersState {
   final String? classFilter;
   final String searchQuery;
   final String? lastCreatedEmail;
+  final String? lastCreatedUserId;
 
   UsersState({
     this.users = const [],
@@ -34,6 +36,7 @@ class UsersState {
     this.classFilter,
     this.searchQuery = '',
     this.lastCreatedEmail,
+    this.lastCreatedUserId,
   });
 
   UsersState copyWith({
@@ -46,6 +49,7 @@ class UsersState {
     String? classFilter,
     String? searchQuery,
     String? lastCreatedEmail,
+    String? lastCreatedUserId,
   }) => UsersState(
     users: users ?? this.users,
     classes: classes ?? this.classes,
@@ -56,6 +60,7 @@ class UsersState {
     classFilter: classFilter ?? this.classFilter,
     searchQuery: searchQuery ?? this.searchQuery,
     lastCreatedEmail: lastCreatedEmail ?? this.lastCreatedEmail,
+    lastCreatedUserId: lastCreatedUserId ?? this.lastCreatedUserId,
   );
 
   List<UserModel> get filteredUsers {
@@ -87,7 +92,13 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
   SupabaseClient get _adminSupabase => SupabaseConfig.adminClient;
 
   @override
-  Future<UsersState> build() async => await _loadUsers();
+  Future<UsersState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return UsersState();
+    }
+    return await _loadUsers();
+  }
 
   Future<UsersState> _loadUsers() async {
     try {
@@ -193,25 +204,33 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
   }
 
   /// Generate unique student code: STU-YYYY-XXXX
-  Future<String> _generateStudentCode() async {
+  Future<String> _generateStudentCode([String? schoolId]) async {
     final year = DateTime.now().year;
-    final countResp = await _supabase
+    var query = _supabase
         .from('users')
         .select('id')
         .eq('role', 'student')
         .like('student_code', 'STU-$year-%');
+    if (schoolId != null && schoolId.isNotEmpty) {
+      query = query.eq('school_id', schoolId);
+    }
+    final countResp = await query;
     final count = (countResp as List).length + 1;
     return 'STU-$year-${count.toString().padLeft(4, '0')}';
   }
 
   /// Generate unique manager code: MGR-YYYY-XXXX
-  Future<String> _generateManagerCode() async {
+  Future<String> _generateManagerCode([String? schoolId]) async {
     final year = DateTime.now().year;
-    final countResp = await _supabase
+    var query = _supabase
         .from('users')
         .select('id')
         .eq('role', 'staff')
         .like('student_code', 'MGR-$year-%');
+    if (schoolId != null && schoolId.isNotEmpty) {
+      query = query.eq('school_id', schoolId);
+    }
+    final countResp = await query;
     final count = (countResp as List).length + 1;
     return 'MGR-$year-${count.toString().padLeft(4, '0')}';
   }
@@ -247,20 +266,26 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
   }) async {
     try {
       final userId = _supabase.auth.currentUser?.id;
-      final userResp = await _supabase
-          .from('users')
-          .select('school_id')
-          .eq('id', userId!)
-          .single();
-      final schoolId = userResp['school_id'];
+      String? schoolId = await SchoolContext.resolveSchoolIdNullable(
+        _supabase,
+        ref,
+      );
+      if (schoolId == null && userId != null) {
+        final userResp = await _supabase
+            .from('users')
+            .select('school_id')
+            .eq('id', userId)
+            .maybeSingle();
+        schoolId = userResp?['school_id'] as String?;
+      }
 
       // Auto-generate code if not provided
       String? code = studentCode;
       if (code == null || code.isEmpty) {
         if (role == 'student') {
-          code = await _generateStudentCode();
+          code = await _generateStudentCode(schoolId);
         } else if (role == 'staff') {
-          code = await _generateManagerCode();
+          code = await _generateManagerCode(schoolId);
         }
       }
 
@@ -284,12 +309,16 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
         schoolId: schoolId,
       );
 
-      final createdEmail =
-          (result['user'] as Map?)?['email']?.toString() ?? email;
+      final createdUser = result['user'] as Map?;
+      final createdEmail = createdUser?['email']?.toString() ?? email;
+      final createdUserId = createdUser?['id']?.toString();
       await refresh();
       if (state.value != null) {
         state = AsyncValue.data(
-          state.value!.copyWith(lastCreatedEmail: createdEmail),
+          state.value!.copyWith(
+            lastCreatedEmail: createdEmail,
+            lastCreatedUserId: createdUserId,
+          ),
         );
       }
       return result['success'] == true;
@@ -637,7 +666,10 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
     }
     try {
       final result = await UserManagementService.bulkDeleteUsers(ids);
-      await refresh(showLoading: false);
+      final failed = result['failed'] ?? 0;
+      if (failed > 0) {
+        await refresh(showLoading: false);
+      }
       return result;
     } catch (e) {
       debugPrint('bulkDeleteUsers failed: $e');

@@ -110,6 +110,47 @@ class UserManagementService {
     }
   }
 
+  /// Update a user's login email in both Supabase Auth and public.users.
+  static Future<Map<String, dynamic>> updateUserEmail({
+    required String userId,
+    required String newEmail,
+  }) async {
+    final normalized = newEmail.trim().toLowerCase();
+    try {
+      final response = await _client.functions.invoke(
+        'manage-users',
+        body: {
+          'action': 'update_user_email',
+          'user_id': userId,
+          'new_email': normalized,
+        },
+      );
+
+      if (response.status == 200 && response.data != null) {
+        final data = response.data is Map<String, dynamic>
+            ? response.data as Map<String, dynamic>
+            : Map<String, dynamic>.from(response.data as Map);
+        if (data['success'] == true) {
+          return {
+            'success': true,
+            'email': data['email']?.toString() ?? normalized,
+          };
+        }
+        return {
+          'success': false,
+          'error': data['error']?.toString() ?? 'Échec mise à jour email.',
+        };
+      }
+      return {
+        'success': false,
+        'error': (response.data is Map ? response.data['error'] : null) ??
+            'HTTP ${response.status}',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   /// Fetch administrators (owners, admins, directors) for a given school
   static Future<List<Map<String, dynamic>>> getSchoolAdmins(String schoolId) async {
     try {
@@ -136,5 +177,40 @@ class UserManagementService {
       debugPrint('[UserManagementService] getSchoolAdmins error: $e');
       return [];
     }
+  }
+
+  /// Resolves the primary director/admin account from a list of school users,
+  /// preferring `owner` first, then `director`, `admin`, and `staff`.
+  static Map<String, dynamic>? pickPrimaryDirectorUser(
+    List<Map<String, dynamic>> users,
+  ) {
+    if (users.isEmpty) return null;
+    int rank(String role) {
+      switch (role.toLowerCase()) {
+        case 'owner':
+          return 0;
+        case 'director':
+          return 1;
+        case 'admin':
+          return 2;
+        case 'staff':
+          return 3;
+        default:
+          return 4;
+      }
+    }
+
+    final sorted = List<Map<String, dynamic>>.from(users)
+      ..sort((a, b) {
+        final ra = rank((a['role'] ?? '').toString());
+        final rb = rank((b['role'] ?? '').toString());
+        if (ra != rb) return ra.compareTo(rb);
+        final ca = (a['created_at'] ?? '').toString();
+        final cb = (b['created_at'] ?? '').toString();
+        return ca.compareTo(cb);
+      });
+
+    final top = sorted.first;
+    return rank((top['role'] ?? '').toString()) <= 3 ? top : null;
   }
 }

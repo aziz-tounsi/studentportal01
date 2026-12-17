@@ -10,6 +10,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/payments_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/admin_sort_dropdown.dart';
@@ -88,20 +92,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   String _niveauSearchQuery = '';
   int _pricingVersion = 0;
 
-  int _getNiveauSortOrder(String? str) {
-    if (str == null || str.trim().isEmpty) return 999;
-    final s = str.toLowerCase().trim();
-
-    if (s.contains('7') || s.startsWith('7b') || s.contains('sept')) return 10;
-    if (s.contains('8') || s.startsWith('8b') || s.contains('huit')) return 20;
-    if (s.contains('9') || s.startsWith('9b') || s.contains('neuf')) return 30;
-    if (s.contains('1') || s.startsWith('1s') || s.contains('prem')) return 40;
-    if (s.contains('2') || s.startsWith('2s') || s.contains('deux')) return 50;
-    if (s.contains('3') || s.startsWith('3s') || s.contains('trois')) return 60;
-    if (s.contains('4') || s.startsWith('4s') || s.contains('bac') || s.contains('quatre')) return 70;
-
-    return 999;
-  }
+  int _getNiveauSortOrder(String? str) => getNiveauSortOrder(str);
 
   // Class students pagination
   int _classStudentsPage = 0;
@@ -116,9 +107,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   Future<void> _loadHierarchyData() async {
     try {
       final supabase = Supabase.instance.client;
+      String? schoolId = ref.read(authTenantProvider).schoolId;
       final user = supabase.auth.currentUser;
-      String? schoolId;
-      if (user != null) {
+      if (schoolId == null && user != null) {
         try {
           final uRow = await supabase.from('users').select('school_id').eq('id', user.id).maybeSingle();
           schoolId = uRow?['school_id'] as String?;
@@ -130,7 +121,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
       // Load niveaux
       final niveauxResp = await supabase
           .from('niveaux')
-          .select('id, name, cycle, display_order')
+          .select('id, code, name, cycle, display_order, is_active')
           .order('display_order');
 
       // Load sections (filières) - need to get from niveau_sections to know which sections belong to which niveau
@@ -200,13 +191,11 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
         }
       }
 
-      final sortedNiveaux = List<Map<String, dynamic>>.from(niveauxResp);
-      sortedNiveaux.sort((a, b) {
-        final orderA = _getNiveauSortOrder(a['name']?.toString());
-        final orderB = _getNiveauSortOrder(b['name']?.toString());
-        if (orderA != orderB) return orderA.compareTo(orderB);
-        return (a['display_order'] as num? ?? 999).compareTo(b['display_order'] as num? ?? 999);
-      });
+      final signal = await SchoolNiveauxScope.loadSignal(supabase, schoolId);
+      final sortedNiveaux = SchoolNiveauxScope.filterRawNiveaux(
+        List<Map<String, dynamic>>.from(niveauxResp),
+        signal,
+      );
 
       StudentPaymentSummary? initialSummary;
       String? initialNiveauId;
@@ -468,7 +457,10 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilters = false),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             AnimatedPositioned(
@@ -909,7 +901,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           insetPadding: EdgeInsets.zero,
           backgroundColor: Colors.transparent,
           elevation: 0,
-          child: Container(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Container(
               color: Colors.black.withOpacity(0.3),
               width: double.infinity,
               height: double.infinity,
@@ -922,6 +916,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                 ),
               ),
             ),
+          ),
         );
       },
     );
@@ -1860,11 +1855,13 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     const brandLight = Color(0xFFF3E8FF);
 
     final query = _niveauSearchQuery.trim().toLowerCase();
+    final hasAnyClasses = _allClasses.isNotEmpty;
     final filteredNiveaux = _allNiveaux.where((niveau) {
+      final classesForNiveau = _allClasses.where((c) => c['niveau_id'] == niveau['id']);
+      if (hasAnyClasses && classesForNiveau.isEmpty) return false;
       if (query.isEmpty) return true;
       final niveauName = (niveau['name'] ?? '').toString().toLowerCase();
       if (niveauName.contains(query)) return true;
-      final classesForNiveau = _allClasses.where((c) => c['niveau_id'] == niveau['id']);
       return classesForNiveau.any((c) => (c['name'] ?? '').toString().toLowerCase().contains(query));
     }).toList();
 
@@ -2760,14 +2757,13 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
       return (a['id'] ?? '').toString().compareTo((b['id'] ?? '').toString());
     });
 
-    final totalPages = _classStudentsPerPage > 0
-        ? (enrichedStudents.length / _classStudentsPerPage).ceil()
-        : 1;
-    final start = _classStudentsPage * _classStudentsPerPage;
-    final end = _classStudentsPerPage == -1
-        ? enrichedStudents.length
-        : (start + _classStudentsPerPage).clamp(0, enrichedStudents.length);
-    final pageStudents = enrichedStudents.sublist(start, end);
+    final slice = paginateItems(
+      enrichedStudents,
+      page: _classStudentsPage,
+      perPage: _classStudentsPerPage,
+      zeroIndexed: true,
+    );
+    final pageStudents = slice.items;
 
     return Column(
       children: [
@@ -3068,80 +3064,19 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                       ),
 
                       // Pagination footer
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFAFAFB),
-                          border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-                          borderRadius: const BorderRadius.only(
-                            bottomLeft: Radius.circular(12),
-                            bottomRight: Radius.circular(12),
-                          ),
+                      AdminPaginationBar(
+                        slice: slice,
+                        itemsPerPage: _classStudentsPerPage,
+                        perPageOptions: const [10, 20, 50],
+                        borderRadius: const BorderRadius.only(
+                          bottomLeft: Radius.circular(12),
+                          bottomRight: Radius.circular(12),
                         ),
-                        child: Row(children: [
-                          Text('Afficher par ', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<int>(
-                                value: _classStudentsPerPage,
-                                isDense: true,
-                                borderRadius: BorderRadius.circular(10),
-                                dropdownColor: Colors.white,
-                                elevation: 4,
-                                menuMaxHeight: 200,
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                                items: [10, 20, 50].map((v) => DropdownMenuItem(
-                                  value: v,
-                                  child: Text('$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                                )).toList(),
-                                onChanged: (v) {
-                                  if (v != null) setState(() {
-                                    _classStudentsPerPage = v;
-                                    _classStudentsPage = 0;
-                                  });
-                                },
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            'Page ${_classStudentsPage + 1} sur ${totalPages == 0 ? 1 : totalPages}',
-                            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-                          ),
-                          const SizedBox(width: 12),
-                          Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              InkWell(
-                                onTap: _classStudentsPage > 0 ? () => setState(() => _classStudentsPage--) : null,
-                                borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4),
-                                  child: Icon(Icons.chevron_left, size: 18, color: _classStudentsPage > 0 ? AppColors.textSecondary : AppColors.textTertiary),
-                                ),
-                              ),
-                              Container(width: 1, height: 24, color: AppColors.border),
-                              InkWell(
-                                onTap: _classStudentsPage < totalPages - 1 ? () => setState(() => _classStudentsPage++) : null,
-                                borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4),
-                                  child: Icon(Icons.chevron_right, size: 18, color: _classStudentsPage < totalPages - 1 ? AppColors.textSecondary : AppColors.textTertiary),
-                                ),
-                              ),
-                            ]),
-                          ),
-                        ]),
+                        onItemsPerPageChanged: (v) => setState(() {
+                          _classStudentsPerPage = v;
+                          _classStudentsPage = 0;
+                        }),
+                        onPageChanged: (p) => setState(() => _classStudentsPage = p),
                       ),
                     ]),
                   ),
@@ -4337,9 +4272,10 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   void _showBulkMarkPaidDialog(BuildContext context) {
     String? selectedMethod;
 
+    final screenContext = context;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Marquer les paiements comme payés'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -4373,7 +4309,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                 child: SizedBox(
                   height: 46,
                   child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogCtx),
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: Color(0xFFE8EAF0)),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -4388,10 +4324,29 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                   height: 46,
                   child: ElevatedButton.icon(
                     onPressed: () async {
-                      final count = _selectedPayments.length;
-                      await ref.read(paymentsProvider.notifier).bulkMarkAsPaid(_selectedPayments.toList(), method: selectedMethod);
-                      Navigator.pop(context);
-                      FeedbackPill.showSuccess(context, '$count paiement(s) marqué(s) comme payé(s)');
+                      final ids = _selectedPayments.toList();
+                      final count = ids.length;
+                      setState(() => _selectedPayments.clear());
+                      Navigator.pop(dialogCtx);
+                      try {
+                        await ref
+                            .read(paymentsProvider.notifier)
+                            .bulkMarkAsPaid(ids, method: selectedMethod);
+                        if (mounted) {
+                          FeedbackPill.showSuccess(
+                            screenContext,
+                            '$count paiement(s) marqué(s) comme payé(s)',
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() => _selectedPayments.addAll(ids));
+                          FeedbackPill.showError(
+                            screenContext,
+                            UserFriendlyError.format(e, fallback: 'Erreur lors de la mise à jour'),
+                          );
+                        }
+                      }
                     },
                     icon: const Icon(Icons.check, size: 16),
                     label: const Text('Confirmer', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -4621,7 +4576,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   void _confirmCancelPayment(BuildContext context, Payment payment) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4675,13 +4632,16 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
   void _confirmDeletePayment(BuildContext context, Payment payment) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4735,6 +4695,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -5368,7 +5329,9 @@ class _StudentPaymentDetailDialogState
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-      child: Container(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
           width: 1080,
           height: 760,
           decoration: BoxDecoration(
@@ -5394,6 +5357,7 @@ class _StudentPaymentDetailDialogState
             ],
           ),
         ),
+      ),
     );
   }
 
@@ -6483,7 +6447,9 @@ class _StudentPaymentDetailDialogState
   Future<void> _cancelPayment(String paymentId) async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -6538,6 +6504,7 @@ class _StudentPaymentDetailDialogState
             ),
           ],
         ),
+      ),
     );
 
     if (confirm != true) return;
@@ -6601,7 +6568,9 @@ class _StudentPaymentDetailDialogState
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          child: AlertDialog(
             backgroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
@@ -6737,6 +6706,7 @@ class _StudentPaymentDetailDialogState
               ),
             ],
           ),
+        ),
       ),
     );
 
@@ -6794,7 +6764,9 @@ class _StudentPaymentDetailDialogState
       context: context,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
-        child: Container(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: Container(
             width: 380,
             decoration: BoxDecoration(
               color: Colors.white,
@@ -6911,6 +6883,7 @@ class _StudentPaymentDetailDialogState
               ],
             ),
           ),
+        ),
       ),
     );
   }
@@ -7440,40 +7413,41 @@ class _StudentPaymentDetailDialogState
     final ids = _selectedPaymentIds.toList();
     if (ids.isEmpty) return;
 
-    setState(() => _isLoading = true);
+    final prevPayments = _payments.map((p) => Map<String, dynamic>.from(p)).toList();
+    final prevPlans = List<PaymentPlan>.from(widget.student.plans);
+
     try {
       final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
       final syntheticIds = ids.where((id) => id.startsWith('pricing_')).toList();
       final nowIso = DateTime.now().toIso8601String();
       final now = DateTime.now();
 
-      // 1. Optimistic update in-memory _payments
-      for (final p in _payments) {
-        if (ids.contains(p['id']?.toString())) {
-          p['status'] = 'paid';
-          p['paid_at'] = nowIso;
-        }
-      }
-
-      // 2. Update widget.student.plans in memory
-      for (int i = 0; i < widget.student.plans.length; i++) {
-        final plan = widget.student.plans[i];
-        final updatedPayments = plan.payments.map((pay) {
-          if (ids.contains(pay.id)) {
-            return pay.copyWith(
-              status: PaymentStatus.paid,
-              paidAt: now,
-            );
-          }
-          return pay;
-        }).toList();
-        try {
-          widget.student.plans[i] = plan.copyWith(payments: updatedPayments);
-        } catch (_) {}
-      }
-
       setState(() {
         _selectedPaymentIds.clear();
+        // 1. Optimistic update in-memory _payments
+        for (final p in _payments) {
+          if (ids.contains(p['id']?.toString())) {
+            p['status'] = 'paid';
+            p['paid_at'] = nowIso;
+          }
+        }
+
+        // 2. Update widget.student.plans in memory
+        for (int i = 0; i < widget.student.plans.length; i++) {
+          final plan = widget.student.plans[i];
+          final updatedPayments = plan.payments.map((pay) {
+            if (ids.contains(pay.id)) {
+              return pay.copyWith(
+                status: PaymentStatus.paid,
+                paidAt: now,
+              );
+            }
+            return pay;
+          }).toList();
+          try {
+            widget.student.plans[i] = plan.copyWith(payments: updatedPayments);
+          } catch (_) {}
+        }
       });
 
       // 3. Update Supabase
@@ -7590,28 +7564,28 @@ class _StudentPaymentDetailDialogState
       await _loadStudentPayments();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${ids.length} paiement${ids.length > 1 ? 's' : ''} marqué${ids.length > 1 ? 's' : ''} comme payé${ids.length > 1 ? 's' : ''}'),
-            backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
+        FeedbackPill.showSuccess(
+          context,
+          '${ids.length} paiement${ids.length > 1 ? 's' : ''} marqué${ids.length > 1 ? 's' : ''} comme payé${ids.length > 1 ? 's' : ''}',
         );
       }
     } catch (e) {
       debugPrint('Error bulk marking paid: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur: $e'),
-            backgroundColor: const Color(0xFFEF4444),
-            behavior: SnackBarBehavior.floating,
-          ),
+        setState(() {
+          _payments
+            ..clear()
+            ..addAll(prevPayments);
+          for (int i = 0; i < prevPlans.length && i < widget.student.plans.length; i++) {
+            widget.student.plans[i] = prevPlans[i];
+          }
+          _selectedPaymentIds.addAll(ids);
+        });
+        FeedbackPill.showError(
+          context,
+          UserFriendlyError.format(e, fallback: 'Erreur lors de la mise à jour'),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -7619,10 +7593,11 @@ class _StudentPaymentDetailDialogState
     final ids = _selectedPaymentIds.toList();
     if (ids.isEmpty) return;
 
-    setState(() => _isLoading = true);
-    try {
-      final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
+    final prevPayments = _payments.map((p) => Map<String, dynamic>.from(p)).toList();
+    final prevPlans = List<PaymentPlan>.from(widget.student.plans);
 
+    setState(() {
+      _selectedPaymentIds.clear();
       // 1. Optimistic update in-memory _payments
       for (final p in _payments) {
         if (ids.contains(p['id']?.toString())) {
@@ -7647,6 +7622,10 @@ class _StudentPaymentDetailDialogState
           widget.student.plans[i] = plan.copyWith(payments: updatedPayments);
         } catch (_) {}
       }
+    });
+
+    try {
+      final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
 
       // 3. Update Supabase
       if (realIds.isNotEmpty) {
@@ -7657,14 +7636,10 @@ class _StudentPaymentDetailDialogState
               .inFilter('id', realIds);
         } catch (e) {
           debugPrint('Error updating payments with adminClient: $e');
-          try {
-            await Supabase.instance.client
-                .from('payments')
-                .update({'status': 'pending', 'paid_at': null})
-                .inFilter('id', realIds);
-          } catch (e2) {
-            debugPrint('Fallback Supabase client error: $e2');
-          }
+          await Supabase.instance.client
+              .from('payments')
+              .update({'status': 'pending', 'paid_at': null})
+              .inFilter('id', realIds);
         }
       }
 
@@ -7677,28 +7652,28 @@ class _StudentPaymentDetailDialogState
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${ids.length} paiement${ids.length > 1 ? 's' : ''} marqué${ids.length > 1 ? 's' : ''} comme impayé${ids.length > 1 ? 's' : ''}'),
-            backgroundColor: const Color(0xFFF59E0B),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
+        FeedbackPill.showSuccess(
+          context,
+          '${ids.length} paiement${ids.length > 1 ? 's' : ''} marqué${ids.length > 1 ? 's' : ''} comme impayé${ids.length > 1 ? 's' : ''}',
         );
       }
     } catch (e) {
       debugPrint('Error bulk marking unpaid: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur: $e'),
-            backgroundColor: const Color(0xFFEF4444),
-            behavior: SnackBarBehavior.floating,
-          ),
+        setState(() {
+          _payments
+            ..clear()
+            ..addAll(prevPayments);
+          for (int i = 0; i < prevPlans.length && i < widget.student.plans.length; i++) {
+            widget.student.plans[i] = prevPlans[i];
+          }
+          _selectedPaymentIds.addAll(ids);
+        });
+        FeedbackPill.showError(
+          context,
+          UserFriendlyError.format(e, fallback: 'Erreur lors de la mise à jour'),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -7708,7 +7683,9 @@ class _StudentPaymentDetailDialogState
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
@@ -7769,36 +7746,46 @@ class _StudentPaymentDetailDialogState
             ),
           ],
         ),
+      ),
     );
 
     if (confirm != true) return;
 
     final ids = _selectedPaymentIds.toList();
-    setState(() => _isLoading = true);
-    try {
-      final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
-      final syntheticIds = ids.where((id) => id.startsWith('pricing_')).toList();
+    final prevPayments = _payments.map((p) => Map<String, dynamic>.from(p)).toList();
+    final prevPlans = List<PaymentPlan>.from(widget.student.plans);
 
+    setState(() {
+      _selectedPaymentIds.clear();
       _deletedPaymentIds.addAll(ids);
-
-      // 1. Remove from local _payments
       _payments.removeWhere((p) => ids.contains(p['id']?.toString()));
-
-      // 2. Remove from widget.student.plans in memory
       for (int i = 0; i < widget.student.plans.length; i++) {
         final plan = widget.student.plans[i];
-        final updatedPayments = plan.payments.where((pay) => !ids.contains(pay.id)).toList();
+        final updatedPayments =
+            plan.payments.where((pay) => !ids.contains(pay.id)).toList();
         try {
           widget.student.plans[i] = plan.copyWith(payments: updatedPayments);
         } catch (_) {}
       }
+    });
+
+    try {
+      final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
+      final syntheticIds = ids.where((id) => id.startsWith('pricing_')).toList();
 
       // 3. Handle synthetic exemptions
       if (syntheticIds.isNotEmpty) {
-        String schId = '11111111-1111-1111-1111-111111111111';
+        String schId = ref.read(authTenantProvider).schoolId ??
+            '11111111-1111-1111-1111-111111111111';
         try {
-          final uRow = await SupabaseConfig.adminClient.from('users').select('school_id').eq('id', widget.student.studentId).maybeSingle();
-          if (uRow?['school_id'] != null) schId = uRow!['school_id'].toString();
+          final uRow = await SupabaseConfig.adminClient
+              .from('users')
+              .select('school_id')
+              .eq('id', widget.student.studentId)
+              .maybeSingle();
+          if (uRow?['school_id'] != null) {
+            schId = uRow!['school_id'].toString();
+          }
         } catch (_) {}
 
         final toInsert = <Map<String, dynamic>>[];
@@ -7815,57 +7802,51 @@ class _StudentPaymentDetailDialogState
             'notes': normCat,
           });
         }
-        try {
-          await SupabaseConfig.adminClient.from('payments').insert(toInsert);
-        } catch (e) {
-          debugPrint('Error recording cancelled synthetic payments: $e');
-        }
+        await SupabaseConfig.adminClient.from('payments').insert(toInsert);
       }
 
       // 4. Delete real payments from Supabase
       if (realIds.isNotEmpty) {
         try {
-          await SupabaseConfig.adminClient.from('payments').delete().inFilter('id', realIds);
+          await SupabaseConfig.adminClient
+              .from('payments')
+              .delete()
+              .inFilter('id', realIds);
         } catch (e) {
           debugPrint('Error deleting payments with adminClient: $e');
-          try {
-            await Supabase.instance.client.from('payments').delete().inFilter('id', realIds);
-          } catch (e2) {
-            debugPrint('Fallback Supabase client error: $e2');
-          }
+          await Supabase.instance.client
+              .from('payments')
+              .delete()
+              .inFilter('id', realIds);
         }
       }
-
-      setState(() {
-        _selectedPaymentIds.clear();
-      });
 
       await ref.read(paymentsProvider.notifier).refresh();
       await _loadStudentPayments();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$count paiement${count > 1 ? 's' : ''} supprimé${count > 1 ? 's' : ''}'),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
+        FeedbackPill.showSuccess(
+          context,
+          '$count paiement${count > 1 ? 's' : ''} supprimé${count > 1 ? 's' : ''}',
         );
       }
     } catch (e) {
       debugPrint('Error bulk deleting: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur: $e'),
-            backgroundColor: const Color(0xFFEF4444),
-            behavior: SnackBarBehavior.floating,
-          ),
+        setState(() {
+          _deletedPaymentIds.removeAll(ids);
+          _payments
+            ..clear()
+            ..addAll(prevPayments);
+          for (int i = 0; i < prevPlans.length && i < widget.student.plans.length; i++) {
+            widget.student.plans[i] = prevPlans[i];
+          }
+        });
+        FeedbackPill.showError(
+          context,
+          UserFriendlyError.format(e, fallback: 'Erreur lors de la suppression'),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -10023,9 +10004,12 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
   }
 
   Future<void> _createPaymentPlan() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final amount = double.tryParse(_amountController.text);
     if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      navigator.pop();
+      messenger.showSnackBar(
         const SnackBar(
           content: Text('Tarification non définie pour cette catégorie. Veuillez la configurer dans la page Tarification.'),
           backgroundColor: AppColors.warning,
@@ -10034,7 +10018,13 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
       return;
     }
 
-    setState(() => _isLoading = true);
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Création du plan de paiement en cours...'),
+        duration: Duration(seconds: 3),
+      ),
+    );
 
     try {
       final supabase = Supabase.instance.client;
@@ -10099,30 +10089,22 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
 
       await supabase.from('payments').insert(payments);
 
-      if (mounted) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            Navigator.of(context).pop();
-            widget.onCreated();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Plan de paiement créé pour ${widget.studentName}'),
-                backgroundColor: const Color(0xFF10B981),
-              ),
-            );
-          }
-        });
-      }
+      widget.onCreated();
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Plan de paiement créé pour ${widget.studentName}'),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e, fallback: 'Unable to save payment settings right now. Please try again.')), backgroundColor: AppColors.error),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(UserFriendlyError.format(e, fallback: 'Unable to save payment settings right now. Please try again.')),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
@@ -10367,7 +10349,9 @@ class _PaymentPricingDialogState extends State<_PaymentPricingDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop(false);
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               UserFriendlyError.format(
@@ -11245,8 +11229,9 @@ class _DefaultPaymentMethodDialogState extends State<_DefaultPaymentMethodDialog
       }
 
       if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(
             content: Text('Plan de paiement par défaut enregistré avec succès'),
             backgroundColor: Color(0xFF10B981),
@@ -11255,7 +11240,9 @@ class _DefaultPaymentMethodDialogState extends State<_DefaultPaymentMethodDialog
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context);
+        messenger.showSnackBar(
           SnackBar(
             content: Text(UserFriendlyError.format(e, fallback: 'Erreur lors de l\'enregistrement.')),
             backgroundColor: AppColors.error,

@@ -5,6 +5,7 @@ import '../../../data/models/academic_models.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/grade_levels_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/class_name_helper.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../widgets/ios_loader.dart';
 import '../../providers/undo_redo_provider.dart';
@@ -44,23 +45,30 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
     if (isEditing) _autoGenerateName = false;
   }
 
-  // Count existing classes for a given niveau/section to generate number suffix
-  int _countClassesForLevel(String? gradeLevelId, String? sectionId) {
-    final classesAsync = ref.read(classesProvider);
-    return classesAsync.maybeWhen(
-      data: (state) {
-        return state.classes.where((c) {
-          if (c.gradeLevelId != gradeLevelId) return false;
-          if (sectionId != null && c.sectionId != sectionId) return false;
-          if (sectionId == null && c.sectionId != null) return false;
-          return true;
-        }).length;
-      },
-      orElse: () => 0,
-    );
+  /// Collects every active class name across both providers so naming never
+  /// repeats even after deletions, manual renames, or partial provider loads.
+  Set<String> _collectExistingClassNames(GradeLevelsState? gradeState) {
+    final names = <String>{};
+    final classesState = ref.read(classesProvider).asData?.value;
+    if (classesState != null) {
+      for (final c in classesState.classes) {
+        if (widget.classModel == null || c.id != widget.classModel!.id) {
+          names.add(c.name);
+        }
+      }
+    }
+    if (gradeState != null) {
+      for (final g in gradeState.gradeLevels) {
+        for (final c in g.classes) {
+          if (widget.classModel == null || c.id != widget.classModel!.id) {
+            names.add(c.name);
+          }
+        }
+      }
+    }
+    return names;
   }
 
-  // Generate class name from niveau code + section code + number
   String _generateClassName(GradeLevelsState state) {
     if (_selectedGradeLevelId == null) return '';
 
@@ -72,27 +80,22 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
 
     if (grade.id.isEmpty) return '';
 
-    String baseName = grade.code;
-
-    // Add section code for secondaire
+    String? sectionCode;
     if (_selectedSectionId != null) {
       final section = grade.sections.firstWhere(
         (s) => s.id == _selectedSectionId,
         orElse: () => SectionModel(id: '', name: '', code: ''),
       );
       if (section.id.isNotEmpty) {
-        baseName = '${grade.code}-${section.code}';
+        sectionCode = section.code;
       }
     }
 
-    // Add number suffix
-    final existingCount = _countClassesForLevel(
-      _selectedGradeLevelId,
-      _selectedSectionId,
+    return ClassNameHelper.generateNextClassName(
+      gradeCode: grade.code,
+      sectionCode: sectionCode,
+      existingNames: _collectExistingClassNames(state),
     );
-    final nextNumber = existingCount + 1;
-
-    return '$baseName-$nextNumber';
   }
 
   void _updateAutoName(GradeLevelsState state) {
@@ -137,6 +140,7 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
   @override
   Widget build(BuildContext context) {
     final gradeLevelsAsync = ref.watch(gradeLevelsProvider);
+    ref.watch(classesProvider);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -202,6 +206,7 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
                     _fieldLabel('Niveau scolaire', required: true),
                     DropdownButtonFormField<String>(
                       initialValue: _selectedGradeLevelId,
+                      isExpanded: true,
                       decoration: _inputDeco.copyWith(
                         hintText: 'Sélectionner un niveau',
                       ),
@@ -211,8 +216,9 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
                       items: state.gradeLevels.map((g) => DropdownMenuItem<String>(
                         value: g.id,
                         child: Text(
-                          '${g.name} (${g.levelType == 'college' ? 'Collège' : 'Secondaire'})',
+                          '${g.name} (${g.levelTypeLabel})',
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       )).toList(),
                       onChanged: (v) {
@@ -232,12 +238,15 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
               _fieldLabel('Nom de la classe', required: true),
               TextFormField(
                 controller: _nameController,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: Color(0xFF1A1A2E)),
                 decoration: _inputDeco.copyWith(
                   hintText: 'Ex: 7B-1',
                   suffixIcon: !isEditing
                       ? Tooltip(
-                          message: _autoGenerateName ? 'Nom auto-généré' : 'Nom manuel',
+                          message: _autoGenerateName
+                              ? 'Nom auto-généré (modifiable)'
+                              : 'Revenir au nom auto-généré',
                           child: IconButton(
                             icon: Icon(
                               _autoGenerateName ? Icons.auto_awesome : Icons.edit,
@@ -254,8 +263,25 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
                         )
                       : null,
                 ),
-                validator: (v) => v?.isEmpty == true ? 'Requis' : null,
-                onChanged: (v) { if (v.isNotEmpty) _autoGenerateName = false; },
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Requis';
+                  final existing = _collectExistingClassNames(
+                    gradeLevelsAsync.asData?.value,
+                  );
+                  if (ClassNameHelper.isDuplicateName(
+                    v,
+                    existing,
+                    excludeName: widget.classModel?.name,
+                  )) {
+                    return 'Ce nom de classe existe déjà';
+                  }
+                  return null;
+                },
+                onChanged: (v) {
+                  if (v.isNotEmpty && _autoGenerateName) {
+                    setState(() => _autoGenerateName = false);
+                  }
+                },
               ),
               const SizedBox(height: 20),
 
@@ -322,7 +348,7 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
             GradeLevelModel(id: '', name: '', code: '', levelType: 'college'),
       );
 
-      // Only secondaire grades have sections
+      // Only secondaire grades with sections have filières
       if (grade.levelType == 'secondaire') {
         availableSections = grade.sections;
       }
@@ -334,7 +360,7 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
         orElse: () =>
             GradeLevelModel(id: '', name: '', code: '', levelType: 'college'),
       );
-      if (grade.levelType == 'college') {
+      if (grade.levelType != 'secondaire' || !grade.hasSections) {
         return const SizedBox.shrink();
       }
     }
@@ -345,13 +371,21 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
         _fieldLabel('Filière'),
         DropdownButtonFormField<String>(
           initialValue: _selectedSectionId,
+          isExpanded: true,
           decoration: _inputDeco.copyWith(hintText: 'Aucune filière'),
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: Color(0xFF1A1A2E)),
           borderRadius: BorderRadius.circular(12),
           dropdownColor: Colors.white,
           items: availableSections
               .map(
-                (s) => DropdownMenuItem<String>(value: s.id, child: Text(s.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400))),
+                (s) => DropdownMenuItem<String>(
+                  value: s.id,
+                  child: Text(
+                    s.name,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               )
               .toList(),
           onChanged: (v) {
@@ -426,6 +460,7 @@ class _ClassFormDialogState extends ConsumerState<ClassFormDialog> {
           room: _selectedRoomId,
         );
       }
+      ref.invalidate(gradeLevelsProvider);
       final clsName = _nameController.text.trim();
       if (mounted) {
         Navigator.pop(context);

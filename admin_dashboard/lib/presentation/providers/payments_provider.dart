@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
 import 'package:intl/intl.dart';
+import 'auth_provider.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PAYMENT MODELS
@@ -468,7 +469,13 @@ class PaymentsState {
 
 class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
   @override
-  Future<PaymentsState> build() async => _load();
+  Future<PaymentsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return PaymentsState();
+    }
+    return _load();
+  }
 
   Future<PaymentsState> _load() async {
     final supabase = SupabaseConfig.client;

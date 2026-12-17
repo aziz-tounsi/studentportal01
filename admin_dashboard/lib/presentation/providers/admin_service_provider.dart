@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/services/core_data_service.dart';
+import 'auth_provider.dart';
 
 // ============================================================
 // CORE DATA SERVICE PROVIDER
@@ -41,9 +42,11 @@ class AdminContext {
 }
 
 final adminContextProvider = FutureProvider<AdminContext?>((ref) async {
+  final tenant = ref.watch(authTenantProvider);
+  if (!tenant.isAuthenticated || tenant.userId == null) return null;
+
   final supabase = Supabase.instance.client;
-  final userId = supabase.auth.currentUser?.id;
-  if (userId == null) return null;
+  final userId = tenant.userId!;
 
   final userResponse = await supabase
       .from('users')

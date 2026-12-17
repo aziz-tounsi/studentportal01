@@ -1,8 +1,12 @@
 param(
     [string]$AdminAppUrl = '',
     [string]$ConsoleAppUrl = '',
+    [string]$CodeSignPfxPath = $env:CODESIGN_PFX_PATH,
+    [string]$CodeSignPassword = $env:CODESIGN_PFX_PASSWORD,
+    [string]$CodeSignThumbprint = $env:CODESIGN_THUMBPRINT,
+    [string]$TimestampServer = 'http://timestamp.digicert.com',
     [switch]$SkipInstallOnThisPc,
-    [switch]$SkipDesktopZipCopy
+    [switch]$SkipDesktopCopy
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +33,58 @@ if (Test-Path $targetsFile) {
 if ([string]::IsNullOrWhiteSpace($AdminAppUrl)) { $AdminAppUrl = 'local' }
 if ([string]::IsNullOrWhiteSpace($ConsoleAppUrl)) { $ConsoleAppUrl = 'local' }
 
+function Get-CodeSigningCertificate {
+    if (-not [string]::IsNullOrWhiteSpace($CodeSignPfxPath)) {
+        if (-not (Test-Path $CodeSignPfxPath)) {
+            throw "Code signing PFX not found: $CodeSignPfxPath"
+        }
+        if ([string]::IsNullOrEmpty($CodeSignPassword)) {
+            return New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CodeSignPfxPath)
+        }
+        return New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(
+            $CodeSignPfxPath,
+            $CodeSignPassword
+        )
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($CodeSignThumbprint)) {
+        $cleanThumb = ($CodeSignThumbprint -replace '\s+', '').ToUpperInvariant()
+        foreach ($storeLoc in @('CurrentUser', 'LocalMachine')) {
+            $match = Get-ChildItem "Cert:\$storeLoc\My" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Thumbprint -eq $cleanThumb -and $_.HasPrivateKey } |
+                Select-Object -First 1
+            if ($match) { return $match }
+        }
+        throw "Code signing certificate not found in My store: $cleanThumb"
+    }
+
+    return $null
+}
+
+$signingCert = Get-CodeSigningCertificate
+
+function Invoke-AuthenticodeSign {
+    param([string]$FilePath)
+    if ($null -eq $signingCert -or -not (Test-Path $FilePath)) { return }
+    $params = @{
+        FilePath      = $FilePath
+        Certificate   = $signingCert
+        HashAlgorithm = 'SHA256'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($TimestampServer)) {
+        $params.TimestampServer = $TimestampServer
+    }
+    $sig = Set-AuthenticodeSignature @params
+    if ($sig.Status -eq 'UnknownError' -and $params.ContainsKey('TimestampServer')) {
+        $params.Remove('TimestampServer')
+        $sig = Set-AuthenticodeSignature @params
+    }
+    if ($sig.Status -ne 'Valid') {
+        throw "Authenticode signing failed for ${FilePath}: $($sig.Status) - $($sig.StatusMessage)"
+    }
+    Write-Output "Signed ($($sig.Status)): $FilePath"
+}
+
 $icoBuilderCode = @'
 using System;
 using System.Collections.Generic;
@@ -40,7 +96,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 public static class MultiSizeIconBuilder {
-    public static string BuildHashedIco(string pngPath, string outputDir, string prefix) {
+    public static string BuildIco(string pngPath, string outputDir, string fileName) {
         byte[] icoBytes;
         using (Image src = Image.FromFile(pngPath)) {
             int[] sizes = new int[] { 16, 24, 32, 48, 64, 256 };
@@ -97,12 +153,7 @@ public static class MultiSizeIconBuilder {
             }
         }
 
-        string hash;
-        using (SHA256 sha = SHA256.Create()) {
-            byte[] h = sha.ComputeHash(icoBytes);
-            hash = BitConverter.ToString(h, 0, 4).Replace("-", "").ToLowerInvariant();
-        }
-        string icoPath = Path.Combine(outputDir, prefix + "_" + hash + ".ico");
+        string icoPath = Path.Combine(outputDir, fileName);
         File.WriteAllBytes(icoPath, icoBytes);
         return icoPath;
     }
@@ -159,267 +210,72 @@ if (-not ([System.Management.Automation.PSTypeName]'MultiSizeIconBuilder').Type)
     Add-Type -TypeDefinition $icoBuilderCode -ReferencedAssemblies System.Drawing
 }
 
-$serverCSharp = @'
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
-using System.Threading;
+$vendorDir = Join-Path $PSScriptRoot 'vendor\webview2'
+$hostSource = Join-Path $PSScriptRoot 'desktop_host\PythaOneDesktopHost.cs'
+$cscExe = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 
-public static class PythaOneStaticServer {
-    private static readonly Dictionary<string, string> MimeTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-        { ".html", "text/html; charset=utf-8" },
-        { ".js", "application/javascript; charset=utf-8" },
-        { ".mjs", "application/javascript; charset=utf-8" },
-        { ".css", "text/css; charset=utf-8" },
-        { ".json", "application/json; charset=utf-8" },
-        { ".wasm", "application/wasm" },
-        { ".png", "image/png" },
-        { ".jpg", "image/jpeg" },
-        { ".jpeg", "image/jpeg" },
-        { ".svg", "image/svg+xml" },
-        { ".ico", "image/x-icon" },
-        { ".ttf", "font/ttf" },
-        { ".otf", "font/otf" },
-        { ".woff", "font/woff" },
-        { ".woff2", "font/woff2" },
-        { ".map", "application/json; charset=utf-8" }
-    };
+$isccCandidates = @(
+    (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+    (Join-Path ${env:ProgramFiles} 'Inno Setup 6\ISCC.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+) | Where-Object { $_ -and (Test-Path $_) }
+$isccExe = $isccCandidates | Select-Object -First 1
 
-    public static void Run(int port, string webRoot) {
-        string fullRoot = Path.GetFullPath(webRoot);
-        string fullRootPrefix = fullRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        TcpListener listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
-        try {
-            while (true) {
-                TcpClient client = listener.AcceptTcpClient();
-                ThreadPool.QueueUserWorkItem(delegate(object state) {
-                    HandleClient((TcpClient)state, fullRoot, fullRootPrefix);
-                }, client);
-            }
-        } finally {
-            listener.Stop();
-        }
-    }
-
-    private static void HandleClient(TcpClient client, string fullRoot, string fullRootPrefix) {
-        try {
-            client.ReceiveTimeout = 5000;
-            client.SendTimeout = 15000;
-            using (NetworkStream stream = client.GetStream())
-            using (StreamReader reader = new StreamReader(stream, Encoding.ASCII, false, 4096, true)) {
-                string requestLine = reader.ReadLine();
-                if (string.IsNullOrWhiteSpace(requestLine)) return;
-                while (true) {
-                    string hdr = reader.ReadLine();
-                    if (string.IsNullOrEmpty(hdr)) break;
-                }
-
-                string[] parts = requestLine.Split(' ');
-                string method = parts.Length >= 1 ? parts[0].ToUpperInvariant() : "GET";
-                string rawTarget = parts.Length >= 2 ? parts[1] : "/";
-                int qIdx = rawTarget.IndexOf('?');
-                string pathPart = qIdx >= 0 ? rawTarget.Substring(0, qIdx) : rawTarget;
-                string pathOnly = Uri.UnescapeDataString(pathPart).TrimStart('/');
-                if (string.IsNullOrEmpty(pathOnly)) pathOnly = "index.html";
-
-                string safeRel = pathOnly.Replace('/', Path.DirectorySeparatorChar);
-                string candidate = Path.GetFullPath(Path.Combine(fullRoot, safeRel));
-
-                string statusLine;
-                byte[] body;
-                string contentType;
-                string cacheHeader;
-
-                bool insideRoot = candidate.Equals(fullRoot, StringComparison.OrdinalIgnoreCase)
-                    || candidate.StartsWith(fullRootPrefix, StringComparison.OrdinalIgnoreCase);
-
-                if (!insideRoot) {
-                    statusLine = "HTTP/1.1 403 Forbidden";
-                    body = Encoding.UTF8.GetBytes("Forbidden");
-                    contentType = "text/plain; charset=utf-8";
-                    cacheHeader = "no-store";
-                } else {
-                    if (!File.Exists(candidate)) {
-                        candidate = Path.Combine(fullRoot, "index.html");
-                        contentType = "text/html; charset=utf-8";
-                        cacheHeader = "no-cache, no-store, must-revalidate";
-                    } else {
-                        string ext = Path.GetExtension(candidate);
-                        if (!MimeTypes.TryGetValue(ext, out contentType)) {
-                            contentType = "application/octet-stream";
-                        }
-                        bool isImmutableAsset =
-                            ext.Equals(".wasm", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".otf", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".woff", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".woff2", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".svg", StringComparison.OrdinalIgnoreCase) ||
-                            ext.Equals(".ico", StringComparison.OrdinalIgnoreCase) ||
-                            safeRel.StartsWith("canvaskit" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-                        cacheHeader = isImmutableAsset
-                            ? "public, max-age=86400"
-                            : "no-cache, no-store, must-revalidate";
-                    }
-                    statusLine = "HTTP/1.1 200 OK";
-                    body = File.ReadAllBytes(candidate);
-                }
-
-                string headers = statusLine + "\r\nContent-Type: " + contentType
-                    + "\r\nContent-Length: " + body.Length
-                    + "\r\nCache-Control: " + cacheHeader
-                    + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-                byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
-                stream.Write(headerBytes, 0, headerBytes.Length);
-                if (method != "HEAD" && body.Length > 0) {
-                    stream.Write(body, 0, body.Length);
-                }
-                stream.Flush();
-            }
-        } catch {
-        } finally {
-            try { client.Close(); } catch {}
-        }
+if (-not (Test-Path $cscExe)) {
+    throw "Required .NET Framework C# compiler not found: $cscExe"
+}
+if (-not (Test-Path $hostSource)) {
+    throw "Desktop host source not found: $hostSource"
+}
+foreach ($dll in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll')) {
+    if (-not (Test-Path (Join-Path $vendorDir $dll))) {
+        throw "Missing WebView2 binary in ${vendorDir}: $dll"
     }
 }
-'@
 
-$serverTemplate = @'
-param(
-    [int]$Port = __PORT__,
-    [string]$WebRoot = (Join-Path $PSScriptRoot 'web')
-)
-
-$ErrorActionPreference = 'Stop'
-
-# Exit cleanly if another instance is already serving this port
-$probe = New-Object System.Net.Sockets.TcpClient
-try {
-    $iar = $probe.BeginConnect('127.0.0.1', $Port, $null, $null)
-    if ($iar.AsyncWaitHandle.WaitOne(250, $false) -and $probe.Connected) {
-        $probe.Close()
-        exit 0
-    }
-} catch {}
-finally {
-    $probe.Dispose()
-}
-
-$serverCode = '__SERVER_CODE__'
-
-if (-not ([System.Management.Automation.PSTypeName]'PythaOneStaticServer').Type) {
-    Add-Type -TypeDefinition $serverCode -Language CSharp
-}
-
-[PythaOneStaticServer]::Run($Port, $WebRoot)
-'@
-
-$launchVbsTemplate = @'
-Set fso = CreateObject("Scripting.FileSystemObject")
-Set shell = CreateObject("WScript.Shell")
-appDir = fso.GetParentFolderName(WScript.ScriptFullName)
-urlFile = appDir & "\app_url.txt"
-targetUrl = "http://127.0.0.1:__PORT__"
-
-If fso.FileExists(urlFile) Then
-  Set tf = fso.OpenTextFile(urlFile, 1)
-  If Not tf.AtEndOfStream Then
-    customUrl = Trim(tf.ReadLine())
-    If Left(LCase(customUrl), 4) = "http" Then
-      targetUrl = customUrl
-    End If
-  End If
-  tf.Close
-End If
-
-If Left(LCase(targetUrl), 16) = "http://127.0.0.1" Then
-  psCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & appDir & "\server.ps1"" -Port __PORT__"
-  shell.Run psCmd, 0, False
-  On Error Resume Next
-  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
-  For i = 1 To 25
-    WScript.Sleep 150
-    Err.Clear
-    http.Open "GET", "http://127.0.0.1:__PORT__/version.json", False
-    http.SetTimeouts 200, 200, 200, 200
-    http.Send
-    If Err.Number = 0 And http.Status = 200 Then Exit For
-  Next
-  On Error GoTo 0
-End If
-
-profileDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\PythaOne\__APP_FOLDER__\profile"
-If Not fso.FolderExists(shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\PythaOne") Then
-  fso.CreateFolder(shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\PythaOne")
-End If
-If Not fso.FolderExists(shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\PythaOne\__APP_FOLDER__") Then
-  fso.CreateFolder(shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\PythaOne\__APP_FOLDER__")
-End If
-
-chrome1 = shell.ExpandEnvironmentStrings("%ProgramFiles%") & "\Google\Chrome\Application\chrome.exe"
-chrome2 = shell.ExpandEnvironmentStrings("%ProgramFiles(x86)%") & "\Google\Chrome\Application\chrome.exe"
-chrome3 = shell.ExpandEnvironmentStrings("%LocalAppData%") & "\Google\Chrome\Application\chrome.exe"
-edge1 = shell.ExpandEnvironmentStrings("%ProgramFiles(x86)%") & "\Microsoft\Edge\Application\msedge.exe"
-edge2 = shell.ExpandEnvironmentStrings("%ProgramFiles%") & "\Microsoft\Edge\Application\msedge.exe"
-
-browserExe = ""
-If fso.FileExists(chrome1) Then
-  browserExe = chrome1
-ElseIf fso.FileExists(chrome2) Then
-  browserExe = chrome2
-ElseIf fso.FileExists(chrome3) Then
-  browserExe = chrome3
-ElseIf fso.FileExists(edge1) Then
-  browserExe = edge1
-ElseIf fso.FileExists(edge2) Then
-  browserExe = edge2
-End If
-
-If browserExe = "" Then
-  shell.Run targetUrl, 1, False
-Else
-  cmd = """" & browserExe & """ --app=""" & targetUrl & """ --user-data-dir=""" & profileDir & """ --no-first-run --no-default-browser-check"
-  shell.Run cmd, 1, False
-End If
-'@
-
+# Fallback batch installer (also installs into standard Programs path & registers in Windows Apps)
 $installBatTemplate = @'
 @echo off
 setlocal
 set "SRC=%~dp0"
-set "DEST=%LOCALAPPDATA%\PythaOne\__APP_FOLDER__"
+set "DEST=%LOCALAPPDATA%\Programs\__PROGRAM_DIR__"
 
 echo Installing __DISPLAY_NAME__...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "$src = $env:SRC.TrimEnd('\'); $dest = $env:DEST; " ^
-  "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + $dest + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
+  "Get-CimInstance Win32_Process | Where-Object { ($_.CommandLine -like ('*' + $dest + '*')) -or ($_.ExecutablePath -and $_.ExecutablePath -like ($dest + '\*')) -or ($_.ExecutablePath -and $_.ExecutablePath -like ('*\PythaOne\__APP_FOLDER__\*')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
+  "Start-Sleep -Milliseconds 300; " ^
   "if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest -Force | Out-Null }; " ^
   "Remove-Item (Join-Path $dest 'web') -Recurse -Force -ErrorAction SilentlyContinue; " ^
-  "Remove-Item (Join-Path $dest 'app*.ico'), (Join-Path $dest 'Uninstall_PythaOne_*.bat') -Force -ErrorAction SilentlyContinue; " ^
-  "foreach ($c in @('Default\Cache', 'Default\Code Cache', 'Default\GPUCache', 'Default\Service Worker', 'Default\Favicons', 'Default\Favicons-journal')) { Remove-Item (Join-Path (Join-Path $dest 'profile') $c) -Recurse -Force -ErrorAction SilentlyContinue }; " ^
-  "Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force -Exclude 'Install_*.bat'; " ^
+  "Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force -Exclude 'Install_*.bat','*.iss'; " ^
   "$ws = New-Object -ComObject WScript.Shell; " ^
   "$desktop = [Environment]::GetFolderPath('Desktop'); " ^
-  "$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Talim'; " ^
+  "$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) '__START_GROUP__'; " ^
   "if (-not (Test-Path $startMenu)) { New-Item -ItemType Directory -Path $startMenu -Force | Out-Null }; " ^
-  "$oldStartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PythaOne'; " ^
-  "Remove-Item (Join-Path $desktop 'PythaOne Admin Dashboard.lnk'), (Join-Path $desktop 'PythaOne SaaS Console.lnk'), (Join-Path $oldStartMenu 'PythaOne Admin Dashboard.lnk'), (Join-Path $oldStartMenu 'PythaOne SaaS Console.lnk') -Force -ErrorAction SilentlyContinue; " ^
+  "$exePath = Join-Path $dest '__EXE_NAME__'; " ^
+  "$icoPath = Join-Path $dest 'app.ico'; " ^
+  "$lnkPaths = @(); " ^
   "foreach ($dir in @($desktop, $startMenu)) { " ^
-  "  $s = $ws.CreateShortcut((Join-Path $dir '__DISPLAY_NAME__.lnk')); " ^
-  "  $s.TargetPath = 'wscript.exe'; " ^
-  "  $q = [char]34; $s.Arguments = $q + (Join-Path $dest 'launch.vbs') + $q; " ^
+  "  $lnkPath = Join-Path $dir '__DISPLAY_NAME__.lnk'; " ^
+  "  $s = $ws.CreateShortcut($lnkPath); " ^
+  "  $s.TargetPath = $exePath; " ^
+  "  $s.Arguments = ''; " ^
   "  $s.WorkingDirectory = $dest; " ^
-  "  $s.IconLocation = (Join-Path $dest '__ICON_FILE__') + ',0'; " ^
+  "  $s.IconLocation = $icoPath + ',0'; " ^
   "  $s.Description = '__DESCRIPTION__'; " ^
   "  $s.Save(); " ^
-  "}"
+  "  $lnkPaths += $lnkPath; " ^
+  "}; " ^
+  "& $exePath '--apply-aumid' @lnkPaths; " ^
+  "$regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\__APP_FOLDER__'; " ^
+  "New-Item -Path $regPath -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'DisplayName' -Value '__DISPLAY_NAME__' -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'Publisher' -Value '__PUBLISHER__' -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'DisplayIcon' -Value $icoPath -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'InstallLocation' -Value $dest -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value '1.0.0' -Force | Out-Null; " ^
+  "New-ItemProperty -Path $regPath -Name 'UninstallString' -Value ('\"' + (Join-Path $dest '__UNINSTALL_BAT__') + '\"') -Force | Out-Null"
 
 if errorlevel 1 (
   echo Installation failed.
@@ -432,67 +288,200 @@ if exist "%SystemRoot%\System32\ie4uinit.exe" (
 )
 
 echo.
-echo __DISPLAY_NAME__ installed successfully!
-echo Shortcuts added to Desktop and Start Menu ^> Talim.
+echo __DISPLAY_NAME__ installed successfully in %DEST%!
+echo Desktop and Start Menu shortcuts added.
 '@
 
 $uninstallBatTemplate = @'
 @echo off
 setlocal
-set "DEST=%LOCALAPPDATA%\PythaOne\__APP_FOLDER__"
+set "DEST=%LOCALAPPDATA%\Programs\__PROGRAM_DIR__"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "$dest = $env:DEST; " ^
-  "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + $dest + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
+  "Get-CimInstance Win32_Process | Where-Object { ($_.CommandLine -like ('*' + $dest + '*')) -or ($_.ExecutablePath -and $_.ExecutablePath -like ($dest + '\*')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " ^
   "$desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) '__DISPLAY_NAME__.lnk'; " ^
-  "$startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Talim\__DISPLAY_NAME__.lnk'; " ^
+  "$startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) '__START_GROUP__\__DISPLAY_NAME__.lnk'; " ^
   "Remove-Item $desktopLnk, $startLnk -Force -ErrorAction SilentlyContinue; " ^
+  "Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\__APP_FOLDER__' -Force -ErrorAction SilentlyContinue; " ^
   "if (Test-Path $dest) { Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue }"
 echo __DISPLAY_NAME__ uninstalled.
 '@
 
+$issTemplate = @'
+#define MyAppName "__DISPLAY_NAME__"
+#define MyAppVersion "__APP_VERSION__"
+#define MyAppPublisher "__PUBLISHER__"
+#define MyAppExeName "__EXE_NAME__"
+#define MyAppId "__INNO_APP_ID__"
+#define MyProgramDir "__PROGRAM_DIR__"
+#define MyStartGroup "__START_GROUP__"
+#define MyAumid "__AUMID__"
+
+[Setup]
+AppId={#MyAppId}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppMutex=Local\{#MyAumid}
+VersionInfoVersion=__APP_VERSION__.0
+VersionInfoCompany=__PUBLISHER__
+VersionInfoProductName=__DISPLAY_NAME__
+VersionInfoProductVersion=__APP_VERSION__.0
+VersionInfoDescription=__DESCRIPTION__
+VersionInfoCopyright=Copyright (c) __PUBLISHER__
+DefaultDirName={autopf}\{#MyProgramDir}
+DefaultGroupName={#MyStartGroup}
+AllowNoIcons=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+OutputDir=__DIST_ROOT__
+OutputBaseFilename=__SETUP_BASE_NAME__
+SetupIconFile=__ICON_PATH__
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+Compression=lzma2/fast
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll
+RestartApplications=no
+ChangesAssociations=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[InstallDelete]
+Type: filesandordirs; Name: "{localappdata}\PythaOne\__APP_FOLDER__"
+Type: files; Name: "{userdesktop}\PythaOne Admin Dashboard.lnk"
+Type: files; Name: "{userdesktop}\PythaOne SaaS Console.lnk"
+
+[Files]
+Source: "__STAGE_DIR__\*"; DestDir: "{app}"; Excludes: "Install_*.bat,Uninstall_*.bat,README.txt,*.iss"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#MyStartGroup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"; AppUserModelID: "{#MyAumid}"; Comment: "__DESCRIPTION__"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"; AppUserModelID: "{#MyAumid}"; Comment: "__DESCRIPTION__"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+'@
+
 $readmeTemplate = @'
-__DISPLAY_NAME__ - Windows Desktop Package
-=============================================
+__DISPLAY_NAME__ - Windows Installer (__SETUP_EXE__)
+=======================================================
 
-How to install on ANY Windows 10 / Windows 11 PC:
-1. Extract this ZIP folder anywhere.
-2. Double-click: __INSTALL_BAT__
-3. Launch "__DISPLAY_NAME__" from your Desktop or Start Menu.
+Installation sur n'importe quel PC Windows 10 / Windows 11 :
+1. Lancez directement : __SETUP_EXE__
+2. L'assistant installe __DISPLAY_NAME__ dans les dossiers système Windows
+   (%LOCALAPPDATA%\Programs\__PROGRAM_DIR__ ou C:\Program Files\__PROGRAM_DIR__).
+3. L'icône "__DISPLAY_NAME__" est ajoutée automatiquement sur le Bureau et dans le Menu Démarrer,
+   ainsi que dans Paramètres > Applications installées.
 
-Configured Launch Target (app_url.txt): __APP_URL__
-- When set to an https:// URL, this desktop app automatically loads live updates without reinstalling.
-- To switch back to offline-bundled assets on http://127.0.0.1:__PORT__, set app_url.txt inside
-  %LOCALAPPDATA%\PythaOne\__APP_FOLDER__\app_url.txt to: local
+Cible configurée (app_url.txt) : __APP_URL__
+'@
+
+$appManifestTemplate = @'
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="__APP_VERSION__.0" name="__AUMID__" type="win32" />
+  <description>__DESCRIPTION__</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" />
+    </application>
+  </compatibility>
+</assembly>
+'@
+
+$appMetaTemplate = @'
+using System.Drawing;
+using System.Reflection;
+
+[assembly: AssemblyTitle("__DISPLAY_NAME__")]
+[assembly: AssemblyDescription("__DESCRIPTION__")]
+[assembly: AssemblyCompany("__PUBLISHER__")]
+[assembly: AssemblyProduct("__DISPLAY_NAME__")]
+[assembly: AssemblyCopyright("Copyright (c) __PUBLISHER__")]
+[assembly: AssemblyVersion("__APP_VERSION__.0")]
+[assembly: AssemblyFileVersion("__APP_VERSION__.0")]
+
+namespace PythaOne.DesktopHost
+{
+    internal static class AppMeta
+    {
+        public const string AppUserModelId = "__AUMID__";
+        public const string DisplayName = "__DISPLAY_NAME__";
+        public const string AppFolder = "__APP_FOLDER__";
+        public const int DefaultPort = __PORT__;
+        public static readonly Color SplashColor = __SPLASH_COLOR__;
+    }
+}
 '@
 
 $apps = @(
     @{
-        Key         = 'admin_dashboard'
-        PackageDir  = 'Talim_Admin_Dashboard_Setup'
-        ZipName     = 'Talim_Admin_Dashboard_Windows.zip'
-        AppFolder   = 'AdminDashboard'
-        DisplayName = 'Talim'
-        Description = 'Talim - Administration Dashboard'
-        InstallBat  = 'Install_Talim_Admin.bat'
-        UninstallBat= 'Uninstall_Talim_Admin.bat'
-        Port        = '58411'
-        AppUrl      = $AdminAppUrl
-        BuildWeb    = Join-Path $repoRoot 'admin_dashboard\build\web'
-        IconPng     = Join-Path $repoRoot 'admin_dashboard\web\icons\Icon-512.png'
+        Key             = 'admin_dashboard'
+        PackageDir      = 'Talim_Admin_Dashboard_Setup'
+        SetupBaseName   = 'Talim_Admin_Setup'
+        ZipName         = 'Talim_Admin_Dashboard_Windows.zip'
+        AppFolder       = 'AdminDashboard'
+        ProgramDir      = 'Talim'
+        StartGroup      = 'Talim'
+        Publisher       = 'Talim'
+        InnoAppId       = '{{7D4B6D9A-4E77-4D6D-9B3E-9A57C1A10001}'
+        ExeName         = 'TalimAdmin.exe'
+        AppUserModelId  = 'Talim.AdminDashboard.Desktop'
+        SplashColorExpr = 'Color.White'
+        DisplayName     = 'Talim'
+        Description     = 'Talim - Administration Dashboard'
+        InstallBat      = 'Install_Talim_Admin.bat'
+        UninstallBat    = 'Uninstall_Talim_Admin.bat'
+        Port            = '58411'
+        AppUrl          = $AdminAppUrl
+        AppVersion      = '1.0.0'
+        BuildWeb        = Join-Path $repoRoot 'admin_dashboard\build\web'
+        IconPng         = Join-Path $repoRoot 'admin_dashboard\web\icons\Icon-512.png'
+        RunnerIconIco   = Join-Path $repoRoot 'admin_dashboard\windows\runner\resources\app_icon.ico'
     },
     @{
-        Key         = 'platform_console'
-        PackageDir  = 'Taalim_Console_Dashboard_Setup'
-        ZipName     = 'Taalim_Console_Dashboard_Windows.zip'
-        AppFolder   = 'SaaSConsole'
-        DisplayName = 'Taalim Console Dashboard'
-        Description = 'Taalim Console Dashboard - Super Admin SaaS'
-        InstallBat  = 'Install_Taalim_Console.bat'
-        UninstallBat= 'Uninstall_Taalim_Console.bat'
-        Port        = '58412'
-        AppUrl      = $ConsoleAppUrl
-        BuildWeb    = Join-Path $repoRoot 'platform_console\build\web'
-        IconPng     = Join-Path $repoRoot 'platform_console\web\icons\Icon-512.png'
+        Key             = 'platform_console'
+        PackageDir      = 'Taalim_Console_Dashboard_Setup'
+        SetupBaseName   = 'Taalim_Console_Setup'
+        ZipName         = 'Taalim_Console_Dashboard_Windows.zip'
+        AppFolder       = 'SaaSConsole'
+        ProgramDir      = 'TaalimConsole'
+        StartGroup      = 'Talim'
+        Publisher       = 'Talim'
+        InnoAppId       = '{{7D4B6D9A-4E77-4D6D-9B3E-9A57C1A10002}'
+        ExeName         = 'TaalimConsole.exe'
+        AppUserModelId  = 'Taalim.ConsoleDashboard.Desktop'
+        SplashColorExpr = 'Color.FromArgb(248, 250, 252)'
+        DisplayName     = 'Taalim Console Dashboard'
+        Description     = 'Taalim Console Dashboard - Super Admin SaaS'
+        InstallBat      = 'Install_Taalim_Console.bat'
+        UninstallBat    = 'Uninstall_Taalim_Console.bat'
+        Port            = '58412'
+        AppUrl          = $ConsoleAppUrl
+        AppVersion      = '1.0.0'
+        BuildWeb        = Join-Path $repoRoot 'platform_console\build\web'
+        IconPng         = Join-Path $repoRoot 'platform_console\web\icons\Icon-512.png'
+        RunnerIconIco   = ''
     }
 )
 
@@ -514,18 +503,33 @@ foreach ($app in $apps) {
     $vercelMeta = Join-Path $webDest '.vercel'
     if (Test-Path $vercelMeta) { Remove-Item $vercelMeta -Recurse -Force }
 
-    $icoPath = [MultiSizeIconBuilder]::BuildHashedIco($app.IconPng, $pkgDir, 'app')
-    $icoFileName = [System.IO.Path]::GetFileName($icoPath)
+    $icoPath = [MultiSizeIconBuilder]::BuildIco($app.IconPng, $pkgDir, 'app.ico')
+    if ($app.RunnerIconIco -and (Test-Path (Split-Path $app.RunnerIconIco -Parent))) {
+        Copy-Item -Path $icoPath -Destination $app.RunnerIconIco -Force
+    }
 
+    $setupExeName = $app.SetupBaseName + '.exe'
     $tokens = @{
-        '__PORT__'         = $app.Port
-        '__APP_FOLDER__'   = $app.AppFolder
-        '__DISPLAY_NAME__' = $app.DisplayName
-        '__DESCRIPTION__'  = $app.Description
-        '__INSTALL_BAT__'  = $app.InstallBat
-        '__APP_URL__'      = $app.AppUrl
-        '__ICON_FILE__'    = $icoFileName
-        '__SERVER_CODE__'  = $serverCSharp.Replace("'", "''")
+        '__PORT__'            = $app.Port
+        '__APP_FOLDER__'      = $app.AppFolder
+        '__PROGRAM_DIR__'     = $app.ProgramDir
+        '__START_GROUP__'     = $app.StartGroup
+        '__PUBLISHER__'       = $app.Publisher
+        '__INNO_APP_ID__'     = $app.InnoAppId
+        '__EXE_NAME__'        = $app.ExeName
+        '__AUMID__'           = $app.AppUserModelId
+        '__SPLASH_COLOR__'    = $app.SplashColorExpr
+        '__DISPLAY_NAME__'    = $app.DisplayName
+        '__DESCRIPTION__'     = $app.Description
+        '__INSTALL_BAT__'     = $app.InstallBat
+        '__UNINSTALL_BAT__'   = $app.UninstallBat
+        '__APP_URL__'         = $app.AppUrl
+        '__APP_VERSION__'     = $app.AppVersion
+        '__DIST_ROOT__'       = $distRoot
+        '__STAGE_DIR__'       = $pkgDir
+        '__ICON_PATH__'       = $icoPath
+        '__SETUP_BASE_NAME__' = $app.SetupBaseName
+        '__SETUP_EXE__'       = $setupExeName
     }
 
     function Apply-Tokens([string]$text) {
@@ -534,31 +538,84 @@ foreach ($app in $apps) {
         return $res
     }
 
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'server.ps1'), (Apply-Tokens $serverTemplate), [System.Text.Encoding]::UTF8)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'launch.vbs'), (Apply-Tokens $launchVbsTemplate), [System.Text.Encoding]::ASCII)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.InstallBat), (Apply-Tokens $installBatTemplate), [System.Text.Encoding]::ASCII)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.UninstallBat), (Apply-Tokens $uninstallBatTemplate), [System.Text.Encoding]::ASCII)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'README.txt'), (Apply-Tokens $readmeTemplate), [System.Text.Encoding]::UTF8)
-    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'app_url.txt'), $app.AppUrl, [System.Text.Encoding]::ASCII)
-
-    $zipPath = Join-Path $distRoot $app.ZipName
-    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($pkgDir, $zipPath)
-    Write-Output "Created package ZIP: $zipPath"
-
-    if (-not $SkipDesktopZipCopy -and (Test-Path $desktopDir)) {
-        $desktopZip = Join-Path $desktopDir $app.ZipName
-        Copy-Item -Path $zipPath -Destination $desktopZip -Force
-        Write-Output "Copied portable ZIP to Desktop: $desktopZip"
+    foreach ($dll in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll')) {
+        Copy-Item -Path (Join-Path $vendorDir $dll) -Destination (Join-Path $pkgDir $dll) -Force
     }
 
-    if (-not $SkipInstallOnThisPc) {
-        $destInstallDir = Join-Path $env:LOCALAPPDATA "PythaOne\$($app.AppFolder)"
-        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$destInstallDir*" } | ForEach-Object {
-            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    $metaCsPath = Join-Path $env:TEMP ("PythaOneMeta_" + $app.AppFolder + ".cs")
+    $manifestPath = Join-Path $env:TEMP ("PythaOneManifest_" + $app.AppFolder + ".manifest")
+    [System.IO.File]::WriteAllText($metaCsPath, (Apply-Tokens $appMetaTemplate), [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText($manifestPath, (Apply-Tokens $appManifestTemplate), [System.Text.Encoding]::UTF8)
+
+    $exeOutPath = Join-Path $pkgDir $app.ExeName
+    & $cscExe /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoPath" "/win32manifest:$manifestPath" "/out:$exeOutPath" `
+        "/r:System.dll" "/r:System.Drawing.dll" "/r:System.Windows.Forms.dll" `
+        "/r:$(Join-Path $vendorDir 'Microsoft.Web.WebView2.Core.dll')" `
+        "/r:$(Join-Path $vendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
+        $hostSource $metaCsPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to compile $($app.ExeName)"
+    }
+    Remove-Item $metaCsPath, $manifestPath -Force -ErrorAction SilentlyContinue
+    Invoke-AuthenticodeSign $exeOutPath
+
+    [System.IO.File]::WriteAllText((Join-Path $pkgDir 'app_url.txt'), $app.AppUrl, [System.Text.Encoding]::ASCII)
+
+    $setupExePath = Join-Path $distRoot $setupExeName
+    if ($isccExe) {
+        $issPath = Join-Path $env:TEMP ($app.SetupBaseName + '.iss')
+        $issContent = Apply-Tokens $issTemplate
+        [System.IO.File]::WriteAllText($issPath, $issContent, [System.Text.Encoding]::UTF8)
+        & $isccExe /Q $issPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed for $setupExeName"
         }
-        Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$(Join-Path $pkgDir $app.InstallBat)`"" -Wait -NoNewWindow
-        Write-Output "Installed $($app.DisplayName) to $destInstallDir (icon: $icoFileName)"
+        Remove-Item $issPath -Force -ErrorAction SilentlyContinue
+        Invoke-AuthenticodeSign $setupExePath
+        Write-Output "Created standalone Windows Setup Installer: $setupExePath"
+
+        # Package clean ZIP containing ONLY the Setup.exe + README (so schools cannot run raw loose files inside Downloads)
+        $zipStageDir = Join-Path $env:TEMP ($app.SetupBaseName + '_zip')
+        if (Test-Path $zipStageDir) { Remove-Item $zipStageDir -Recurse -Force }
+        New-Item -ItemType Directory -Path $zipStageDir -Force | Out-Null
+        Copy-Item -Path $setupExePath -Destination (Join-Path $zipStageDir $setupExeName) -Force
+        [System.IO.File]::WriteAllText((Join-Path $zipStageDir 'README.txt'), (Apply-Tokens $readmeTemplate), [System.Text.Encoding]::UTF8)
+
+        $zipPath = Join-Path $distRoot $app.ZipName
+        if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($zipStageDir, $zipPath)
+        Remove-Item $zipStageDir -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Output "Created clean installer ZIP: $zipPath"
+
+        if (-not $SkipDesktopCopy -and (Test-Path $desktopDir)) {
+            $desktopSetup = Join-Path $desktopDir $setupExeName
+            Copy-Item -Path $setupExePath -Destination $desktopSetup -Force
+            Write-Output "Copied standalone installer to Desktop: $desktopSetup"
+            $oldDesktopZip = Join-Path $desktopDir $app.ZipName
+            if (Test-Path $oldDesktopZip) { Copy-Item -Path $zipPath -Destination $oldDesktopZip -Force }
+        }
+
+        if (-not $SkipInstallOnThisPc) {
+            $procBase = [System.IO.Path]::GetFileNameWithoutExtension($app.ExeName)
+            Get-Process -Name $procBase -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 300
+            Start-Process -FilePath $setupExePath -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS="desktopicon"' -Wait
+            Write-Output "Installed $($app.DisplayName) via Setup to system program folder (with Desktop icon)."
+        }
+    } else {
+        # Fallback if Inno Setup is unavailable: bundle Install_*.bat inside setup folder
+        [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.InstallBat), (Apply-Tokens $installBatTemplate), [System.Text.Encoding]::ASCII)
+        [System.IO.File]::WriteAllText((Join-Path $pkgDir $app.UninstallBat), (Apply-Tokens $uninstallBatTemplate), [System.Text.Encoding]::ASCII)
+        [System.IO.File]::WriteAllText((Join-Path $pkgDir 'README.txt'), (Apply-Tokens $readmeTemplate), [System.Text.Encoding]::UTF8)
+
+        $zipPath = Join-Path $distRoot $app.ZipName
+        if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($pkgDir, $zipPath)
+        Write-Output "Created fallback ZIP package: $zipPath"
+
+        if (-not $SkipInstallOnThisPc) {
+            Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$(Join-Path $pkgDir $app.InstallBat)`"" -Wait -NoNewWindow
+        }
     }
 }
 

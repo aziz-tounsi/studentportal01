@@ -133,10 +133,13 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
     if (teacherId != null) {
       final teacherResponse = await supabase
           .from('users')
-          .select('full_name')
+          .select('full_name, visible_in_student_app')
           .eq('id', teacherId)
           .maybeSingle();
-      professorName = teacherResponse?['full_name'] as String?;
+      if (teacherResponse != null &&
+          teacherResponse['visible_in_student_app'] != false) {
+        professorName = teacherResponse['full_name'] as String?;
+      }
     }
 
     // Get semester date range to filter out-of-semester records

@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,10 +10,12 @@ import '../../widgets/admin_sidebar.dart';
 import '../../widgets/user_avatar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/admin_sort_dropdown.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
+import '../../widgets/feedback_pill.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
 
@@ -318,9 +321,13 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
       return a.id.compareTo(b.id);
     });
 
-    final totalPages = (filtered.length / _perPage).ceil();
-    if (_currentPage >= totalPages && totalPages > 0) _currentPage = totalPages - 1;
-    final pageStudents = filtered.skip(_currentPage * _perPage).take(_perPage).toList();
+    final slice = paginateItems(
+      filtered,
+      page: _currentPage,
+      perPage: _perPage,
+      zeroIndexed: true,
+    );
+    final pageStudents = slice.items;
 
     return Column(
       children: [
@@ -334,7 +341,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _buildStudentTable(context, filtered, pageStudents, data, totalPages),
+                    _buildStudentTable(context, filtered, pageStudents, data, slice),
                     const SizedBox(height: 24),
                     _buildTeachersSection(data),
                   ]),
@@ -467,7 +474,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
   // ══════════════════════════════════════════════════════════════
   //  STUDENT TABLE
   // ══════════════════════════════════════════════════════════════
-  Widget _buildStudentTable(BuildContext ctx, List<StudentInClass> all, List<StudentInClass> page, ClassDetailData data, int totalPages) {
+  Widget _buildStudentTable(BuildContext ctx, List<StudentInClass> all, List<StudentInClass> page, ClassDetailData data, PaginatedSlice slice) {
     final allPageSelected = page.isNotEmpty && page.every((s) => _selectedStudentIds.contains(s.id));
 
     return Container(
@@ -774,86 +781,15 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
 
         // Pagination footer
         if (all.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFAFB),
-              border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(8),
-                bottomRight: Radius.circular(8),
-              ),
-            ),
-            child: Row(children: [
-              // Items per page
-              Text('Afficher par ', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<int>(
-                    value: _perPage,
-                    isDense: true,
-                    borderRadius: BorderRadius.circular(10),
-                    dropdownColor: Colors.white,
-                    elevation: 4,
-                    menuMaxHeight: 200,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                    items: [10, 20, 50, 100].map((v) => DropdownMenuItem(
-                      value: v,
-                      child: Text('$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                    )).toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() {
-                        _perPage = v;
-                        _currentPage = 0;
-                      });
-                    },
-                  ),
-                ),
-              ),
-              const Spacer(),
-              // Page info
-              Text(
-                'Page ${_currentPage + 1} sur ${totalPages == 0 ? 1 : totalPages}',
-                style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-              ),
-              const SizedBox(width: 12),
-              // Prev/Next
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkWell(
-                      onTap: _currentPage > 0 ? () => setState(() => _currentPage--) : null,
-                      borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(Icons.chevron_left, size: 18, color: _currentPage > 0 ? AppColors.textSecondary : AppColors.textTertiary),
-                      ),
-                    ),
-                    Container(width: 1, height: 24, color: AppColors.border),
-                    InkWell(
-                      onTap: _currentPage < totalPages - 1 ? () => setState(() => _currentPage++) : null,
-                      borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(Icons.chevron_right, size: 18, color: _currentPage < totalPages - 1 ? AppColors.textSecondary : AppColors.textTertiary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ]),
+          AdminPaginationBar(
+            slice: slice,
+            itemsPerPage: _perPage,
+            perPageOptions: const [10, 20, 50, 100],
+            onItemsPerPageChanged: (v) => setState(() {
+              _perPage = v;
+              _currentPage = 0;
+            }),
+            onPageChanged: (p) => setState(() => _currentPage = p),
           ),
       ]),
     );
@@ -1122,7 +1058,9 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             grouped.putIfAbsent(nvName, () => []).add(c);
           }
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -1342,7 +1280,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -1544,8 +1483,10 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = students.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1635,6 +1576,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1642,8 +1584,10 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = students.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1706,40 +1650,29 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   height: 40,
                   child: ElevatedButton.icon(
                     onPressed: () async {
+                      final enrollmentIds = students.map((s) => s.enrollmentId).toList();
+                      setState(() => _selectedStudentIds.clear());
                       Navigator.pop(ctx);
                       try {
-                        final enrollmentIds = students.map((s) => s.enrollmentId).toList();
                         await SupabaseConfig.adminClient
                             .from('enrollments')
                             .delete()
                             .inFilter('id', enrollmentIds);
                         ref.invalidate(classStudentsProvider(data.classId));
-                        setState(() {
-                          _selectedStudentIds.clear();
-                        });
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('$count étudiant(s) retiré(s) de la classe'),
-                              backgroundColor: AppColors.success,
-                              behavior: SnackBarBehavior.floating,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
+                          FeedbackPill.showSuccess(
+                            context,
+                            '$count étudiant(s) retiré(s) de la classe',
                           );
                         }
                       } catch (e) {
                         debugPrint('Bulk remove students error: $e');
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                UserFriendlyError.format(
-                                  e,
-                                  fallback: 'Unable to remove students from class. Please try again.',
-                                ),
-                              ),
-                              backgroundColor: AppColors.error,
-                              behavior: SnackBarBehavior.floating,
+                          FeedbackPill.showError(
+                            context,
+                            UserFriendlyError.format(
+                              e,
+                              fallback: 'Unable to remove students from class. Please try again.',
                             ),
                           );
                         }
@@ -1760,6 +1693,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1816,8 +1750,10 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     final count = teachers.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(
             count == 1 ? 'Retirer l\'enseignant ?' : 'Retirer $count enseignants ?',
@@ -1877,6 +1813,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1940,7 +1877,9 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             grouped.putIfAbsent(nvName, () => []).add(c);
           }
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2189,7 +2128,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -2259,7 +2199,9 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             }).toList();
           }
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2409,14 +2351,19 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                               });
                                               ref.invalidate(classStudentsProvider(data.classId));
                                               if (dCtx.mounted) {
-                                                ScaffoldMessenger.of(dCtx).showSnackBar(SnackBar(
-                                                  content: Text('$name ajouté(e) à ${data.className}'),
-                                                  backgroundColor: const Color(0xFF10B981),
-                                                  behavior: SnackBarBehavior.floating,
-                                                ));
+                                                FeedbackPill.showSuccess(
+                                                  dCtx,
+                                                  '$name ajouté(e) à ${data.className}',
+                                                );
                                               }
                                             } catch (e) {
                                               debugPrint('Add student error: $e');
+                                              if (dCtx.mounted) {
+                                                FeedbackPill.showError(
+                                                  dCtx,
+                                                  UserFriendlyError.format(e),
+                                                );
+                                              }
                                             }
                                           },
                                           child: Container(
@@ -2471,7 +2418,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -2588,7 +2536,9 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             }).toList();
           }
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2767,14 +2717,19 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                               });
                                               ref.invalidate(classAllTeachersProvider(data.classId));
                                               if (dCtx.mounted) {
-                                                ScaffoldMessenger.of(dCtx).showSnackBar(SnackBar(
-                                                  content: Text('$name ajouté(e) à ${data.className}'),
-                                                  backgroundColor: const Color(0xFF10B981),
-                                                  behavior: SnackBarBehavior.floating,
-                                                ));
+                                                FeedbackPill.showSuccess(
+                                                  dCtx,
+                                                  '$name ajouté(e) à ${data.className}',
+                                                );
                                               }
                                             } catch (e) {
                                               debugPrint('Add teacher error: $e');
+                                              if (dCtx.mounted) {
+                                                FeedbackPill.showError(
+                                                  dCtx,
+                                                  UserFriendlyError.format(e),
+                                                );
+                                              }
                                             }
                                           },
                                           child: Container(
@@ -2829,7 +2784,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   ]),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -3957,7 +3913,10 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => Navigator.of(ctx).pop(),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: Container(color: Colors.black.withOpacity(0.3)),
+                ),
               ),
             ),
             _ManageTeachersDialog(
@@ -4215,7 +4174,10 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
           Positioned.fill(
             child: GestureDetector(
               onTap: () => Navigator.of(ctx).pop(false),
-              child: Container(color: Colors.black.withOpacity(0.40)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                child: Container(color: Colors.black.withOpacity(0.2)),
+              ),
             ),
           ),
           Center(
@@ -4321,7 +4283,9 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
             }).toList();
           }
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -4414,8 +4378,18 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
                                                 await _reloadAssignments();
                                                 widget.onDone();
                                                 setInner(() {});
-                                                if (dCtx.mounted) ScaffoldMessenger.of(dCtx).showSnackBar(SnackBar(content: Text('$name assigné(e)'), backgroundColor: const Color(0xFF10B981), behavior: SnackBarBehavior.floating));
-                                              } catch (e) { debugPrint('Assign teacher error: $e'); }
+                                                if (dCtx.mounted) {
+                                                  FeedbackPill.showSuccess(dCtx, '$name assigné(e)');
+                                                }
+                                              } catch (e) {
+                                                debugPrint('Assign teacher error: $e');
+                                                if (dCtx.mounted) {
+                                                  FeedbackPill.showError(
+                                                    dCtx,
+                                                    UserFriendlyError.format(e),
+                                                  );
+                                                }
+                                              }
                                             },
                                             child: Container(
                                               height: 32,
@@ -4449,7 +4423,8 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
                   ]),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -4615,8 +4590,11 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
                           await SupabaseConfig.adminClient.from('teacher_assignments').insert({'school_id': classResp['school_id'], 'teacher_id': t['id'], 'subject_id': widget.allSubjects.isNotEmpty ? widget.allSubjects.first['id'] : null, 'class_id': widget.classId, 'is_active': true});
                           await _reloadAssignments();
                           widget.onDone();
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$name assigné(e)'), backgroundColor: const Color(0xFF10B981), behavior: SnackBarBehavior.floating));
-                        } catch (e) { debugPrint('Assign teacher error: $e'); }
+                          if (mounted) FeedbackPill.showSuccess(context, '$name assigné(e)');
+                        } catch (e) {
+                          debugPrint('Assign teacher error: $e');
+                          if (mounted) FeedbackPill.showError(context, UserFriendlyError.format(e));
+                        }
                       },
                       child: Container(
                         width: 38,

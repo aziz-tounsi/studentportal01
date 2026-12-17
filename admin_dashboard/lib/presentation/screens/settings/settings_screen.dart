@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,10 +14,13 @@ import '../../../core/utils/error_messages.dart';
 import '../../../data/services/user_management_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
+import '../../widgets/logout_confirmation_dialog.dart';
 import '../../widgets/modern_animated_switch.dart';
 import '../../widgets/pwa_controls.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
+import '../../widgets/feedback_pill.dart';
+import '../../widgets/admin_sessions_panel.dart';
 import '../../../data/services/backup_service.dart';
 import '../../providers/backup_provider.dart';
 import '../../providers/password_reset_badge_provider.dart';
@@ -600,6 +604,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       '2fa',
       'session',
       'authentification',
+      'appareil',
+      'appareils',
+      'desktop',
+      'ordinateur',
+      'connecté',
+      'historique',
+      'inactif',
     ])) {
       blocks.add(_buildSecurityTab(context, authState));
       blocks.add(const SizedBox(height: 20));
@@ -1078,6 +1089,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
+        if (authState.user?.schoolId != null) ...[
+          const SizedBox(height: 20),
+          AdminSessionsPanel(
+            schoolId: authState.user!.schoolId!,
+            currentUserRole: authState.user?.role ?? 'admin',
+          ),
+        ],
       ],
     );
   }
@@ -1936,7 +1954,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.2),
-      builder: (dialogCtx) => StatefulBuilder(
+      builder: (dialogCtx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: StatefulBuilder(
           builder: (context, setDialogState) {
             return Dialog(
             backgroundColor: Colors.white,
@@ -2155,11 +2175,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                                 if (mounted) {
                                   setState(() => _twoFactorEnabled = true);
                                   Navigator.pop(dialogCtx);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Authentification à deux facteurs (2FA) activée avec succès !'),
-                                      backgroundColor: Color(0xFF059669),
-                                    ),
+                                  FeedbackPill.showSuccess(
+                                    context,
+                                    'Authentification à deux facteurs (2FA) activée avec succès !',
                                   );
                                 }
                               } catch (e) {
@@ -2198,6 +2216,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           );
         },
       ),
+      ),
     );
   }
 
@@ -2205,7 +2224,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.2),
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text('Désactiver le 2FA ?', style: TextStyle(fontWeight: FontWeight.w700)),
         content: const Text(
@@ -2223,12 +2244,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               await _updatePreference('two_factor_enabled', false);
               if (mounted) {
                 setState(() => _twoFactorEnabled = false);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('2FA désactivé'),
-                    backgroundColor: Color(0xFF475569),
-                  ),
-                );
+                FeedbackPill.showInfo(context, '2FA désactivé');
               }
             },
             style: ElevatedButton.styleFrom(
@@ -2239,6 +2255,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             child: const Text('Désactiver'),
           ),
         ],
+      ),
       ),
     );
   }
@@ -2252,26 +2269,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => _ChangePasswordModal(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: _ChangePasswordModal(
           userEmail: authState.user?.email ??
               Supabase.instance.client.auth.currentUser?.email ??
               '',
           userId: authState.user?.id,
           strongPolicy: _strongPasswordPolicy,
         ),
+      ),
     );
   }
 
   void _showEditProfileDialog(BuildContext context, AdminAuthState authState) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => _EditProfileModal(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: _EditProfileModal(
           authState: authState,
           onOpenPasswordModal: () =>
               _showChangePasswordDialog(context, authState),
         ),
+      ),
     );
   }
 
@@ -2281,8 +2304,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) async {
     final created = await showDialog<Map<String, String>?>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => _AddAdminModal(schoolId: schoolId),
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: _AddAdminModal(schoolId: schoolId),
+      ),
     );
 
     if (created != null && mounted) {
@@ -2305,8 +2331,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
@@ -2373,6 +2401,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -2384,8 +2413,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) async {
     final ok = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Supprimer l\'accès administrateur',
@@ -2410,6 +2441,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
+      ),
     );
 
     if (ok == true) {
@@ -2438,41 +2470,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   void _showSignOutDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text(
-            'Confirmer la déconnexion',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-          content: const Text(
-            'Êtes-vous sûr de vouloir vous déconnecter du portail administrateur ?',
-            style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annuler'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref.read(authProvider.notifier).signOut();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC2626),
-                foregroundColor: Colors.white,
-                elevation: 0,
-              ),
-              child: const Text('Déconnexion'),
-            ),
-          ],
-        ),
-    );
+    showLogoutConfirmationDialog(context, ref);
   }
 }
 
@@ -2893,21 +2891,36 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
   }
 
   Future<void> _submit() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final newName = _nameCtrl.text.trim();
     if (newName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Le nom complet est obligatoire')),
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Le nom complet est obligatoire'),
+          backgroundColor: Color(0xFFDC2626),
+        ),
       );
       return;
     }
 
-    setState(() => _isLoading = true);
+    final userId = widget.authState.user?.id;
+    if (userId == null) {
+      navigator.pop();
+      return;
+    }
+
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Mise à jour du profil en cours...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
 
     try {
       final supabase = Supabase.instance.client;
-      final userId = widget.authState.user?.id;
-      if (userId == null) return;
-
       await supabase.from('users').update({
         'full_name': newName,
         'updated_at': DateTime.now().toIso8601String(),
@@ -2915,25 +2928,21 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
 
       ref.invalidate(authProvider);
 
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profil mis à jour avec succès'),
-            backgroundColor: Color(0xFF059669),
-          ),
-        );
-      }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Profil mis à jour avec succès'),
+          backgroundColor: Color(0xFF059669),
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(UserFriendlyError.format(e)),
-            backgroundColor: const Color(0xFFDC2626),
-          ),
-        );
-      }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(UserFriendlyError.format(e)),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
     }
   }
 

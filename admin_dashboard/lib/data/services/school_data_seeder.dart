@@ -8,6 +8,12 @@ class SchoolDataSeeder {
   static final Set<String> _seededSchools = {};
   static final Map<String, Future<void>> _inFlightSeeds = {};
 
+  /// Clears in-memory seeding flags when switching or signing out of accounts.
+  static void clearCache() {
+    _seededSchools.clear();
+    _inFlightSeeds.clear();
+  }
+
   static Future<void> seedSchool({
     required SupabaseClient client,
     required String schoolId,

@@ -42,7 +42,6 @@ class AnnouncementRepository {
 
       // Then apply ordering and pagination
       final response = await query
-          .order('is_pinned', ascending: false)
           .order('published_at', ascending: false)
           .range(offset, offset + limit - 1);
 

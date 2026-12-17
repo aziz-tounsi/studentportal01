@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/utils/niveau_helper.dart';
+import '../../core/utils/school_niveaux_scope.dart';
 import '../../models/curriculum_models.dart';
+import 'auth_provider.dart';
 
 /// Provider for Tunisian education curriculum data
 final curriculumProvider =
@@ -39,6 +42,11 @@ class CurriculumState {
       isLoading: isLoading ?? this.isLoading,
     );
   }
+
+  /// Get primary school niveaux (1ère .. 6ème primaire)
+  List<NiveauModel> get primaireNiveaux =>
+      niveaux.where((n) => n.isPrimaire).toList()
+        ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
   /// Get college niveaux (7ème, 8ème, 9ème)
   List<NiveauModel> get collegeNiveaux =>
@@ -105,20 +113,43 @@ class CurriculumNotifier extends AsyncNotifier<CurriculumState> {
 
   @override
   Future<CurriculumState> build() async {
-    return await loadAll();
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return CurriculumState();
+    }
+    return await loadAll(schoolId: tenant.schoolId);
   }
 
-  Future<CurriculumState> loadAll() async {
+  Future<CurriculumState> loadAll({String? schoolId}) async {
+    final effectiveSchoolId = schoolId ?? ref.read(authTenantProvider).schoolId;
     try {
-      // Load all data in parallel
-      final results = await Future.wait([
+      final subjectsQuery = effectiveSchoolId != null
+          ? _supabase.from('subjects').select().eq('school_id', effectiveSchoolId)
+          : _supabase.from('subjects').select();
+      final curriculumQuery = effectiveSchoolId != null
+          ? _supabase
+              .from('curriculum')
+              .select('*, subjects(*)')
+              .eq('school_id', effectiveSchoolId)
+          : _supabase.from('curriculum').select('*, subjects(*)');
+
+      // Load all data + per-school niveau signals in parallel
+      final results = await Future.wait<dynamic>([
         _supabase.from('niveaux').select().order('display_order'),
         _supabase.from('sections').select().order('display_order'),
-        _supabase.from('subjects').select(),
-        _supabase.from('curriculum').select('*, subjects(*)'),
+        subjectsQuery,
+        curriculumQuery,
+        SchoolNiveauxScope.loadSignal(_supabase, effectiveSchoolId),
       ]);
 
-      final niveaux = (results[0] as List)
+      final signal = results[4] as SchoolNiveauxSignal;
+      final rawNiveaux = List<Map<String, dynamic>>.from(results[0] as List);
+      final scopedRawNiveaux = SchoolNiveauxScope.filterRawNiveaux(
+        rawNiveaux,
+        signal,
+      );
+
+      final niveaux = scopedRawNiveaux
           .map((json) => NiveauModel.fromJson(json))
           .toList();
       final sections = (results[1] as List)
@@ -256,81 +287,32 @@ class CurriculumNotifier extends AsyncNotifier<CurriculumState> {
 }
 
 /// Static list of niveaux for use in dropdowns before DB is loaded
-/// Tunisian Education: 3 niveaux de base + 4 niveaux secondaire
+/// Tunisian Education: 6 Primaire + 3 Collège + 4 Secondaire
 const List<Map<String, dynamic>> niveauxList = [
+  {'code': '1P', 'name': '1ère Année Primaire', 'cycle': 'primaire', 'has_sections': false},
+  {'code': '2P', 'name': '2ème Année Primaire', 'cycle': 'primaire', 'has_sections': false},
+  {'code': '3P', 'name': '3ème Année Primaire', 'cycle': 'primaire', 'has_sections': false},
+  {'code': '4P', 'name': '4ème Année Primaire', 'cycle': 'primaire', 'has_sections': false},
+  {'code': '5P', 'name': '5ème Année Primaire', 'cycle': 'primaire', 'has_sections': false},
+  {'code': '6P', 'name': '6ème Année Primaire', 'cycle': 'primaire', 'has_sections': false},
   // Collège - niveaux de base (pas de sections)
-  {
-    'code': '7B',
-    'name': '7ème Année de Base',
-    'cycle': 'base',
-    'has_sections': false,
-  },
-  {
-    'code': '8B',
-    'name': '8ème Année de Base',
-    'cycle': 'base',
-    'has_sections': false,
-  },
-  {
-    'code': '9B',
-    'name': '9ème Année de Base',
-    'cycle': 'base',
-    'has_sections': false,
-  },
+  {'code': '7B', 'name': '7ème Année de Base', 'cycle': 'base', 'has_sections': false},
+  {'code': '8B', 'name': '8ème Année de Base', 'cycle': 'base', 'has_sections': false},
+  {'code': '9B', 'name': '9ème Année de Base', 'cycle': 'base', 'has_sections': false},
   // Lycée - secondaire
-  {
-    'code': '1S',
-    'name': '1ère Année Secondaire (Tronc Commun)',
-    'cycle': 'secondaire',
-    'has_sections': false,
-  },
-  {
-    'code': '2S',
-    'name': '2ème Année Secondaire',
-    'cycle': 'secondaire',
-    'has_sections': true,
-  },
-  {
-    'code': '3S',
-    'name': '3ème Année Secondaire',
-    'cycle': 'secondaire',
-    'has_sections': true,
-  },
-  {
-    'code': '4S',
-    'name': '4ème Année (Bac)',
-    'cycle': 'secondaire',
-    'has_sections': true,
-  },
+  {'code': '1S', 'name': '1ère Année Secondaire (Tronc Commun)', 'cycle': 'secondaire', 'has_sections': false},
+  {'code': '2S', 'name': '2ème Année Secondaire', 'cycle': 'secondaire', 'has_sections': true},
+  {'code': '3S', 'name': '3ème Année Secondaire', 'cycle': 'secondaire', 'has_sections': true},
+  {'code': '4S', 'name': '4ème Année (Bac)', 'cycle': 'secondaire', 'has_sections': true},
 ];
 
 /// Static list of sections for use in dropdowns (only 6 sections for 2ème, 3ème, 4ème)
 const List<Map<String, dynamic>> sectionsList = [
   {'code': 'M', 'name': 'Mathématiques', 'short': 'Math', 'color': '#EF4444'},
-  {
-    'code': 'SE',
-    'name': 'Sciences Expérimentales',
-    'short': 'Sc.Exp',
-    'color': '#22C55E',
-  },
-  {
-    'code': 'T',
-    'name': 'Sciences Techniques',
-    'short': 'Tech',
-    'color': '#F59E0B',
-  },
-  {
-    'code': 'I',
-    'name': 'Sciences de l\'Informatique',
-    'short': 'Info',
-    'color': '#6366F1',
-  },
-  {
-    'code': 'E',
-    'name': 'Économie et Gestion',
-    'short': 'Éco',
-    'color': '#8B5CF6',
-  },
+  {'code': 'SE', 'name': 'Sciences Expérimentales', 'short': 'Sc.Exp', 'color': '#22C55E'},
+  {'code': 'T', 'name': 'Sciences Techniques', 'short': 'Tech', 'color': '#F59E0B'},
+  {'code': 'I', 'name': 'Sciences de l\'Informatique', 'short': 'Info', 'color': '#6366F1'},
+  {'code': 'E', 'name': 'Économie et Gestion', 'short': 'Éco', 'color': '#8B5CF6'},
   {'code': 'L', 'name': 'Lettres', 'short': 'Lettres', 'color': '#EC4899'},
 ];
 
@@ -341,42 +323,19 @@ bool niveauRequiresSection(String? niveauCode) {
 
 /// Get short display name for niveau
 String getNiveauShortName(String? code) {
-  switch (code) {
-    case '7B':
-      return '7ème';
-    case '8B':
-      return '8ème';
-    case '9B':
-      return '9ème';
-    case '1S':
-      return '1ère';
-    case '2S':
-      return '2ème';
-    case '3S':
-      return '3ème';
-    case '4S':
-      return 'Bac';
-    default:
-      return code ?? '';
-  }
+  return formatNiveauCodeShort(code) ?? (code ?? '');
 }
 
 /// Get full name for niveau
 String getNiveauFullName(String? code) {
-  final niveau = niveauxList.firstWhere(
-    (n) => n['code'] == code,
-    orElse: () => {'name': code ?? ''},
-  );
-  return niveau['name'] as String;
+  final formatted = formatNiveauFullName(code, code: code);
+  return formatted.isNotEmpty ? formatted : (code ?? '');
 }
 
 /// Get section short name
 String getSectionShortName(String? code) {
-  final section = sectionsList.firstWhere(
-    (s) => s['code'] == code,
-    orElse: () => {'short': code ?? ''},
-  );
-  return section['short'] as String;
+  final resolved = getSectionShortLabel(code);
+  return resolved.isNotEmpty ? resolved : (code ?? '');
 }
 
 /// Get section full name

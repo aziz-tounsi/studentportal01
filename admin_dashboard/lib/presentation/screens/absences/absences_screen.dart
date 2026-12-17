@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../providers/absences_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
@@ -171,7 +173,10 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilters = false),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             Positioned(
@@ -1150,11 +1155,11 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
     }
     final dateFormat = DateFormat('d MMM yyyy', 'fr_FR');
 
-    final totalPages = _itemsPerPage == -1 ? 1 : (absences.length / _itemsPerPage).ceil();
-    if (_currentPage > totalPages && totalPages > 0) _currentPage = totalPages;
-    final startIndex = _itemsPerPage == -1 ? 0 : (_currentPage - 1) * _itemsPerPage;
-    final endIndex = _itemsPerPage == -1 ? absences.length : (startIndex + _itemsPerPage).clamp(0, absences.length);
-    final pageAbsences = absences.sublist(startIndex, endIndex);
+    final pageAbsences = paginateItems(
+      absences,
+      page: _currentPage,
+      perPage: _itemsPerPage,
+    ).items;
     final allPageSelected = pageAbsences.isNotEmpty && pageAbsences.every((a) => state.selectedIds.contains(a.id));
 
     return LayoutBuilder(
@@ -1500,87 +1505,16 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
   }
 
   Widget _buildPagination(int totalItems) {
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Items per page
-          Text('Afficher par ', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _itemsPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                items: _perPageOptions.map((v) => DropdownMenuItem(
-                  value: v,
-                  child: Text(v == -1 ? 'All' : '$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                )).toList(),
-                onChanged: (v) => setState(() {
-                  _itemsPerPage = v!;
-                  _currentPage = 1;
-                }),
-              ),
-            ),
-          ),
-          const Spacer(),
-          // Page info
-          Text(
-            'Page $_currentPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const SizedBox(width: 12),
-          // Prev/Next
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_left, size: 18, color: _currentPage > 1 ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: AppColors.border),
-                InkWell(
-                  onTap: _currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_right, size: 18, color: _currentPage < totalPages ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final slice = paginateCount(totalItems, page: _currentPage, perPage: _itemsPerPage);
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _itemsPerPage,
+      perPageOptions: _perPageOptions,
+      onItemsPerPageChanged: (v) => setState(() {
+        _itemsPerPage = v;
+        _currentPage = 1;
+      }),
+      onPageChanged: (p) => setState(() => _currentPage = p),
     );
   }
 
@@ -1601,7 +1535,9 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => Dialog(
+        builder: (context, setDialogState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1812,6 +1748,7 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
               ),
             ),
           ),
+        ),
       ),
     );
   }
@@ -1819,8 +1756,10 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
   void _confirmDelete(BuildContext context, AbsenceModel absence) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
@@ -1891,14 +1830,17 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
   void _confirmBulkDelete(BuildContext context, int count) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1935,9 +1877,13 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
                     try {
                       final deleted = await ref.read(absencesProvider.notifier).deleteSelected();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$deleted absence(s) supprimée(s)'), backgroundColor: AppColors.error));
+                        FeedbackPill.showSuccess(context, '$deleted absence(s) supprimée(s)');
                       }
-                    } catch (_) {}
+                    } catch (e) {
+                      if (mounted) {
+                        FeedbackPill.showError(context, UserFriendlyError.format(e));
+                      }
+                    }
                   },
                   icon: const Icon(Icons.delete_outline, size: 16),
                   label: Text('Supprimer $count', style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -1953,6 +1899,7 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 }
@@ -2084,7 +2031,9 @@ class _AddAbsenceDialogState extends State<_AddAbsenceDialog> {
     final filteredClasses = _getFilteredClasses(state.classes);
     final filteredStudents = _getFilteredStudents(state.students);
 
-    return Dialog(
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
         child: Container(
@@ -2752,7 +2701,8 @@ class _AddAbsenceDialogState extends State<_AddAbsenceDialog> {
             ],
           ),
         ),
-      );
+      ),
+    );
   }
 
   Widget _fieldLabel(String label) =>
@@ -3547,7 +3497,9 @@ class _StudentSelectionModalState extends State<_StudentSelectionModal> {
     final allFilteredSelected = filtered.isNotEmpty &&
         filtered.every((s) => s.enrollmentId != null && _selectedIds.contains(s.enrollmentId));
 
-    return Dialog(
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
         child: Container(
@@ -3835,6 +3787,7 @@ class _StudentSelectionModalState extends State<_StudentSelectionModal> {
             ],
           ),
         ),
-      );
+      ),
+    );
   }
 }

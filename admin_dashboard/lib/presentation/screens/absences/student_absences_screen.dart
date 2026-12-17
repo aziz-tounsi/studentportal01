@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../providers/absences_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -935,12 +937,13 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
       if (cCmp != 0) return cCmp;
       return a.id.compareTo(b.id);
     });
-    final totalPages = _perPage > 0 ? (sorted.length / _perPage).ceil() : 1;
-    final clampedPage =
-        _page.clamp(0, totalPages == 0 ? 0 : totalPages - 1);
-    final start = clampedPage * _perPage;
-    final end = (start + _perPage).clamp(0, sorted.length);
-    final pageAbsences = sorted.sublist(start, end);
+    final slice = paginateItems(
+      sorted,
+      page: _page,
+      perPage: _perPage,
+      zeroIndexed: true,
+    );
+    final pageAbsences = slice.items;
     final allSelected = pageAbsences.isNotEmpty &&
         pageAbsences.every((a) => _selectedAbsences.contains(a.id));
 
@@ -1249,148 +1252,19 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
 
           // ── Pagination footer ──
           if (sorted.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 12,
+            AdminPaginationBar(
+              slice: slice,
+              itemsPerPage: _perPage,
+              perPageOptions: const [10, 20, 50],
+              borderRadius: const BorderRadius.only(
+                bottomLeft: Radius.circular(12),
+                bottomRight: Radius.circular(12),
               ),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFAFAFB),
-                border: Border(
-                  top: BorderSide(
-                    color: AppColors.border.withOpacity(0.3),
-                  ),
-                ),
-                borderRadius: const BorderRadius.only(
-                  bottomLeft: Radius.circular(12),
-                  bottomRight: Radius.circular(12),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    'Afficher par ',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
-                        value: _perPage,
-                        isDense: true,
-                        borderRadius: BorderRadius.circular(10),
-                        dropdownColor: Colors.white,
-                        elevation: 4,
-                        menuMaxHeight: 200,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 14,
-                          color: AppColors.textTertiary,
-                        ),
-                        items: [10, 20, 50]
-                            .map(
-                              (v) => DropdownMenuItem(
-                                value: v,
-                                child: Text(
-                                  '$v',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() {
-                              _perPage = v;
-                              _page = 0;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    'Page ${clampedPage + 1} sur ${totalPages == 0 ? 1 : totalPages}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkWell(
-                          onTap: clampedPage > 0
-                              ? () => setState(() => _page--)
-                              : null,
-                          borderRadius: const BorderRadius.horizontal(
-                            left: Radius.circular(5),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.chevron_left,
-                              size: 18,
-                              color: clampedPage > 0
-                                  ? AppColors.textSecondary
-                                  : AppColors.textTertiary,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 24,
-                          color: AppColors.border,
-                        ),
-                        InkWell(
-                          onTap: clampedPage < totalPages - 1
-                              ? () => setState(() => _page++)
-                              : null,
-                          borderRadius: const BorderRadius.horizontal(
-                            right: Radius.circular(5),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.chevron_right,
-                              size: 18,
-                              color: clampedPage < totalPages - 1
-                                  ? AppColors.textSecondary
-                                  : AppColors.textTertiary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              onItemsPerPageChanged: (v) => setState(() {
+                _perPage = v;
+                _page = 0;
+              }),
+              onPageChanged: (p) => setState(() => _page = p),
             ),
         ],
       ),
@@ -1792,8 +1666,10 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
   Future<void> _deleteAbsence(AbsenceModel absence) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1856,6 +1732,7 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             ),
           ],
         ),
+      ),
     );
 
     if (confirmed != true) return;
@@ -1973,8 +1850,10 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
     final count = _selectedAbsences.length;
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2037,6 +1916,7 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             ),
           ],
         ),
+      ),
     );
 
     if (confirmed != true) return;

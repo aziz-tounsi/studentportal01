@@ -43,7 +43,6 @@
       width: 96px;
       height: 96px;
       border-radius: 24px;
-      box-shadow: 0 12px 28px rgba(219, 0, 129, 0.22);
     }
     #app-splash .splash-title {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -70,6 +69,26 @@
           window.__pwaListeners.push(cb);
         }
       };
+
+      window.__wakeListeners = [];
+      window.__onAppFocusOrWake = function (cb) {
+        if (typeof cb === 'function') {
+          window.__wakeListeners.push(cb);
+        }
+      };
+      var __lastWakeTs = 0;
+      function notifyWake() {
+        var now = Date.now();
+        if (now - __lastWakeTs < 15000) return;
+        __lastWakeTs = now;
+        window.__wakeListeners.forEach(function (cb) {
+          try { cb(); } catch (_) {}
+        });
+      }
+      window.addEventListener('focus', notifyWake);
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') notifyWake();
+      });
 
       window.__isStandalonePwa = function () {
         return Boolean(
@@ -119,6 +138,99 @@
       window.addEventListener('appinstalled', function () {
         window.__pwaInstallEvent = null;
         notifyPwaChange();
+      });
+
+      window.__getTalimDeviceInfo = function () {
+        var desktop = window.__TALIM_DESKTOP_INFO__;
+        var ua = navigator.userAgent || '';
+        var os = 'Web';
+        try {
+          if (desktop && desktop.osName) {
+            os = desktop.osName;
+          } else if (navigator.userAgentData && navigator.userAgentData.platform) {
+            os = navigator.userAgentData.platform;
+          } else if (/Windows NT 10\.0/i.test(ua)) {
+            os = 'Windows 10/11';
+          } else if (/Windows/i.test(ua)) {
+            os = 'Windows';
+          } else if (/Mac OS X/i.test(ua)) {
+            os = 'macOS';
+          } else if (/Linux/i.test(ua)) {
+            os = 'Linux';
+          } else if (/Android/i.test(ua)) {
+            os = 'Android';
+          } else if (/iPhone|iPad|iOS/i.test(ua)) {
+            os = 'iOS';
+          }
+        } catch (_) {}
+
+        var browser = 'Navigateur Web';
+        if (desktop && desktop.isDesktopApp) {
+          browser = 'Talim Desktop';
+        } else if (/Edg\//i.test(ua)) {
+          browser = 'Microsoft Edge';
+        } else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) {
+          browser = 'Google Chrome';
+        } else if (/Firefox\//i.test(ua)) {
+          browser = 'Mozilla Firefox';
+        } else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) {
+          browser = 'Safari';
+        }
+
+        var isDesktopApp = Boolean(desktop && desktop.isDesktopApp);
+        var isPwa = window.__isStandalonePwa();
+        var appMode = isDesktopApp ? 'desktop_app' : (isPwa ? 'pwa' : 'web');
+        var rawDesktopName = (desktop && desktop.desktopName) ? String(desktop.desktopName).trim() : '';
+        var fallbackName = os + ' • ' + browser + (isPwa ? ' (PWA)' : '');
+        var finalDesktopName = rawDesktopName || fallbackName;
+        var label = isDesktopApp
+          ? (rawDesktopName + ' (' + (desktop.appName || 'Talim Desktop') + ')')
+          : fallbackName;
+
+        return {
+          isDesktopApp: isDesktopApp,
+          desktopName: finalDesktopName,
+          windowsUser: (desktop && desktop.windowsUser) ? String(desktop.windowsUser) : '',
+          deviceLabel: label,
+          appMode: appMode,
+          osName: os,
+          browserName: browser
+        };
+      };
+
+      var __sessionBeaconCfg = null;
+      window.__configureSessionLifecycle = function (cfg) {
+        __sessionBeaconCfg = cfg || null;
+      };
+
+      function sendInactiveBeacon(reason) {
+        var cfg = __sessionBeaconCfg;
+        if (!cfg || !cfg.url || !cfg.anonKey || !cfg.accessToken || !cfg.sessionId) return;
+        try {
+          fetch(cfg.url + '/rest/v1/rpc/mark_admin_session_inactive', {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': cfg.anonKey,
+              'Authorization': 'Bearer ' + cfg.accessToken,
+              'x-app-surface': 'school_admin'
+            },
+            body: JSON.stringify({
+              p_session_id: cfg.sessionId,
+              p_reason: reason
+            })
+          }).catch(function () {});
+        } catch (_) {}
+      }
+
+      window.addEventListener('pagehide', function () {
+        sendInactiveBeacon('window_closed');
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') {
+          sendInactiveBeacon('tab_hidden');
+        }
       });
 
       if ('serviceWorker' in navigator) {

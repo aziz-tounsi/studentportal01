@@ -117,6 +117,8 @@ class AbsenceThresholdModel {
 class SubjectAbsenceSummary {
   final String subjectOfferingId;
   final String subjectName;
+  final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectCode;
   final double totalHours;
   final double weeklyCiHours;
@@ -132,6 +134,8 @@ class SubjectAbsenceSummary {
   SubjectAbsenceSummary({
     required this.subjectOfferingId,
     required this.subjectName,
+    this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectCode,
     required this.totalHours,
     required this.weeklyCiHours,
@@ -145,10 +149,29 @@ class SubjectAbsenceSummary {
     this.teacherPhotoUrl,
   });
 
+  /// Returns localized subject name based on active language code ('fr', 'ar', 'en').
+  String localizedSubjectName(String lang) {
+    final code = lang.toLowerCase();
+    if (code == 'ar' &&
+        subjectNameAr != null &&
+        subjectNameAr!.trim().isNotEmpty) {
+      return subjectNameAr!.trim();
+    }
+    if (code == 'en' &&
+        subjectNameEn != null &&
+        subjectNameEn!.trim().isNotEmpty) {
+      return subjectNameEn!.trim();
+    }
+    if (subjectName.trim().isNotEmpty) return subjectName.trim();
+    return subjectNameAr?.trim() ?? subjectNameEn?.trim() ?? '';
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'subject_offering_id': subjectOfferingId,
       'subject_name': subjectName,
+      'subject_name_ar': subjectNameAr,
+      'subject_name_en': subjectNameEn,
       'subject_code': subjectCode,
       'total_hours': totalHours,
       'weekly_ci_hours': weeklyCiHours,
@@ -167,6 +190,8 @@ class SubjectAbsenceSummary {
     return SubjectAbsenceSummary(
       subjectOfferingId: json['subject_offering_id'] as String? ?? '',
       subjectName: json['subject_name'] as String? ?? '',
+      subjectNameAr: json['subject_name_ar'] as String?,
+      subjectNameEn: json['subject_name_en'] as String?,
       subjectCode: json['subject_code'] as String?,
       totalHours: (json['total_hours'] as num?)?.toDouble() ?? 0.0,
       weeklyCiHours: (json['weekly_ci_hours'] as num?)?.toDouble() ?? 0.0,

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/services/invoice_pdf_generator.dart';
 import '../../core/theme/console_theme.dart';
+import '../../data/services/user_management_service.dart';
 import '../providers/console_auth_provider.dart';
 import '../providers/platform_provider.dart';
 import '../widgets/console_invoice_modal.dart';
@@ -29,6 +30,7 @@ class SchoolProfileData {
   final List<Map<String, dynamic>> invoices;
   final List<Map<String, dynamic>> aiLogs;
   final List<Map<String, dynamic>> auditLogs;
+  final Map<String, dynamic>? directorUser;
 
   final int studentCount;
   final int teacherCount;
@@ -54,6 +56,7 @@ class SchoolProfileData {
     this.invoices = const [],
     this.aiLogs = const [],
     this.auditLogs = const [],
+    this.directorUser,
     this.studentCount = 0,
     this.teacherCount = 0,
     this.staffCount = 0,
@@ -159,6 +162,7 @@ final schoolProfileDataProvider =
 
     // 2. Users for this school
     List<Map<String, dynamic>> users = [];
+    Map<String, dynamic>? directorUser;
     int studentCount = 0;
     int teacherCount = 0;
     int staffCount = 0;
@@ -169,7 +173,34 @@ final schoolProfileDataProvider =
           .eq('school_id', schoolId)
           .order('created_at', ascending: false)
           .limit(100);
-      users = List<Map<String, dynamic>>.from(usersResp);
+      List<Map<String, dynamic>> adminList = [];
+      try {
+        final adminResp = await supabase
+            .from('users')
+            .select('id, full_name, email, role, phone, is_active, initial_password, created_at')
+            .eq('school_id', schoolId)
+            .inFilter('role', ['owner', 'admin', 'staff'])
+            .order('created_at', ascending: true);
+        adminList = List<Map<String, dynamic>>.from(adminResp);
+      } catch (e) {
+        debugPrint('SchoolProfile: admin users error: $e');
+      }
+
+      final recentUsers = List<Map<String, dynamic>>.from(usersResp);
+      final seenIds = <String>{};
+      for (final u in [...recentUsers, ...adminList]) {
+        final id = u['id']?.toString();
+        if (id != null && id.isNotEmpty) {
+          if (seenIds.add(id)) {
+            users.add(u);
+          }
+        } else {
+          users.add(u);
+        }
+      }
+      directorUser = UserManagementService.pickPrimaryDirectorUser(
+        adminList.isNotEmpty ? adminList : users,
+      );
       for (final u in users) {
         final role = (u['role'] as String? ?? '').toLowerCase();
         if (role == 'student') {
@@ -268,6 +299,7 @@ final schoolProfileDataProvider =
       invoices: invoices,
       aiLogs: aiLogs,
       auditLogs: auditLogs,
+      directorUser: directorUser,
       studentCount: studentCount,
       teacherCount: teacherCount,
       staffCount: staffCount,
@@ -670,7 +702,13 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
   Widget _buildSchoolIdentityCard(SchoolProfileData data) {
     final school = data.school;
     final name = (school['name'] as String?) ?? 'Établissement';
-    final email = (school['email'] as String?) ?? '—';
+    final schoolEmail = (school['email'] as String?)?.trim() ?? '';
+    final directorUser = data.directorUser ??
+        UserManagementService.pickPrimaryDirectorUser(data.users);
+    final directorEmail = (directorUser?['email'] as String?)?.trim() ?? '';
+    final displayedDirectorEmail = directorEmail.isNotEmpty
+        ? directorEmail
+        : (schoolEmail.isNotEmpty ? schoolEmail : '—');
     final phone = (school['phone'] as String?) ?? '—';
     final address = (school['address'] as String?) ?? 'Non renseignée';
     final rawCode = (school['code'] ?? '—').toString().toUpperCase();
@@ -774,13 +812,22 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Email Directeur
+          // Email Directeur (Identifiant de connexion Admin)
           _buildInfoRow(
             Icons.email_outlined,
-            'Email Directeur',
-            email,
-            copyable: email != '—',
+            'Email connexion Directeur',
+            displayedDirectorEmail,
+            copyable: displayedDirectorEmail != '—',
           ),
+          if (schoolEmail.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildInfoRow(
+              Icons.alternate_email_rounded,
+              'Email contact École (non-connexion)',
+              schoolEmail,
+              copyable: true,
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Mot de passe Administrateur
@@ -1950,8 +1997,10 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
                       roleLabel = 'Professeur';
                       roleColor = const Color(0xFF7C3AED);
                       roleBg = const Color(0xFFF5F3FF);
-                    } else if (role == 'admin' || role == 'director') {
-                      roleLabel = 'Direction';
+                    } else if (role == 'owner' ||
+                        role == 'admin' ||
+                        role == 'director') {
+                      roleLabel = role == 'owner' ? 'Directeur' : 'Direction';
                       roleColor = const Color(0xFF059669);
                       roleBg = const Color(0xFFECFDF5);
                     } else if (role == 'staff') {
@@ -2488,13 +2537,9 @@ class _SchoolProfileScreenState extends ConsumerState<SchoolProfileScreen> {
   }
 
   Widget _buildPasswordInfoRow(SchoolProfileData data) {
-    final directorUser = data.users.firstWhere(
-      (u) {
-        final r = (u['role'] as String? ?? '').toLowerCase();
-        return r == 'owner' || r == 'admin' || r == 'director';
-      },
-      orElse: () => data.users.isNotEmpty ? data.users.first : <String, dynamic>{},
-    );
+    final directorUser = data.directorUser ??
+        UserManagementService.pickPrimaryDirectorUser(data.users) ??
+        (data.users.isNotEmpty ? data.users.first : <String, dynamic>{});
 
     final rawPassword = (directorUser['initial_password'] as String?)?.trim() ?? '';
     final hasPassword = rawPassword.isNotEmpty;

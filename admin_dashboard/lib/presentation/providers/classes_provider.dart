@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
+import '../../core/utils/class_name_helper.dart';
 import '../../data/models/class_model.dart';
+import 'auth_provider.dart';
 
 // ═══════════════════════════════════════════════════════════════
 // ░░░  Classes State  ░░░
@@ -69,7 +71,13 @@ class ClassesState {
 
 class ClassesNotifier extends AsyncNotifier<ClassesState> {
   @override
-  Future<ClassesState> build() async => _load();
+  Future<ClassesState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return ClassesState();
+    }
+    return _load();
+  }
 
   Future<ClassesState> _load() async {
     final supabase = SupabaseConfig.adminClient;
@@ -178,10 +186,19 @@ class ClassesNotifier extends AsyncNotifier<ClassesState> {
         .select('school_id')
         .eq('id', user.id)
         .single();
+    final schoolId = profile['school_id']?.toString();
+    final trimmedName = name.trim();
+    if (schoolId != null && schoolId.isNotEmpty) {
+      await ClassNameHelper.ensureUniqueInSchool(
+        SupabaseConfig.adminClient,
+        schoolId: schoolId,
+        name: trimmedName,
+      );
+    }
 
     await supabase.from('classes').insert({
-      'name': name,
-      'school_id': profile['school_id'],
+      'name': trimmedName,
+      'school_id': schoolId,
       'niveau_id': gradeLevelId,
       'section_id': sectionId,
       'room': room,
@@ -200,11 +217,23 @@ class ClassesNotifier extends AsyncNotifier<ClassesState> {
     int? capacity,
   }) async {
     final previous = state.value;
+    final trimmedName = name.trim();
+    final schoolId =
+        await SchoolContext.resolveSchoolIdNullable(SupabaseConfig.client, ref);
+    if (schoolId != null && schoolId.isNotEmpty) {
+      await ClassNameHelper.ensureUniqueInSchool(
+        SupabaseConfig.adminClient,
+        schoolId: schoolId,
+        name: trimmedName,
+        excludeClassId: id,
+      );
+    }
+
     state.whenData((s) {
       final updated = s.classes.map((c) {
         if (c.id == id) {
           return c.copyWith(
-            name: name,
+            name: trimmedName,
             groupId: groupId ?? c.groupId,
             gradeLevelId: gradeLevelId ?? c.gradeLevelId,
             sectionId: sectionId ?? c.sectionId,
@@ -221,7 +250,7 @@ class ClassesNotifier extends AsyncNotifier<ClassesState> {
       await SupabaseConfig.client
           .from('classes')
           .update({
-            'name': name,
+            'name': trimmedName,
             'niveau_id': gradeLevelId,
             'section_id': sectionId,
             'room': room,
@@ -677,12 +706,12 @@ final classStudentPreviewsProvider =
 /// replacing N+1 per-card `classMainTeacherProvider(classId)` calls on ClassesScreen.
 final schoolMainTeachersProvider =
     FutureProvider<Map<String, ClassTeacherInfo>>((ref) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return const {};
+  }
   final adminClient = SupabaseConfig.adminClient;
-  final schoolId = await SchoolContext.resolveSchoolIdNullable(
-    SupabaseConfig.client,
-    ref,
-  );
-  if (schoolId == null) return const {};
 
   final results = await Future.wait<List<dynamic>>([
     adminClient

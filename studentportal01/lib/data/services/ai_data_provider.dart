@@ -280,7 +280,7 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
             subject_offerings!inner (
               id, class_id,
               subjects (name, code),
-              teachers:users!subject_offerings_teacher_id_fkey (full_name)
+              teachers:users!subject_offerings_teacher_id_fkey (full_name, visible_in_student_app)
             )
           ''')
           .eq('subject_offerings.class_id', ctx!.classId!);
@@ -288,6 +288,7 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
         final off = s['subject_offerings'] as Map<String, dynamic>?;
         final sub = off?['subjects'] as Map<String, dynamic>?;
         final teacher = off?['teachers'] as Map<String, dynamic>?;
+        final isVisible = teacher != null && teacher['visible_in_student_app'] != false;
         return TimetableSlotInfo(
           id: s['id']?.toString() ?? '',
           subjectOfferingId: off?['id']?.toString() ?? '',
@@ -298,7 +299,7 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
           subjectCode: sub?['code']?.toString() ?? '',
           sessionType: s['session_type']?.toString() ?? 'regular',
           room: s['room']?.toString(),
-          teacherName: teacher?['full_name']?.toString(),
+          teacherName: isVisible ? teacher['full_name']?.toString() : null,
         );
       }).toList();
     } catch (_) {}

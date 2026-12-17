@@ -4,7 +4,7 @@ class NiveauModel {
   final String code;
   final String name;
   final String? nameAr;
-  final String cycle; // 'college' or 'lycee'
+  final String cycle; // 'primaire', 'base', or 'secondaire'
   final int orderIndex;
   final bool hasSections;
 
@@ -42,6 +42,18 @@ class NiveauModel {
 
   String get shortName {
     switch (code) {
+      case '1P':
+        return '1ère Primaire';
+      case '2P':
+        return '2ème Primaire';
+      case '3P':
+        return '3ème Primaire';
+      case '4P':
+        return '4ème Primaire';
+      case '5P':
+        return '5ème Primaire';
+      case '6P':
+        return '6ème Primaire';
       case '7B':
         return '7ème';
       case '8B':
@@ -61,6 +73,7 @@ class NiveauModel {
     }
   }
 
+  bool get isPrimaire => cycle == 'primaire';
   bool get isCollege => cycle == 'base';
   bool get isLycee => cycle == 'secondaire';
 }
@@ -110,6 +123,7 @@ class SubjectModel {
   final String code;
   final String name;
   final String? nameAr;
+  final String? nameEn;
   final String? category;
   final String? icon;
   final String? color;
@@ -119,6 +133,7 @@ class SubjectModel {
     required this.code,
     required this.name,
     this.nameAr,
+    this.nameEn,
     this.category,
     this.icon,
     this.color,
@@ -130,6 +145,7 @@ class SubjectModel {
       code: json['code'] ?? '',
       name: json['name'] ?? '',
       nameAr: json['name_ar'],
+      nameEn: json['name_en'],
       category: json['category'],
       icon: json['icon'],
       color: json['color'],
@@ -141,6 +157,7 @@ class SubjectModel {
     'code': code,
     'name': name,
     'name_ar': nameAr,
+    'name_en': nameEn,
     'category': category,
     'icon': icon,
     'color': color,

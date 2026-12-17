@@ -62,6 +62,7 @@ class StudentAnnouncement {
   final List<AnnouncementAttachment> attachments;
   final String? senderLabel;
   final String? senderType;
+  final String? createdBy;
   final DateTime publishedAt;
   final DateTime createdAt;
   final Map<String, dynamic> payload;
@@ -79,6 +80,7 @@ class StudentAnnouncement {
     this.attachments = const [],
     this.senderLabel,
     this.senderType,
+    this.createdBy,
     required this.publishedAt,
     required this.createdAt,
     this.payload = const {},
@@ -138,6 +140,7 @@ class StudentAnnouncement {
       attachments: effectiveAttachments,
       senderLabel: json['sender_label'] as String?,
       senderType: json['sender_type'] as String?,
+      createdBy: json['created_by'] as String?,
       publishedAt: DateTime.parse(
         json['published_at'] as String? ?? json['created_at'] as String,
       ).toLocal(),
@@ -160,6 +163,7 @@ class StudentAnnouncement {
       'attachments': attachments.map((a) => a.toJson()).toList(),
       'sender_label': senderLabel,
       'sender_type': senderType,
+      'created_by': createdBy,
       'published_at': publishedAt.toIso8601String(),
       'created_at': createdAt.toIso8601String(),
       'payload': payload,
@@ -189,6 +193,96 @@ Future<Map<String, List<AnnouncementAttachment>>> _fetchAttachments(
   }
 
   return attachmentsMap;
+}
+
+Future<List<StudentAnnouncement>> _maskHiddenTeachers(
+  SupabaseClient supabase,
+  List<StudentAnnouncement> list,
+) async {
+  if (list.isEmpty) return list;
+
+  final creatorIds = list
+      .where((a) => a.senderType == 'teacher' && a.createdBy != null && a.createdBy!.isNotEmpty)
+      .map((a) => a.createdBy!)
+      .toSet()
+      .toList();
+
+  final names = <String>{};
+  for (final a in list) {
+    final tn = a.payload['teacher_name']?.toString().trim();
+    if (tn != null && tn.isNotEmpty) names.add(tn);
+    if (a.senderType == 'teacher' && a.senderLabel != null && a.senderLabel!.trim().isNotEmpty) {
+      names.add(a.senderLabel!.trim());
+    }
+  }
+
+  if (creatorIds.isEmpty && names.isEmpty) return list;
+
+  try {
+    final res = await supabase.rpc(
+      'get_hidden_teacher_mask_matches',
+      params: {
+        'p_creator_ids': creatorIds,
+        'p_names': names.toList(),
+      },
+    );
+    if (res is! Map) return list;
+
+    final hiddenCreatorIds = ((res['hidden_creator_ids'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toSet();
+    final hiddenNames = ((res['hidden_names'] as List?) ?? const [])
+        .map((e) => e.toString().trim().toLowerCase())
+        .toSet();
+
+    if (hiddenCreatorIds.isEmpty && hiddenNames.isEmpty) return list;
+
+    return list.map((a) {
+      final creatorHidden =
+          a.senderType == 'teacher' &&
+          a.createdBy != null &&
+          hiddenCreatorIds.contains(a.createdBy);
+      final payloadTeacher = a.payload['teacher_name']?.toString();
+      final payloadHidden =
+          payloadTeacher != null &&
+          hiddenNames.contains(payloadTeacher.trim().toLowerCase());
+      final labelHidden =
+          a.senderType == 'teacher' &&
+          a.senderLabel != null &&
+          hiddenNames.contains(a.senderLabel!.trim().toLowerCase());
+
+      if (!creatorHidden && !payloadHidden && !labelHidden) {
+        return a;
+      }
+
+      final updatedPayload = Map<String, dynamic>.from(a.payload);
+      if (payloadHidden) {
+        updatedPayload['teacher_name'] = '';
+      }
+
+      return StudentAnnouncement(
+        id: a.id,
+        title: a.title,
+        body: a.body,
+        announcementType: a.announcementType,
+        isImportant: a.isImportant,
+        isPinned: a.isPinned,
+        hasAttachment: a.hasAttachment,
+        attachmentUrl: a.attachmentUrl,
+        attachmentName: a.attachmentName,
+        attachments: a.attachments,
+        senderLabel: (creatorHidden || labelHidden) ? null : a.senderLabel,
+        senderType: (creatorHidden || labelHidden) ? 'admin' : a.senderType,
+        createdBy: a.createdBy,
+        publishedAt: a.publishedAt,
+        createdAt: a.createdAt,
+        payload: updatedPayload,
+      );
+    }).toList();
+  } catch (e) {
+    debugPrint('_maskHiddenTeachers warning: $e');
+    return list;
+  }
 }
 
 /// Loading state for notifications refresh
@@ -294,7 +388,7 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
       }
     }
 
-    final list = announcements
+    final rawList = announcements
         .map(
           (json) => StudentAnnouncement.fromJson(
             json,
@@ -302,6 +396,7 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
           ),
         )
         .toList();
+    final list = await _maskHiddenTeachers(supabase, rawList);
 
     // Realtime subscription for global announcements
     RealtimeChannel? channel;
@@ -479,7 +574,7 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
       }
     }
 
-    final list = visibleRows
+    final rawList = visibleRows
         .map(
           (json) => StudentAnnouncement.fromJson(
             json,
@@ -487,6 +582,7 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
           ),
         )
         .toList();
+    final list = await _maskHiddenTeachers(supabase, rawList);
 
     list.sort((a, b) {
       if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;

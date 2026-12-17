@@ -212,6 +212,8 @@ class StudentResultsRepository {
           subjects!inner (
             id,
             name,
+            name_ar,
+            name_en,
             code
           ),
           grade_components (
@@ -268,17 +270,18 @@ class StudentResultsRepository {
     try {
       final teacherResp = await _client
           .from('teacher_assignments')
-          .select('subject_id, teacher_id, users!teacher_id(full_name, photo_url)')
+          .select('subject_id, teacher_id, users!teacher_id(full_name, photo_url, visible_in_student_app)')
           .eq('class_id', enrollment['class_id'])
           .eq('is_active', true);
       
       for (final ta in (teacherResp as List)) {
         final subjectId = ta['subject_id'] as String?;
         final teacherData = ta['users'] as Map<String, dynamic>?;
-        if (subjectId != null) {
+        final isVisible = teacherData != null && teacherData['visible_in_student_app'] != false;
+        if (subjectId != null && isVisible) {
           teacherMap[subjectId] = {
-            'name': teacherData?['full_name'] as String? ?? '',
-            'photo': teacherData?['photo_url'] as String? ?? '',
+            'name': teacherData['full_name'] as String? ?? '',
+            'photo': teacherData['photo_url'] as String? ?? '',
           };
         }
       }
@@ -349,6 +352,8 @@ class StudentResultsRepository {
         SubjectGradesSummary(
           subjectOfferingId: offering['id'],
           subjectName: subject['name'],
+          subjectNameAr: subject['name_ar'] as String?,
+          subjectNameEn: subject['name_en'] as String?,
           subjectCode: subject['code'],
           coefficient: coefficient,
           weightsDisplay: weightsDisplay,
@@ -416,6 +421,8 @@ class StudentResultsRepository {
           subjects!inner (
             id,
             name,
+            name_ar,
+            name_en,
             code
           ),
           subject_exam_config (
@@ -426,6 +433,8 @@ class StudentResultsRepository {
             exam_types!inner (
               id,
               name,
+              name_ar,
+              name_en,
               code
             )
           )
@@ -460,6 +469,8 @@ class StudentResultsRepository {
           ComponentGrade(
             componentId: config['id'],
             componentName: examType['name'],
+            componentNameAr: examType['name_ar'] as String?,
+            componentNameEn: examType['name_en'] as String?,
             weightPercent: weight,
             grade: null, // No grades yet
             status: 'ND',
@@ -498,6 +509,8 @@ class StudentResultsRepository {
         SubjectGradesSummary(
           subjectOfferingId: assignment['id'],
           subjectName: subject['name'],
+          subjectNameAr: subject['name_ar'] as String?,
+          subjectNameEn: subject['name_en'] as String?,
           subjectCode: subject['code'],
           coefficient: coefficient,
           weightsDisplay: weightsDisplay,

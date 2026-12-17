@@ -44,3 +44,11 @@ void registerPwaListener(VoidCallback onChanged) {
     }
   } catch (_) {}
 }
+
+void registerFocusOrWakeListener(VoidCallback onWake) {
+  try {
+    if (globalContext.has('__onAppFocusOrWake')) {
+      globalContext.callMethod<JSAny?>('__onAppFocusOrWake'.toJS, (() => onWake()).toJS);
+    }
+  } catch (_) {}
+}

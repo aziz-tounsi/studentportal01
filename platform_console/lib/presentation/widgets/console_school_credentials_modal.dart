@@ -49,6 +49,10 @@ class _ConsoleSchoolCredentialsDialogState
   bool _showCurrentPassword = false;
   String _currentPassword = '';
 
+  final _emailCtrl = TextEditingController();
+  bool _isEditingEmail = false;
+  bool _isSavingEmail = false;
+
   final _newPasswordCtrl = TextEditingController();
   bool _showNewPassword = false;
   bool _isSaving = false;
@@ -70,6 +74,7 @@ class _ConsoleSchoolCredentialsDialogState
 
   @override
   void dispose() {
+    _emailCtrl.dispose();
     _newPasswordCtrl.dispose();
     _createAdminNameCtrl.dispose();
     _createAdminEmailCtrl.dispose();
@@ -82,6 +87,7 @@ class _ConsoleSchoolCredentialsDialogState
       _isLoading = true;
       _errorMessage = null;
       _successMessage = null;
+      _isEditingEmail = false;
     });
 
     final schoolId = widget.school['id']?.toString() ?? '';
@@ -91,6 +97,7 @@ class _ConsoleSchoolCredentialsDialogState
       final user = widget.preselectedUser!;
       _selectedUser = user;
       _adminUsers = [user];
+      _emailCtrl.text = (user['email'] as String?)?.trim() ?? '';
       _currentPassword = (user['initial_password'] as String?)?.trim() ?? '';
       setState(() => _isLoading = false);
       return;
@@ -104,10 +111,12 @@ class _ConsoleSchoolCredentialsDialogState
       _adminUsers = admins;
       if (admins.isNotEmpty) {
         _selectedUser = admins.first;
+        _emailCtrl.text = (_selectedUser?['email'] as String?)?.trim() ?? '';
         _currentPassword =
             (_selectedUser?['initial_password'] as String?)?.trim() ?? '';
       } else {
         _selectedUser = null;
+        _emailCtrl.clear();
         _currentPassword = '';
         final schoolName = widget.school['name']?.toString() ?? '';
         final rawCode = (widget.school['code'] ?? 'ecole')
@@ -135,6 +144,8 @@ class _ConsoleSchoolCredentialsDialogState
     if (user == null) return;
     setState(() {
       _selectedUser = user;
+      _emailCtrl.text = (user['email'] as String?)?.trim() ?? '';
+      _isEditingEmail = false;
       _currentPassword = (user['initial_password'] as String?)?.trim() ?? '';
       _showCurrentPassword = false;
       _successMessage = null;
@@ -265,6 +276,73 @@ class _ConsoleSchoolCredentialsDialogState
         _isSaving = false;
         _errorMessage = res['error']?.toString() ??
             'Erreur lors de la mise à jour du mot de passe.';
+      });
+    }
+  }
+
+  Future<void> _saveEmail() async {
+    final newEmail = _emailCtrl.text.trim().toLowerCase();
+    final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
+    if (newEmail.isEmpty || !emailRegex.hasMatch(newEmail)) {
+      setState(() {
+        _errorMessage = 'Veuillez saisir une adresse e-mail valide.';
+      });
+      return;
+    }
+
+    final userId = _selectedUser?['id']?.toString();
+    if (userId == null) {
+      setState(() {
+        _errorMessage = 'Aucun utilisateur sélectionné.';
+      });
+      return;
+    }
+
+    final currentEmail =
+        (_selectedUser?['email'] as String?)?.trim().toLowerCase() ?? '';
+    if (newEmail == currentEmail) {
+      setState(() {
+        _isEditingEmail = false;
+        _errorMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isSavingEmail = true;
+      _errorMessage = null;
+      _successMessage = null;
+    });
+
+    final res = await UserManagementService.updateUserEmail(
+      userId: userId,
+      newEmail: newEmail,
+    );
+
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      final savedEmail =
+          (res['email']?.toString() ?? newEmail).trim().toLowerCase();
+      final updatedUser = Map<String, dynamic>.from(_selectedUser ?? {})
+        ..['email'] = savedEmail;
+      final idx = _adminUsers.indexWhere((u) => u['id']?.toString() == userId);
+      setState(() {
+        _isSavingEmail = false;
+        _isEditingEmail = false;
+        _selectedUser = updatedUser;
+        if (idx >= 0) {
+          _adminUsers[idx] = updatedUser;
+        }
+        _emailCtrl.text = savedEmail;
+        _successMessage = 'Email de connexion mis à jour avec succès !';
+      });
+      widget.onPasswordChanged?.call();
+    } else {
+      setState(() {
+        _isSavingEmail = false;
+        _errorMessage = res['error']?.toString() ??
+            'Erreur lors de la mise à jour de l\'e-mail.';
       });
     }
   }
@@ -645,6 +723,10 @@ class _ConsoleSchoolCredentialsDialogState
                                   const SizedBox(height: 6),
                                   TextField(
                                     controller: _createAdminEmailCtrl,
+                                    autofillHints: const <String>[],
+                                    enableSuggestions: false,
+                                    autocorrect: false,
+                                    keyboardType: TextInputType.emailAddress,
                                     style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -695,6 +777,9 @@ class _ConsoleSchoolCredentialsDialogState
                                         child: TextField(
                                           controller: _createAdminPassCtrl,
                                           obscureText: !_showCreatePassword,
+                                          autofillHints: const <String>[],
+                                          enableSuggestions: false,
+                                          autocorrect: false,
                                           style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
@@ -892,42 +977,176 @@ class _ConsoleSchoolCredentialsDialogState
                                     ),
                                   ),
                                   const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 12, vertical: 9),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                                color: const Color(0xFFCBD5E1)),
-                                          ),
-                                          child: Text(
-                                            _selectedUser?['email'] ?? '—',
+                                  if (_isEditingEmail)
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _emailCtrl,
+                                            autofillHints: const <String>[],
+                                            enableSuggestions: false,
+                                            autocorrect: false,
+                                            keyboardType:
+                                                TextInputType.emailAddress,
                                             style: const TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w600,
                                               color: Color(0xFF1E293B),
                                             ),
+                                            decoration: InputDecoration(
+                                              hintText: 'directeur@ecole.com',
+                                              isDense: true,
+                                              contentPadding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 10),
+                                              filled: true,
+                                              fillColor: Colors.white,
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              enabledBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                borderSide: const BorderSide(
+                                                    color: Color(0xFFCBD5E1)),
+                                              ),
+                                              focusedBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                borderSide: const BorderSide(
+                                                    color: Color(0xFF6D4CF6),
+                                                    width: 1.5),
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      IconButton(
-                                        onPressed: () => _copyToClipboard(
-                                          _selectedUser?['email'] ?? '',
-                                          'Email',
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          height: 36,
+                                          child: ElevatedButton(
+                                            onPressed: _isSavingEmail
+                                                ? null
+                                                : _saveEmail,
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF6D4CF6),
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 12),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                            ),
+                                            child: _isSavingEmail
+                                                ? const SizedBox(
+                                                    width: 14,
+                                                    height: 14,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                                  )
+                                                : const Text(
+                                                    'Enregistrer',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                          ),
                                         ),
-                                        icon: const Icon(Icons.copy_rounded,
-                                            size: 18, color: Color(0xFF64748B)),
-                                        tooltip: 'Copier l\'email',
-                                        splashRadius: 18,
-                                      ),
-                                    ],
-                                  ),
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          onPressed: _isSavingEmail
+                                              ? null
+                                              : () {
+                                                  setState(() {
+                                                    _isEditingEmail = false;
+                                                    _emailCtrl.text =
+                                                        (_selectedUser?['email']
+                                                                    as String?)
+                                                                ?.trim() ??
+                                                            '';
+                                                    _errorMessage = null;
+                                                  });
+                                                },
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                          tooltip: 'Annuler',
+                                          splashRadius: 18,
+                                        ),
+                                      ],
+                                    )
+                                  else
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 9),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                  color:
+                                                      const Color(0xFFCBD5E1)),
+                                            ),
+                                            child: Text(
+                                              _selectedUser?['email'] ?? '—',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFF1E293B),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        IconButton(
+                                          onPressed: () {
+                                            setState(() {
+                                              _isEditingEmail = true;
+                                              _emailCtrl.text =
+                                                  (_selectedUser?['email']
+                                                              as String?)
+                                                          ?.trim() ??
+                                                      '';
+                                              _errorMessage = null;
+                                              _successMessage = null;
+                                            });
+                                          },
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                            color: Color(0xFF6D4CF6),
+                                          ),
+                                          tooltip: 'Modifier l\'email',
+                                          splashRadius: 18,
+                                        ),
+                                        IconButton(
+                                          onPressed: () => _copyToClipboard(
+                                            _selectedUser?['email'] ?? '',
+                                            'Email',
+                                          ),
+                                          icon: const Icon(Icons.copy_rounded,
+                                              size: 18,
+                                              color: Color(0xFF64748B)),
+                                          tooltip: 'Copier l\'email',
+                                          splashRadius: 18,
+                                        ),
+                                      ],
+                                    ),
 
                                   const SizedBox(height: 14),
 

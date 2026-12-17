@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Legal — Talim</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --border: #d2d2d7;
+      --surface: #f5f5f7;
+      --link: #0066cc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.58;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .lang-switch svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+    .lang-btn {
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 1.5px solid transparent;
+    }
+    .lang-btn[aria-pressed="true"] {
+      color: var(--text);
+      font-weight: 600;
+      border-bottom-color: var(--text);
+    }
+    .lang-sep {
+      color: var(--border);
+      user-select: none;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+    .lead {
+      margin: 0 0 36px;
+      font-size: 17px;
+      color: var(--muted);
+    }
+    .list {
+      border-top: 1px solid var(--border);
+    }
+    .list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 22px 0;
+      border-bottom: 1px solid var(--border);
+      text-decoration: none;
+      color: var(--text);
+    }
+    .list-item:hover .item-title {
+      color: var(--link);
+    }
+    .item-title {
+      font-size: 19px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      letter-spacing: -0.015em;
+    }
+    .item-desc {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .chevron {
+      width: 16px;
+      height: 16px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    [dir="rtl"] .chevron {
+      transform: rotate(180deg);
+    }
+    .actions {
+      margin-top: 32px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 11px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: 8px;
+      text-decoration: none;
+      border: 1px solid var(--text);
+    }
+    .btn-primary {
+      background: var(--text);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: #333336;
+      border-color: #333336;
+    }
+    .btn-secondary {
+      background: #ffffff;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      background: var(--surface);
+    }
+    footer {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    footer a {
+      color: var(--link);
+      text-decoration: none;
+    }
+    footer a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="/">Talim Legal</a>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+        <button type="button" class="lang-btn" data-lang="fr" aria-pressed="true">Français</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="ar" aria-pressed="false">العربية</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section data-lang-block="fr">
+      <h1>Informations légales et confidentialité</h1>
+      <p class="lead">Documents officiels concernant l'application mobile Talim (com.talim.education).</p>
+      <div class="list">
+        <a class="list-item" href="/privacy">
+          <div>
+            <div class="item-title">Politique de confidentialité</div>
+            <div class="item-desc">Données traitées, prestataires, sécurité, assistant Timo et vos droits.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/terms">
+          <div>
+            <div class="item-title">Conditions d'utilisation</div>
+            <div class="item-desc">Règles d'accès, usage autorisé et responsabilités de service.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/account-deletion">
+          <div>
+            <div class="item-title">Suppression de compte et des données</div>
+            <div class="item-desc">Procédure et délais de suppression définitive d'un compte élève.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/privacy">Lire la politique de confidentialité</a>
+        <a class="btn btn-secondary" href="/account-deletion">Demander la suppression du compte</a>
+      </div>
+    </section>
+
+    <section data-lang-block="en" hidden>
+      <h1>Legal &amp; Privacy</h1>
+      <p class="lead">Official privacy and account documentation for the Talim mobile app (com.talim.education).</p>
+      <div class="list">
+        <a class="list-item" href="/privacy?lang=en">
+          <div>
+            <div class="item-title">Privacy Policy</div>
+            <div class="item-desc">Personal data, school records, third-party processors, security, and rights.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/terms?lang=en">
+          <div>
+            <div class="item-title">Terms of Use</div>
+            <div class="item-desc">Access rules, acceptable use, school data ownership, and Timo notice.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/account-deletion?lang=en">
+          <div>
+            <div class="item-title">Account &amp; Data Deletion</div>
+            <div class="item-desc">How to request permanent deletion of your student account and attachments.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/privacy?lang=en">Read Privacy Policy</a>
+        <a class="btn btn-secondary" href="/account-deletion?lang=en">Request Account Deletion</a>
+      </div>
+    </section>
+
+    <section data-lang-block="ar" dir="rtl" hidden>
+      <h1>المعلومات القانونية والخصوصية</h1>
+      <p class="lead">الوثائق الرسمية الخاصة بتطبيق Talim (com.talim.education).</p>
+      <div class="list">
+        <a class="list-item" href="/privacy?lang=ar">
+          <div>
+            <div class="item-title">سياسة الخصوصية</div>
+            <div class="item-desc">البيانات المعالجة، مزودو الخدمة، الأمان، المساعد Timo وحقوقك.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/terms?lang=ar">
+          <div>
+            <div class="item-title">شروط الاستخدام</div>
+            <div class="item-desc">شروط الدخول، الاستخدام المقبول، وإرشادات المساعد الدراسي.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+        <a class="list-item" href="/account-deletion?lang=ar">
+          <div>
+            <div class="item-title">حذف الحساب والبيانات</div>
+            <div class="item-desc">إجراءات طلب الحذف النهائي لحساب التلميذ والمرفقات.</div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/privacy?lang=ar">قراءة سياسة الخصوصية</a>
+        <a class="btn btn-secondary" href="/account-deletion?lang=ar">طلب حذف الحساب</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Talim (com.talim.education) · Aziz Tounsi · <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>
+  </footer>
+
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('.lang-btn');
+      var blocks = document.querySelectorAll('[data-lang-block]');
+      function applyLang(lang) {
+        if (!['fr', 'en', 'ar'].includes(lang)) lang = 'fr';
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        blocks.forEach(function (el) {
+          el.hidden = el.getAttribute('data-lang-block') !== lang;
+        });
+        btns.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === lang ? 'true' : 'false');
+        });
+      }
+      var params = new URLSearchParams(window.location.search);
+      var initial = params.get('lang') || 'fr';
+      applyLang(initial);
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var l = btn.getAttribute('data-lang');
+          applyLang(l);
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('lang', l);
+            window.history.replaceState({}, '', u.toString());
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,10 +7,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/school_context.dart';
 import '../../../core/config/supabase_config.dart';
+import '../../../core/services/web_export_helper.dart';
 import '../../../data/services/user_management_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/csv_helper.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../widgets/ios_loader.dart';
 
@@ -37,10 +45,13 @@ class _SimpleBulkImportScreenState
   int _successCount = 0;
   int _failCount = 0;
 
-  // Available classes for enrollment
+  // Available classes/niveaux/sections for active school
   List<Map<String, dynamic>> _availableClasses = [];
   Map<String, String> _classIdByName = {}; // Map class name to ID
   Map<String, List<String>> _classesByNiveau = {}; // Map niveau code to class IDs
+  List<Map<String, dynamic>> _availableNiveaux = [];
+  List<Map<String, dynamic>> _availableSections = [];
+  String? _loadedSchoolId;
 
   @override
   void initState() {
@@ -48,59 +59,69 @@ class _SimpleBulkImportScreenState
     _loadClasses();
   }
 
-  // Available niveaux for selection
-  List<Map<String, dynamic>> _availableNiveaux = [];
-
   Future<void> _loadClasses() async {
     try {
-      final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+      final supabase = Supabase.instance.client;
+      final currentUserId = supabase.auth.currentUser?.id;
       if (currentUserId == null) {
         debugPrint('BulkImport: No current user');
         return;
       }
 
-      final userResp = await Supabase.instance.client
-          .from('users')
-          .select('school_id')
-          .eq('id', currentUserId)
-          .single();
-      final schoolId = userResp['school_id'];
+      final schoolId = await SchoolContext.resolveForWidget(supabase, ref);
+      _loadedSchoolId = schoolId;
       debugPrint('BulkImport: School ID = $schoolId');
 
-      if (schoolId == null) {
+      if (schoolId == null || schoolId.isEmpty) {
         debugPrint('BulkImport: No school ID for user');
         return;
       }
 
-      // Load classes - try with join first, fallback to simple query
       List<dynamic> classesResp;
       try {
-        classesResp = await Supabase.instance.client
+        classesResp = await supabase
             .from('classes')
-            .select('id, name, niveau_id, niveaux(id, code, name)')
+            .select('id, name, niveau_id, section_id, niveaux(id, code, name, cycle), sections(id, code, name)')
             .eq('school_id', schoolId)
             .order('name');
       } catch (e) {
         debugPrint('BulkImport: Join query failed, trying simple query: $e');
-        classesResp = await Supabase.instance.client
+        classesResp = await supabase
             .from('classes')
-            .select('id, name, niveau_id')
+            .select('id, name, niveau_id, section_id')
             .eq('school_id', schoolId)
             .order('name');
       }
 
-      debugPrint('BulkImport: Raw classes response: $classesResp');
-
-      // Load niveaux separately
-      final niveauxResp = await Supabase.instance.client
-          .from('niveaux')
-          .select('id, code, name, display_order')
-          .order('display_order');
+      final results = await Future.wait<dynamic>([
+        supabase
+            .from('niveaux')
+            .select('id, code, name, cycle, display_order')
+            .order('display_order'),
+        supabase
+            .from('sections')
+            .select('id, code, name')
+            .order('name'),
+        SchoolNiveauxScope.loadSignal(supabase, schoolId),
+      ]);
 
       final classes = List<Map<String, dynamic>>.from(classesResp);
-      final niveaux = List<Map<String, dynamic>>.from(niveauxResp);
+      final rawNiveaux = List<Map<String, dynamic>>.from(results[0] as List);
+      final allSections = List<Map<String, dynamic>>.from(results[1] as List);
+      final signal = results[2] as SchoolNiveauxSignal;
 
-      debugPrint('BulkImport: Loaded ${classes.length} classes, ${niveaux.length} niveaux');
+      final niveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+        ..sort((a, b) {
+          final sortA = getNiveauSortOrder(
+            a['name']?.toString() ?? a['code']?.toString(),
+          );
+          final sortB = getNiveauSortOrder(
+            b['name']?.toString() ?? b['code']?.toString(),
+          );
+          if (sortA != sortB) return sortA.compareTo(sortB);
+          return (a['display_order'] as int? ?? 999)
+              .compareTo(b['display_order'] as int? ?? 999);
+        });
 
       // Build niveau lookup by ID
       final niveauById = <String, Map<String, dynamic>>{};
@@ -117,12 +138,11 @@ class _SimpleBulkImportScreenState
         final id = c['id'] as String;
         classIdByName[name] = id;
 
-        // Get niveau info - either from join or from lookup
         Map<String, dynamic>? niveauInfo = c['niveaux'] as Map<String, dynamic>?;
         if (niveauInfo == null && c['niveau_id'] != null) {
           niveauInfo = niveauById[c['niveau_id'] as String];
         }
-        
+
         if (niveauInfo != null) {
           final niveauCode = niveauInfo['code'] as String? ?? '';
           classesByNiveau
@@ -131,11 +151,13 @@ class _SimpleBulkImportScreenState
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _availableClasses = classes;
         _classIdByName = classIdByName;
         _classesByNiveau = classesByNiveau;
         _availableNiveaux = niveaux;
+        _availableSections = allSections;
       });
 
       debugPrint('BulkImport: CLASS NAMES AVAILABLE:');
@@ -262,6 +284,22 @@ class _SimpleBulkImportScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthTenantKey>(authTenantProvider, (prev, next) {
+      if (prev?.schoolId != next.schoolId) {
+        setState(() {
+          _availableClasses = [];
+          _classIdByName = {};
+          _classesByNiveau = {};
+          _availableNiveaux = [];
+          _availableSections = [];
+          _parsedUsers = [];
+          _createdUsers = [];
+          _errors = [];
+          _status = '';
+        });
+        _loadClasses();
+      }
+    });
     final content = Container(
       color: AppColors.background,
       child: Column(
@@ -382,26 +420,52 @@ class _SimpleBulkImportScreenState
             ],
           ),
           const SizedBox(height: 18),
-          SizedBox(
-            height: 40,
-            child: ElevatedButton.icon(
-              onPressed: _downloadTemplate,
-              icon: const Icon(Icons.download_rounded, size: 18),
-              label: const Text(
-                'Télécharger .XLSX',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6D4CF6),
-                foregroundColor: Colors.white,
-                elevation: 2,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              SizedBox(
+                height: 40,
+                child: ElevatedButton.icon(
+                  onPressed: _downloadTemplate,
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text(
+                    'Télécharger .XLSX',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6D4CF6),
+                    foregroundColor: Colors.white,
+                    elevation: 2,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    shadowColor: const Color(0xFF6D4CF6).withValues(alpha: 0.3),
+                  ),
                 ),
-                shadowColor: const Color(0xFF6D4CF6).withValues(alpha: 0.3),
               ),
-            ),
+              SizedBox(
+                height: 40,
+                child: OutlinedButton.icon(
+                  onPressed: _downloadCsvTemplate,
+                  icon: const Icon(Icons.table_chart_outlined, size: 17),
+                  label: const Text(
+                    'Télécharger .CSV',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF6D4CF6),
+                    side: const BorderSide(color: Color(0xFFD8D0FE)),
+                    backgroundColor: const Color(0xFFF5F3FF),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -437,7 +501,7 @@ class _SimpleBulkImportScreenState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Votre fichier doit contenir exactement ces en-têtes de colonnes :',
+                      'Colonnes alignées sur la table Utilisateurs (email élève auto-généré si laissé vide) :',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: Colors.grey.shade500,
@@ -450,15 +514,17 @@ class _SimpleBulkImportScreenState
             ],
           ),
           const SizedBox(height: 16),
-          _buildColumnRow('Nom complet', 'REQUIS', true),
+          _buildColumnRow('Nom complet *', 'REQUIS', true),
           const SizedBox(height: 8),
-          _buildColumnRow('Date naissance', 'OPTIONNEL', false),
+          _buildColumnRow('Niveau * (ex: 4P, 9B, 4S)', 'ÉLÈVE', true),
           const SizedBox(height: 8),
-          _buildColumnRow('Email', 'UNIQUE', true),
+          _buildColumnRow('Email', 'AUTO ÉLÈVE', false),
           const SizedBox(height: 8),
-          _buildColumnRow('Classe', 'REQUIS', true),
+          _buildColumnRow('Téléphone / Genre / Date naissance', 'OPTIONNEL', false),
           const SizedBox(height: 8),
-          _buildColumnRow('Niveau', 'OPTIONNEL', false),
+          _buildColumnRow('Filière / Classe / Code étudiant', 'OPTIONNEL', false),
+          const SizedBox(height: 8),
+          _buildColumnRow('Nationalité / Rôle / Adresse', 'OPTIONNEL', false),
         ],
       ),
     );
@@ -773,29 +839,35 @@ class _SimpleBulkImportScreenState
                 dataRowMinHeight: 46,
                 dataRowMaxHeight: 46,
                 columns: const [
-                  DataColumn(label: Text('NOM COMPLET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
-                  DataColumn(label: Text('DATE NAISSANCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
-                  DataColumn(label: Text('ADRESSE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('NOM COMPLET *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('EMAIL (OPT. ÉLÈVE)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('TÉLÉPHONE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
                   DataColumn(label: Text('GENRE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
-                  DataColumn(label: Text('NATIONALITÉ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('NIVEAU *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('FILIÈRE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
                   DataColumn(label: Text('CLASSE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
+                  DataColumn(label: Text('RÔLE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B), letterSpacing: 0.6))),
                 ],
                 rows: const [
                   DataRow(cells: [
-                    DataCell(Text('Jean Dupont', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
-                    DataCell(Text('12/05/2008', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('12 rue de la Paix, Paris', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('Ahmed Ben Ali', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
+                    DataCell(Text('ahmed.benali@ecole.tn', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('+216 55 123 456', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
                     DataCell(Text('M', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('Française', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('3ème A', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('4P', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('4ème A', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('student', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
                   ]),
                   DataRow(cells: [
-                    DataCell(Text('Marie Curie', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
-                    DataCell(Text('07/11/2009', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('45 avenue des Sciences, Lyon', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('Fatma Trabelsi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF111827)))),
+                    DataCell(Text('(auto-généré)', style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: Color(0xFF94A3B8)))),
+                    DataCell(Text('+216 22 987 654', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
                     DataCell(Text('F', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('Polonaise', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
-                    DataCell(Text('4ème B', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('3S', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('SC', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
+                    DataCell(Text('3ème Sc 1', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)))),
+                    DataCell(Text('student', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
                   ]),
                 ],
               ),
@@ -933,16 +1005,32 @@ class _SimpleBulkImportScreenState
                   Divider(height: 1, color: AppColors.slate200),
               itemBuilder: (context, index) {
                 final user = _parsedUsers[index];
+                final role = user['role'] ?? 'student';
+                final emailVal = user['email']?.trim() ?? '';
                 final hasNiveau = user['niveau']?.isNotEmpty == true;
+                final hasSection = user['section']?.isNotEmpty == true;
                 final hasClass = user['className']?.isNotEmpty == true;
+                final hasCode = user['studentCode']?.isNotEmpty == true;
+                final metaParts = <String>[
+                  if (hasNiveau) 'Niveau: ${user['niveau']}',
+                  if (hasSection) 'Filière: ${user['section']}',
+                  if (hasClass) 'Classe: ${user['className']}',
+                  if (hasCode) 'Code: ${user['studentCode']}',
+                ];
+                final roleLabel = switch (role) {
+                  'student' => 'Élève',
+                  'teacher' => 'Enseignant',
+                  'admin' => 'Admin',
+                  _ => 'Personnel',
+                };
                 return ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: user['role'] == 'student'
+                    backgroundColor: role == 'student'
                         ? AppColors.warningSoft
                         : AppColors.border,
                     child: Icon(
                       user['gender'] == 'F' ? Icons.female : Icons.male,
-                      color: user['role'] == 'student'
+                      color: role == 'student'
                           ? AppColors.warning
                           : AppColors.primary,
                     ),
@@ -954,10 +1042,16 @@ class _SimpleBulkImportScreenState
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(user['email'] ?? ''),
-                      if (hasNiveau || hasClass)
+                      Text(
+                        emailVal.isEmpty ? 'Email auto-généré à l\'import' : emailVal,
+                        style: TextStyle(
+                          fontStyle: emailVal.isEmpty ? FontStyle.italic : FontStyle.normal,
+                          color: emailVal.isEmpty ? AppColors.textTertiary : null,
+                        ),
+                      ),
+                      if (metaParts.isNotEmpty)
                         Text(
-                          '${hasNiveau ? 'Niveau: ${user['niveau']}' : ''}${hasNiveau && hasClass ? ' • ' : ''}${hasClass ? 'Classe: ${user['className']}' : ''}',
+                          metaParts.join(' • '),
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.success,
@@ -966,7 +1060,7 @@ class _SimpleBulkImportScreenState
                         ),
                     ],
                   ),
-                  isThreeLine: hasNiveau || hasClass,
+                  isThreeLine: metaParts.isNotEmpty,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -976,16 +1070,16 @@ class _SimpleBulkImportScreenState
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: user['role'] == 'student'
+                          color: role == 'student'
                               ? AppColors.warningSoft
                               : AppColors.border,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          user['role'] == 'student' ? 'Étudiant' : 'Staff',
+                          roleLabel,
                           style: TextStyle(
                             fontSize: 12,
-                            color: user['role'] == 'student'
+                            color: role == 'student'
                                 ? AppColors.warning
                                 : AppColors.primary,
                           ),
@@ -1223,123 +1317,199 @@ class _SimpleBulkImportScreenState
       if (result != null && result.files.single.bytes != null) {
         final bytes = result.files.single.bytes!;
         final fileName = result.files.single.name.toLowerCase();
-        final users = <Map<String, String>>[];
+        final rows = <List<String>>[];
 
         if (fileName.endsWith('.csv')) {
-          final content = String.fromCharCodes(bytes);
-          final lines = content.split('\n');
-
-          for (var i = 1; i < lines.length; i++) {
-            final line = lines[i].trim();
-            if (line.isEmpty) continue;
-
-            final parts = line.split(',');
-            if (parts.length < 2) continue;
-
-            final fullName = parts[0].trim();
-            final email = parts[1].trim();
-            final phone = parts.length > 2 ? parts[2].trim() : '';
-            final role = parts.length > 3
-                ? parts[3].trim().toLowerCase()
-                : 'student';
-            final dateOfBirth = parts.length > 4 ? parts[4].trim() : '';
-            final address = parts.length > 5 ? parts[5].trim() : '';
-            final gender = parts.length > 6
-                ? parts[6].trim().toUpperCase()
-                : '';
-            final nationality = parts.length > 7 ? parts[7].trim() : '';
-            final niveau = parts.length > 8 ? parts[8].trim() : '';
-            final className = parts.length > 9 ? parts[9].trim() : '';
-
-            if (fullName.isNotEmpty && email.isNotEmpty) {
-              users.add({
-                'fullName': fullName,
-                'email': email,
-                'phone': phone,
-                'role': role.isEmpty ? 'student' : role,
-                'dateOfBirth': dateOfBirth,
-                'address': address,
-                'gender': gender,
-                'nationality': nationality,
-                'niveau': niveau,
-                'className': className,
-              });
-            }
-          }
+          rows.addAll(CsvHelper.parseCsvBytes(bytes));
         } else {
           final excel = Excel.decodeBytes(bytes);
-
           for (final table in excel.tables.keys) {
             final sheet = excel.tables[table]!;
-
-            for (var i = 1; i < sheet.maxRows; i++) {
+            for (var i = 0; i < sheet.maxRows; i++) {
               final row = sheet.rows[i];
-              if (row.isEmpty || row[0]?.value == null) continue;
-
-              final fullName = row[0]?.value?.toString() ?? '';
-              final email = row[1]?.value?.toString() ?? '';
-              final phone = row.length > 2 ? row[2]?.value?.toString() : null;
-              final role = row.length > 3
-                  ? row[3]?.value?.toString() ?? 'student'
-                  : 'student';
-              final dateOfBirth = row.length > 4
-                  ? row[4]?.value?.toString()
-                  : null;
-              final address = row.length > 5 ? row[5]?.value?.toString() : null;
-              final gender = row.length > 6
-                  ? row[6]?.value?.toString().toUpperCase()
-                  : null;
-              final nationality = row.length > 7
-                  ? row[7]?.value?.toString()
-                  : null;
-              final niveau = row.length > 8 ? row[8]?.value?.toString() : null;
-              final className = row.length > 9
-                  ? row[9]?.value?.toString()
-                  : null;
-
-              if (fullName.isNotEmpty && email.isNotEmpty) {
-                users.add({
-                  'fullName': fullName,
-                  'email': email,
-                  'phone': phone ?? '',
-                  'role': role.toLowerCase().isEmpty
-                      ? 'student'
-                      : role.toLowerCase(),
-                  'dateOfBirth': dateOfBirth ?? '',
-                  'address': address ?? '',
-                  'gender': gender ?? '',
-                  'nationality': nationality ?? '',
-                  'niveau': niveau ?? '',
-                  'className': className ?? '',
-                });
-              }
+              if (row.isEmpty) continue;
+              final cells = row
+                  .map((cell) => cell?.value?.toString().trim() ?? '')
+                  .toList();
+              if (cells.every((c) => c.isEmpty)) continue;
+              rows.add(cells);
             }
             break;
           }
         }
 
+        final warnings = <String>[];
+        final users = parseUsersImportRows(rows, warnings: warnings);
+
+        if (!mounted) return;
         setState(() {
           _parsedUsers = users;
+          _errors = warnings;
           _status = users.isEmpty
-              ? 'Aucun utilisateur trouvé dans le fichier'
+              ? 'Aucun utilisateur valide trouvé dans le fichier'
               : '${users.length} utilisateur(s) prêt(s) à importer';
           _isLoading = false;
         });
       } else {
+        if (!mounted) return;
         setState(() {
           _status = 'Aucun fichier sélectionné';
           _isLoading = false;
         });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _status = UserFriendlyError.format(
           e,
-          fallback: 'Unable to read the selected file. Please verify the file and try again.',
+          fallback:
+              'Unable to read the selected file. Please verify the file and try again.',
         );
         _isLoading = false;
       });
     }
+  }
+
+  String? _resolveSectionCode(String rawSection) {
+    final trimmed = rawSection.trim();
+    if (trimmed.isEmpty) return null;
+    final upper = trimmed.toUpperCase();
+    const aliases = {
+      'T': 'ST',
+      'TECH': 'ST',
+      'E': 'EG',
+      'ECO': 'EG',
+      'I': 'SI',
+      'INFO': 'SI',
+    };
+    final mapped = aliases[upper] ?? upper;
+    for (final s in _availableSections) {
+      final code = s['code']?.toString() ?? '';
+      final name = s['name']?.toString() ?? '';
+      if (code.toUpperCase() == upper ||
+          code.toUpperCase() == mapped ||
+          CsvHelper.normalizeHeader(name) == CsvHelper.normalizeHeader(trimmed)) {
+        return code;
+      }
+    }
+    return mapped;
+  }
+
+  Map<String, dynamic>? _resolveNiveau(String rawNiveau) {
+    final trimmed = rawNiveau.trim();
+    if (trimmed.isEmpty) return null;
+    final norm = CsvHelper.normalizeHeader(trimmed);
+    for (final n in _availableNiveaux) {
+      final code = n['code']?.toString() ?? '';
+      final name = n['name']?.toString() ?? '';
+      if (code.isNotEmpty && CsvHelper.normalizeHeader(code) == norm) {
+        return n;
+      }
+      final shortLabel = formatNiveauCodeShort(code);
+      if (shortLabel != null &&
+          shortLabel.isNotEmpty &&
+          CsvHelper.normalizeHeader(shortLabel) == norm) {
+        return n;
+      }
+      if (name.isNotEmpty && CsvHelper.normalizeHeader(name) == norm) {
+        return n;
+      }
+      if (name.isNotEmpty &&
+          CsvHelper.normalizeHeader(formatNiveauFullName(name, code: code)) ==
+              norm) {
+        return n;
+      }
+    }
+    // Disambiguate "4ème primaire" vs "bac"/"4ème secondaire"
+    final inferredCode = () {
+      if (norm.contains('primaire')) {
+        if (norm.contains('1')) return '1P';
+        if (norm.contains('2')) return '2P';
+        if (norm.contains('3')) return '3P';
+        if (norm.contains('4')) return '4P';
+        if (norm.contains('5')) return '5P';
+        if (norm.contains('6')) return '6P';
+      } else if (norm.contains('bac')) {
+        return '4S';
+      }
+      return null;
+    }();
+    if (inferredCode != null) {
+      for (final n in _availableNiveaux) {
+        if ((n['code']?.toString() ?? '').toUpperCase() == inferredCode) {
+          return n;
+        }
+      }
+    }
+    return null;
+  }
+
+  String? _resolveClassId({
+    required String rawClassName,
+    String? niveauId,
+    String? niveauCode,
+    String? sectionCode,
+    required bool isStudent,
+  }) {
+    final searchName = rawClassName.toLowerCase().trim();
+    if (searchName.isNotEmpty) {
+      // Exact match (prefer matching niveauId when provided)
+      if (niveauId != null) {
+        for (final c in _availableClasses) {
+          if ((c['name']?.toString().toLowerCase().trim() ?? '') == searchName &&
+              c['niveau_id']?.toString() == niveauId) {
+            return c['id']?.toString();
+          }
+        }
+      }
+      final exact = _classIdByName[searchName];
+      if (exact != null) return exact;
+
+      // Normalized match
+      final normalized = searchName.replaceAll(RegExp(r'[\s\-_]'), '');
+      for (final entry in _classIdByName.entries) {
+        final entryNormalized = entry.key.replaceAll(RegExp(r'[\s\-_]'), '');
+        if (entryNormalized == normalized) {
+          return entry.value;
+        }
+      }
+
+      // Contains match
+      for (final entry in _classIdByName.entries) {
+        if (entry.key.contains(searchName) || searchName.contains(entry.key)) {
+          return entry.value;
+        }
+      }
+      return null;
+    }
+
+    // Auto-assign student to matching class based on niveau (+ optional section)
+    if (isStudent && (niveauId != null || (niveauCode != null && niveauCode.isNotEmpty))) {
+      for (final c in _availableClasses) {
+        final cNivId = c['niveau_id']?.toString();
+        final cNivCode = (c['niveaux'] as Map?)?['code']?.toString();
+        final matchesNiveau = (niveauId != null && cNivId == niveauId) ||
+            (niveauCode != null &&
+                cNivCode?.toLowerCase() == niveauCode.toLowerCase());
+        if (!matchesNiveau) continue;
+
+        if (sectionCode != null && sectionCode.isNotEmpty) {
+          final cSecCode = (c['sections'] as Map?)?['code']?.toString();
+          if (cSecCode != null &&
+              cSecCode.toUpperCase() != sectionCode.toUpperCase()) {
+            continue;
+          }
+        }
+        return c['id']?.toString();
+      }
+      if (niveauCode != null) {
+        final fallbackIds = _classesByNiveau[niveauCode.toLowerCase()];
+        if (fallbackIds != null && fallbackIds.isNotEmpty) {
+          return fallbackIds.first;
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> _importUsers() async {
@@ -1347,262 +1517,216 @@ class _SimpleBulkImportScreenState
 
     setState(() {
       _isImporting = true;
-      _status = 'Chargement des classes...';
+      _status = 'Préparation de l\'import...';
       _createdUsers = [];
       _errors = [];
       _successCount = 0;
       _failCount = 0;
     });
 
-    // Reload classes to ensure we have the latest data
     await _loadClasses();
 
-    debugPrint(
-      'BulkImport: Starting import with ${_classIdByName.length} classes loaded',
-    );
-    if (_classIdByName.isEmpty) {
-      setState(() {
-        _status = 'No classes were found. Please create a class before importing students.';
-        _isImporting = false;
-      });
-      return;
-    }
-
-    setState(() {
-      _status = 'Import en cours...';
-    });
-
+    final supabase = Supabase.instance.client;
     final adminClient = SupabaseConfig.adminClient;
-    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+    final currentUserId = supabase.auth.currentUser?.id;
 
     if (currentUserId == null) {
+      if (!mounted) return;
       setState(() {
-        _status = 'Your session has expired. Please sign in again to import users.';
+        _status =
+            'Your session has expired. Please sign in again to import users.';
         _isImporting = false;
       });
       return;
     }
 
-    // Get school ID
-    String? schoolId;
-    try {
-      final userResp = await Supabase.instance.client
-          .from('users')
-          .select('school_id')
-          .eq('id', currentUserId)
-          .single();
-      schoolId = userResp['school_id'];
-    } catch (e) {
+    final schoolId = await SchoolContext.resolveForWidget(supabase, ref);
+    if (schoolId == null || schoolId.isEmpty) {
+      if (!mounted) return;
       setState(() {
-        _status = UserFriendlyError.format(
-          e,
-          fallback: 'Unable to identify your school account right now. Please try again.',
-        );
+        _status = 'Impossible de déterminer l\'établissement actuel.';
         _isImporting = false;
       });
       return;
     }
+
+    String? academicYearId;
+    try {
+      final currentYear = await adminClient
+          .from('academic_years')
+          .select('id')
+          .eq('school_id', schoolId)
+          .eq('is_current', true)
+          .maybeSingle();
+      if (currentYear != null) {
+        academicYearId = currentYear['id']?.toString();
+      } else {
+        final anyYear = await adminClient
+            .from('academic_years')
+            .select('id')
+            .eq('school_id', schoolId)
+            .limit(1)
+            .maybeSingle();
+        academicYearId = anyYear?['id']?.toString();
+      }
+    } catch (_) {}
+
+    final usedOffsetsByRole = <String, int>{};
+    var importedTeachers = false;
 
     for (var i = 0; i < _parsedUsers.length; i++) {
       final user = _parsedUsers[i];
+      if (!mounted) return;
       setState(
         () => _status =
             'Import ${i + 1}/${_parsedUsers.length}: ${user['fullName']}',
       );
 
+      final role = normalizeUsersImportRole(user['role'] ?? 'student');
+      final email = (user['email'] ?? '').trim();
+      final fullName = (user['fullName'] ?? '').trim();
+
       try {
-        final password = _generatePassword();
-        final code = await _generateCode(user['role'] ?? 'student');
-
-        // Create auth user securely via Edge Function
-        final createResult = await UserManagementService.createUser(
-          email: user['email']!,
-          password: password,
-          fullName: user['fullName'] ?? 'Utilisateur',
-          role: user['role'] ?? 'student',
-          schoolId: schoolId,
-        );
-        final newUserId = (createResult['user'] as Map)['id'] as String;
-
-        // Resolve class ID from niveau and class name
-        String? classId;
-        String? niveauCode = user['niveau'];
-        final className = user['className'];
-
-        debugPrint(
-          'BulkImport: Processing ${user['fullName']} - niveau=$niveauCode, class=$className',
-        );
-        debugPrint(
-          'BulkImport: Available classes (first 15): ${_classIdByName.keys.take(15).toList()}',
-        );
-
-        // Only try to find class if className is provided and not empty
-        if (className != null && className.toString().trim().isNotEmpty) {
-          final searchName = className.toString().toLowerCase().trim();
-
-          // Step 1: Try exact name match
-          classId = _classIdByName[searchName];
-          debugPrint('BulkImport: Exact match for "$searchName": $classId');
-
-          // Step 2: Try without spaces/dashes normalization
-          if (classId == null) {
-            final normalized = searchName.replaceAll(RegExp(r'[\s\-_]'), '');
-            for (final entry in _classIdByName.entries) {
-              final entryNormalized = entry.key.replaceAll(
-                RegExp(r'[\s\-_]'),
-                '',
-              );
-              if (entryNormalized == normalized) {
-                classId = entry.value;
-                debugPrint(
-                  'BulkImport: Normalized match: "${entry.key}" -> $classId',
-                );
-                break;
-              }
-            }
-          }
-
-          // Step 3: Try contains match
-          if (classId == null) {
-            for (final entry in _classIdByName.entries) {
-              if (entry.key.contains(searchName) ||
-                  searchName.contains(entry.key)) {
-                classId = entry.value;
-                debugPrint(
-                  'BulkImport: Contains match: "${entry.key}" -> $classId',
-                );
-                break;
-              }
-            }
-          }
-
-          if (classId == null) {
-            debugPrint('BulkImport: NO MATCH FOUND for class "$searchName"');
-          }
+        final password = _generatePassword(salt: i + 1);
+        final providedCode = (user['studentCode'] ?? '').trim();
+        final offset = usedOffsetsByRole[role] ?? 0;
+        final code = providedCode.isNotEmpty
+            ? providedCode
+            : await _generateCode(role, schoolId, offset: offset);
+        if (providedCode.isEmpty) {
+          usedOffsetsByRole[role] = offset + 1;
         }
 
-        // Get niveau_id only if niveauCode is provided
+        // Resolve niveau, section & class
+        String? niveauCode =
+            (user['niveau'] ?? '').trim().isNotEmpty ? user['niveau']!.trim() : null;
         String? niveauId;
-        if (niveauCode != null && niveauCode.toString().trim().isNotEmpty) {
-          final niveauSearch = niveauCode.toString().toLowerCase().trim();
-          final niveauInfo = _availableNiveaux.firstWhere(
-            (n) => (n['code'] as String?)?.toLowerCase() == niveauSearch,
-            orElse: () => <String, dynamic>{},
-          );
-          niveauId = niveauInfo['id'] as String?;
-          debugPrint(
-            'BulkImport: Found niveau_id=$niveauId for code=$niveauCode',
-          );
+        final matchedNiveau = _resolveNiveau(niveauCode ?? '');
+        if (matchedNiveau != null) {
+          niveauId = matchedNiveau['id']?.toString();
+          niveauCode = matchedNiveau['code']?.toString() ?? niveauCode;
         }
 
-        // If class was found, get niveau from class if not already set
-        if (classId != null && niveauId == null) {
+        final sectionCode = _resolveSectionCode(user['section'] ?? '');
+        final rawClassName = (user['className'] ?? '').trim();
+        String? classId = _resolveClassId(
+          rawClassName: rawClassName,
+          niveauId: niveauId,
+          niveauCode: niveauCode,
+          sectionCode: sectionCode,
+          isStudent: role == 'student',
+        );
+
+        String assignedClassName = rawClassName;
+        if (classId != null) {
           final classInfo = _availableClasses.firstWhere(
             (c) => c['id'] == classId,
             orElse: () => <String, dynamic>{},
           );
-          final classNiveauInfo = classInfo['niveaux'] as Map<String, dynamic>?;
-          if (classNiveauInfo != null) {
-            niveauId = classNiveauInfo['id'] as String?;
-            niveauCode ??= classNiveauInfo['code'] as String?;
+          if (classInfo.isNotEmpty) {
+            assignedClassName = classInfo['name']?.toString() ?? assignedClassName;
+            final classNiveauInfo = classInfo['niveaux'] as Map<String, dynamic>?;
+            niveauId ??= classNiveauInfo?['id']?.toString() ??
+                classInfo['niveau_id']?.toString();
+            niveauCode ??= classNiveauInfo?['code']?.toString();
           }
-          niveauId ??= classInfo['niveau_id'] as String?;
         }
 
-        debugPrint(
-          'BulkImport: Final - classId=$classId, niveauCode=$niveauCode, niveauId=$niveauId',
-        );
-
-        // Insert profile with new fields
         // Convert date from DD/MM/YYYY to YYYY-MM-DD for PostgreSQL
         String? formattedDate;
-        final rawDate = user['dateOfBirth'];
-        if (rawDate != null && rawDate.isNotEmpty) {
-          try {
-            // Try DD/MM/YYYY format
-            final parts = rawDate.split('/');
-            if (parts.length == 3) {
-              final day = parts[0].padLeft(2, '0');
-              final month = parts[1].padLeft(2, '0');
-              final year = parts[2];
-              formattedDate = '$year-$month-$day';
-            } else if (rawDate.contains('-')) {
-              // Already in YYYY-MM-DD format
-              formattedDate = rawDate;
-            }
-          } catch (e) {
-            debugPrint('BulkImport: Date parse error for "$rawDate": $e');
+        final rawDate = (user['dateOfBirth'] ?? '').trim();
+        if (rawDate.isNotEmpty) {
+          final dmy = RegExp(r'^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$')
+              .firstMatch(rawDate);
+          if (dmy != null) {
+            formattedDate =
+                '${dmy.group(3)!}-${dmy.group(2)!.padLeft(2, '0')}-${dmy.group(1)!.padLeft(2, '0')}';
+          } else if (RegExp(r'^\d{4}-\d{1,2}-\d{1,2}').hasMatch(rawDate)) {
+            formattedDate = rawDate.split('T').first;
           }
         }
 
-        await adminClient.from('users').upsert({
-          'id': newUserId,
-          'school_id': schoolId,
-          'email': user['email'],
-          'full_name': user['fullName'],
-          'role': user['role'] ?? 'student',
-          'phone': user['phone']?.isNotEmpty == true ? user['phone'] : null,
-          'student_code': code,
-          'date_of_birth': formattedDate,
-          'address': user['address']?.isNotEmpty == true
-              ? user['address']
-              : null,
-          'gender': user['gender']?.isNotEmpty == true ? user['gender'] : null,
-          'nationality': user['nationality']?.isNotEmpty == true
-              ? user['nationality']
-              : null,
-          'niveau_code': niveauCode,
-          'niveau_id': niveauId,
-          'initial_password': password, // Store for manager reference
-        });
+        final rawGender = (user['gender'] ?? '').trim().toUpperCase();
+        final gender = (rawGender == 'M' || rawGender == 'F') ? rawGender : null;
 
-        // Create enrollment if class is specified for students
-        debugPrint(
-          'BulkImport: Checking enrollment - classId=$classId, role=${user['role']}, schoolId=$schoolId',
+        final createResult = await UserManagementService.createUser(
+          email: email,
+          password: password,
+          fullName: fullName,
+          role: role,
+          phone: (user['phone'] ?? '').trim().isNotEmpty
+              ? user['phone']!.trim()
+              : null,
+          studentCode: code,
+          classId: role == 'student' ? classId : null,
+          academicYearId: role == 'student' ? academicYearId : null,
+          dateOfBirth: formattedDate,
+          address: (user['address'] ?? '').trim().isNotEmpty
+              ? user['address']!.trim()
+              : null,
+          niveauCode: role == 'student' ? niveauCode : null,
+          sectionCode: role == 'student' ? sectionCode : null,
+          gender: gender,
+          nationality: (user['nationality'] ?? '').trim().isNotEmpty
+              ? user['nationality']!.trim()
+              : null,
+          schoolId: schoolId,
         );
-        if (classId != null && user['role'] == 'student' && schoolId != null) {
-          // Get current academic year
-          final academicYearResp = await adminClient
-              .from('academic_years')
-              .select('id')
-              .eq('school_id', schoolId)
-              .eq('is_current', true)
-              .maybeSingle();
 
-          debugPrint('BulkImport: Academic year response: $academicYearResp');
-          if (academicYearResp != null) {
-            await adminClient.from('enrollments').insert({
-              'user_id': newUserId,
-              'class_id': classId,
-              'academic_year_id': academicYearResp['id'],
-              'is_active': true,
-              'student_code': code,
-            });
-            debugPrint(
-              'BulkImport: Enrollment created for $newUserId in class $classId',
-            );
-          } else {
-            debugPrint(
-              'BulkImport: No current academic year found for school $schoolId',
-            );
-          }
-        } else {
-          debugPrint(
-            'BulkImport: Skipping enrollment - classId=$classId, role=${user['role']}, schoolId=$schoolId',
-          );
+        final createdUser = createResult['user'] as Map?;
+        final newUserId = createdUser?['id']?.toString() ?? '';
+        final resolvedEmail = createdUser?['email']?.toString() ?? email;
+
+        if (newUserId.isNotEmpty && role == 'student' && niveauId != null) {
+          try {
+            await adminClient
+                .from('users')
+                .update({'niveau_id': niveauId})
+                .eq('id', newUserId);
+          } catch (_) {}
+        }
+
+        // Fallback enrollment safety check with school_id if Edge Function didn't insert
+        if (newUserId.isNotEmpty &&
+            role == 'student' &&
+            classId != null &&
+            academicYearId != null) {
+          try {
+            final existingEnroll = await adminClient
+                .from('enrollments')
+                .select('id')
+                .eq('user_id', newUserId)
+                .eq('academic_year_id', academicYearId)
+                .maybeSingle();
+            if (existingEnroll == null) {
+              await adminClient.from('enrollments').insert({
+                'school_id': schoolId,
+                'user_id': newUserId,
+                'class_id': classId,
+                'academic_year_id': academicYearId,
+                'is_active': true,
+                'student_code': code,
+              });
+            }
+          } catch (_) {}
+        }
+
+        if (role == 'teacher') {
+          importedTeachers = true;
         }
 
         _createdUsers.add({
-          'fullName': user['fullName']!,
-          'email': user['email']!,
+          'fullName': fullName,
+          'email': resolvedEmail,
           'password': password,
           'code': code,
-          'className': className ?? '',
+          'className': assignedClassName,
         });
         _successCount++;
       } catch (e) {
+        final label = email.isNotEmpty ? email : fullName;
         _errors.add(
-          '${user['email']}: ${UserFriendlyError.format(e, fallback: 'Unable to import this user.')}',
+          '$label: ${UserFriendlyError.format(e, fallback: 'Unable to import this user.')}',
         );
         _failCount++;
       }
@@ -1616,135 +1740,143 @@ class _SimpleBulkImportScreenState
     });
     if (_successCount > 0) {
       ref.invalidate(usersProvider);
+      if (importedTeachers) {
+        // Refresh any teachers views if applicable
+      }
     }
   }
 
-  String _generatePassword({int length = 12}) {
+  String _generatePassword({int length = 12, int salt = 0}) {
     const chars =
         'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#\$%&*';
-    final random = DateTime.now().microsecondsSinceEpoch;
+    final random = DateTime.now().microsecondsSinceEpoch + salt * 7919;
     final buffer = StringBuffer();
     for (int i = 0; i < length; i++) {
-      buffer.write(chars[(random * (i + 1) * 7 + i * 31) % chars.length]);
+      buffer.write(
+        chars[((random * (i + 1) * 7 + i * 31).abs()) % chars.length],
+      );
     }
     return buffer.toString();
   }
 
-  Future<String> _generateCode(String role) async {
+  Future<String> _generateCode(
+    String role,
+    String schoolId, {
+    int offset = 0,
+  }) async {
     final year = DateTime.now().year;
-    final prefix = role == 'student' ? 'STU' : 'MGR';
+    final prefix = switch (role) {
+      'student' => 'STU',
+      'teacher' => 'ENS',
+      'admin' => 'ADM',
+      _ => 'MGR',
+    };
     final countResp = await Supabase.instance.client
         .from('users')
         .select('id')
-        .eq('role', role == 'student' ? 'student' : 'staff')
+        .eq('school_id', schoolId)
+        .eq('role', role)
         .like('student_code', '$prefix-$year-%');
-    final count = (countResp as List).length + 1;
+    final count = (countResp as List).length + 1 + offset;
     return '$prefix-$year-${count.toString().padLeft(4, '0')}';
+  }
+
+  List<List<String>> _buildUserTemplateExampleRows() {
+    String exampleClass1 = '';
+    String exampleNiveau1 = _availableNiveaux.isNotEmpty
+        ? (_availableNiveaux.first['code']?.toString() ?? '4P')
+        : '4P';
+    String exampleNiveau2 = _availableNiveaux.length > 1
+        ? (_availableNiveaux[1]['code']?.toString() ?? exampleNiveau1)
+        : exampleNiveau1;
+
+    if (_availableClasses.isNotEmpty) {
+      exampleClass1 = _availableClasses.first['name']?.toString() ?? '';
+      final niveauInfo1 = _availableClasses.first['niveaux'] as Map<String, dynamic>?;
+      if (niveauInfo1?['code'] != null) {
+        exampleNiveau1 = niveauInfo1!['code'].toString();
+      }
+      if (_availableClasses.length > 1) {
+        final niveauInfo2 =
+            _availableClasses[1]['niveaux'] as Map<String, dynamic>?;
+        if (niveauInfo2?['code'] != null) {
+          exampleNiveau2 = niveauInfo2!['code'].toString();
+        }
+      }
+    }
+
+    return [
+      [
+        'Ahmed Ben Ali',
+        'ahmed.benali@example.com',
+        '+216 55 123 456',
+        'M',
+        '15/03/2015',
+        'Tunisienne',
+        exampleNiveau1,
+        '',
+        exampleClass1,
+        '',
+        'student',
+        'Tunis, Tunisie',
+      ],
+      [
+        'Fatma Trabelsi',
+        '',
+        '+216 22 987 654',
+        'F',
+        '22/07/2014',
+        'Tunisienne',
+        exampleNiveau2,
+        '',
+        '',
+        '',
+        'student',
+        'Sfax, Tunisie',
+      ],
+    ];
+  }
+
+  Future<void> _saveOutputFile({
+    required Uint8List bytes,
+    required String fileName,
+    required String ext,
+    required String mimeType,
+    required String dialogTitle,
+  }) async {
+    if (kIsWeb) {
+      downloadBytesAsFile(bytes, fileName, mimeType);
+    } else {
+      await FilePicker.platform.saveFile(
+        dialogTitle: dialogTitle,
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: [ext],
+        bytes: bytes,
+      );
+    }
   }
 
   Future<void> _downloadTemplate() async {
     final excel = Excel.createExcel();
     final sheet = excel['Utilisateurs'];
 
-    // Headers
-    sheet.cell(CellIndex.indexByString('A1')).value = TextCellValue(
-      'Nom complet *',
-    );
-    sheet.cell(CellIndex.indexByString('B1')).value = TextCellValue('Email *');
-    sheet.cell(CellIndex.indexByString('C1')).value = TextCellValue(
-      'Téléphone',
-    );
-    sheet.cell(CellIndex.indexByString('D1')).value = TextCellValue('Rôle');
-    sheet.cell(CellIndex.indexByString('E1')).value = TextCellValue(
-      'Date naissance',
-    );
-    sheet.cell(CellIndex.indexByString('F1')).value = TextCellValue('Adresse');
-    sheet.cell(CellIndex.indexByString('G1')).value = TextCellValue(
-      'Genre (M/F)',
-    );
-    sheet.cell(CellIndex.indexByString('H1')).value = TextCellValue(
-      'Nationalité',
-    );
-    sheet.cell(CellIndex.indexByString('I1')).value = TextCellValue('Niveau *');
-    sheet.cell(CellIndex.indexByString('J1')).value = TextCellValue(
-      'Classe (optionnel)',
-    );
+    for (var col = 0; col < usersImportTemplateHeaders.length; col++) {
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0))
+          .value = TextCellValue(usersImportTemplateHeaders[col]);
+    }
 
-    // Get example class name from available classes
-    String exampleClass1 = '';
-    String exampleNiveau1 = '8eme';
-    String exampleNiveau2 = '9eme';
-
-    if (_availableClasses.isNotEmpty) {
-      exampleClass1 = _availableClasses[0]['name'] ?? '';
-      final niveauInfo1 =
-          _availableClasses[0]['niveaux'] as Map<String, dynamic>?;
-      if (niveauInfo1 != null) {
-        exampleNiveau1 = niveauInfo1['code'] ?? '8eme';
-      }
-      if (_availableClasses.length > 1) {
-        // exampleClass2 available if needed
-        final niveauInfo2 =
-            _availableClasses[1]['niveaux'] as Map<String, dynamic>?;
-        if (niveauInfo2 != null) {
-          exampleNiveau2 = niveauInfo2['code'] ?? '9eme';
-        }
+    final examples = _buildUserTemplateExampleRows();
+    for (var r = 0; r < examples.length; r++) {
+      for (var c = 0; c < examples[r].length; c++) {
+        sheet
+            .cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: r + 1))
+            .value = TextCellValue(examples[r][c]);
       }
     }
 
-    // Row 1 - Example student with class specified
-    sheet.cell(CellIndex.indexByString('A2')).value = TextCellValue(
-      'Ahmed Ben Ali',
-    );
-    sheet.cell(CellIndex.indexByString('B2')).value = TextCellValue(
-      'ahmed.benali@example.com',
-    );
-    sheet.cell(CellIndex.indexByString('C2')).value = TextCellValue(
-      '+216 55 123 456',
-    );
-    sheet.cell(CellIndex.indexByString('D2')).value = TextCellValue('student');
-    sheet.cell(CellIndex.indexByString('E2')).value = TextCellValue(
-      '15/03/2008',
-    );
-    sheet.cell(CellIndex.indexByString('F2')).value = TextCellValue(
-      'Tunis, Tunisie',
-    );
-    sheet.cell(CellIndex.indexByString('G2')).value = TextCellValue('M');
-    sheet.cell(CellIndex.indexByString('H2')).value = TextCellValue('Tunisien');
-    sheet.cell(CellIndex.indexByString('I2')).value = TextCellValue(
-      exampleNiveau1,
-    );
-    sheet.cell(CellIndex.indexByString('J2')).value = TextCellValue(
-      exampleClass1,
-    );
-
-    // Row 2 - Example student without class (will be auto-assigned)
-    sheet.cell(CellIndex.indexByString('A3')).value = TextCellValue(
-      'Fatma Trabelsi',
-    );
-    sheet.cell(CellIndex.indexByString('B3')).value = TextCellValue(
-      'fatma.trabelsi@example.com',
-    );
-    sheet.cell(CellIndex.indexByString('C3')).value = TextCellValue(
-      '+216 22 987 654',
-    );
-    sheet.cell(CellIndex.indexByString('D3')).value = TextCellValue('student');
-    sheet.cell(CellIndex.indexByString('E3')).value = TextCellValue(
-      '22/07/2009',
-    );
-    sheet.cell(CellIndex.indexByString('F3')).value = TextCellValue(
-      'Sfax, Tunisie',
-    );
-    sheet.cell(CellIndex.indexByString('G3')).value = TextCellValue('F');
-    sheet.cell(CellIndex.indexByString('H3')).value = TextCellValue(
-      'Tunisienne',
-    );
-    sheet.cell(CellIndex.indexByString('I3')).value = TextCellValue(
-      exampleNiveau2,
-    );
-    // J3 left empty - class will be auto-assigned based on niveau
-
-    // Add a sheet with available classes and niveaux for reference
+    // Add a school-scoped sheet with available niveaux, filières & classes for reference
     if (_availableClasses.isNotEmpty || _availableNiveaux.isNotEmpty) {
       final refSheet = excel['Niveaux et Classes'];
       refSheet.cell(CellIndex.indexByString('A1')).value = TextCellValue(
@@ -1757,24 +1889,42 @@ class _SimpleBulkImportScreenState
         'Nom de la Classe',
       );
       refSheet.cell(CellIndex.indexByString('D1')).value = TextCellValue(
-        '(Utilisez le Code Niveau dans la colonne I)',
+        'Filière',
       );
 
-      // List all classes with their niveau info
-      for (var i = 0; i < _availableClasses.length; i++) {
-        final row = i + 2;
-        final c = _availableClasses[i];
-        final niveauInfo = c['niveaux'] as Map<String, dynamic>?;
-
-        refSheet.cell(CellIndex.indexByString('A$row')).value = TextCellValue(
-          niveauInfo?['code'] ?? '',
-        );
-        refSheet.cell(CellIndex.indexByString('B$row')).value = TextCellValue(
-          niveauInfo?['name'] ?? '',
-        );
-        refSheet.cell(CellIndex.indexByString('C$row')).value = TextCellValue(
-          c['name'] ?? '',
-        );
+      var rowIdx = 2;
+      if (_availableClasses.isNotEmpty) {
+        for (final c in _availableClasses) {
+          final niveauInfo = c['niveaux'] as Map<String, dynamic>?;
+          final sectionInfo = c['sections'] as Map<String, dynamic>?;
+          refSheet.cell(CellIndex.indexByString('A$rowIdx')).value =
+              TextCellValue(niveauInfo?['code']?.toString() ?? '');
+          refSheet.cell(CellIndex.indexByString('B$rowIdx')).value =
+              TextCellValue(
+                formatNiveauFullName(
+                  niveauInfo?['name']?.toString(),
+                  code: niveauInfo?['code']?.toString(),
+                ),
+              );
+          refSheet.cell(CellIndex.indexByString('C$rowIdx')).value =
+              TextCellValue(c['name']?.toString() ?? '');
+          refSheet.cell(CellIndex.indexByString('D$rowIdx')).value =
+              TextCellValue(sectionInfo?['code']?.toString() ?? '');
+          rowIdx++;
+        }
+      } else {
+        for (final n in _availableNiveaux) {
+          refSheet.cell(CellIndex.indexByString('A$rowIdx')).value =
+              TextCellValue(n['code']?.toString() ?? '');
+          refSheet.cell(CellIndex.indexByString('B$rowIdx')).value =
+              TextCellValue(
+                formatNiveauFullName(
+                  n['name']?.toString(),
+                  code: n['code']?.toString(),
+                ),
+              );
+          rowIdx++;
+        }
       }
     }
 
@@ -1784,14 +1934,29 @@ class _SimpleBulkImportScreenState
 
     final bytes = excel.encode();
     if (bytes != null) {
-      await FilePicker.platform.saveFile(
-        dialogTitle: 'Enregistrer le modèle',
-        fileName: 'modele_import_utilisateurs.xlsx',
-        type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+      await _saveOutputFile(
         bytes: Uint8List.fromList(bytes),
+        fileName: 'modele_import_utilisateurs.xlsx',
+        ext: 'xlsx',
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Enregistrer le modèle XLSX',
       );
     }
+  }
+
+  Future<void> _downloadCsvTemplate() async {
+    final bytes = CsvHelper.encodeCsvWithBom([
+      usersImportTemplateHeaders,
+      ..._buildUserTemplateExampleRows(),
+    ]);
+    await _saveOutputFile(
+      bytes: bytes,
+      fileName: 'modele_import_utilisateurs.csv',
+      ext: 'csv',
+      mimeType: 'text/csv;charset=utf-8',
+      dialogTitle: 'Enregistrer le modèle CSV',
+    );
   }
 
   Future<void> _exportCredentials() async {
@@ -1839,16 +2004,170 @@ class _SimpleBulkImportScreenState
           .toString()
           .split('.')
           .first
-          .replaceAll(':', '-');
-      await FilePicker.platform.saveFile(
-        dialogTitle: 'Enregistrer les identifiants',
-        fileName: 'identifiants_generes_$timestamp.xlsx',
-        type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+          .replaceAll(':', '-')
+          .replaceAll(' ', '_');
+      await _saveOutputFile(
         bytes: Uint8List.fromList(bytes),
+        fileName: 'identifiants_generes_$timestamp.xlsx',
+        ext: 'xlsx',
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Enregistrer les identifiants',
       );
     }
   }
+}
+
+const List<String> usersImportTemplateHeaders = [
+  'Nom complet *',
+  'Email (optionnel élève)',
+  'Téléphone',
+  'Genre (M/F)',
+  'Date naissance',
+  'Nationalité',
+  'Niveau *',
+  'Filière',
+  'Classe',
+  'Code étudiant',
+  'Rôle',
+  'Adresse',
+];
+
+const Map<String, List<String>> _usersImportHeaderAliases = {
+  'fullName': ['nom complet', 'nom', 'eleve', 'utilisateur', 'full name', 'name'],
+  'email': ['email', 'e mail', 'courriel', 'mail'],
+  'phone': ['telephone', 'tel', 'phone', 'mobile'],
+  'gender': ['genre', 'sexe', 'gender'],
+  'dateOfBirth': [
+    'date naissance',
+    'date de naissance',
+    'naissance',
+    'dob',
+    'date_of_birth',
+    'birth date',
+  ],
+  'nationality': ['nationalite', 'nationality'],
+  'niveau': ['niveau', 'level', 'grade', 'niveau_code', 'niveau scolaire'],
+  'section': ['filiere', 'section', 'section_code', 'specialite'],
+  'className': ['classe', 'class', 'class name'],
+  'studentCode': [
+    'code etudiant',
+    'code eleve',
+    'code',
+    'student code',
+    'student_code',
+    'matricule',
+  ],
+  'role': ['role', 'profil', 'type'],
+  'address': ['adresse', 'address'],
+};
+
+String normalizeUsersImportRole(String raw) {
+  final norm = CsvHelper.normalizeHeader(raw);
+  if (norm.isEmpty) return 'student';
+  if (norm == 'student' ||
+      norm == 'eleve' ||
+      norm == 'etudiant' ||
+      norm == 'etudiante') {
+    return 'student';
+  }
+  if (norm == 'teacher' ||
+      norm == 'professeur' ||
+      norm == 'prof' ||
+      norm == 'enseignant' ||
+      norm == 'enseignante') {
+    return 'teacher';
+  }
+  if (norm == 'admin' ||
+      norm == 'administrateur' ||
+      norm == 'administratrice') {
+    return 'admin';
+  }
+  if (norm == 'staff' || norm == 'personnel' || norm == 'manager') {
+    return 'staff';
+  }
+  return 'student';
+}
+
+/// Header-aware parser for Users CSV/XLSX import rows.
+List<Map<String, String>> parseUsersImportRows(
+  List<List<String>> rows, {
+  List<String>? warnings,
+}) {
+  if (rows.isEmpty) return const [];
+  final hasHeader =
+      CsvHelper.looksLikeHeaderRow(rows.first, _usersImportHeaderAliases);
+  final headerMap = hasHeader
+      ? CsvHelper.buildHeaderIndexMap(rows.first, _usersImportHeaderAliases)
+      : null;
+  final startIdx = hasHeader ? 1 : 0;
+
+  final users = <Map<String, String>>[];
+  for (var i = startIdx; i < rows.length; i++) {
+    final cells = rows[i];
+    if (cells.every((c) => c.trim().isEmpty)) continue;
+
+    final fullName =
+        CsvHelper.readField(cells, headerMap, 'fullName', fallbackIndex: 0);
+    if (fullName.isEmpty) continue;
+
+    final email =
+        CsvHelper.readField(cells, headerMap, 'email', fallbackIndex: 1);
+    final roleRaw =
+        CsvHelper.readField(cells, headerMap, 'role', fallbackIndex: 10);
+    final role = normalizeUsersImportRole(roleRaw);
+
+    if (role != 'student' && email.isEmpty) {
+      warnings?.add(
+        'Ligne ${i + 1} ($fullName) ignorée : email requis pour le rôle "$role".',
+      );
+      continue;
+    }
+
+    final rawGender =
+        CsvHelper.readField(cells, headerMap, 'gender', fallbackIndex: 3)
+            .toUpperCase();
+    final gender = switch (rawGender) {
+      'M' || 'H' || 'MALE' || 'HOMME' || 'MASCULIN' => 'M',
+      'F' || 'FEMALE' || 'FEMME' || 'FEMININ' || 'FÉMININ' => 'F',
+      _ => rawGender,
+    };
+
+    users.add({
+      'fullName': fullName,
+      'email': email,
+      'phone': CsvHelper.readField(cells, headerMap, 'phone', fallbackIndex: 2),
+      'gender': gender,
+      'dateOfBirth': CsvHelper.readField(
+        cells,
+        headerMap,
+        'dateOfBirth',
+        fallbackIndex: 4,
+      ),
+      'nationality': CsvHelper.readField(
+        cells,
+        headerMap,
+        'nationality',
+        fallbackIndex: 5,
+      ),
+      'niveau':
+          CsvHelper.readField(cells, headerMap, 'niveau', fallbackIndex: 6),
+      'section':
+          CsvHelper.readField(cells, headerMap, 'section', fallbackIndex: 7),
+      'className':
+          CsvHelper.readField(cells, headerMap, 'className', fallbackIndex: 8),
+      'studentCode': CsvHelper.readField(
+        cells,
+        headerMap,
+        'studentCode',
+        fallbackIndex: 9,
+      ),
+      'role': role,
+      'address':
+          CsvHelper.readField(cells, headerMap, 'address', fallbackIndex: 11),
+    });
+  }
+  return users;
 }
 
 // Custom painter for dashed border on the upload zone

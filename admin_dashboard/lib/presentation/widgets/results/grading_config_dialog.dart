@@ -814,8 +814,10 @@ class _GradingConfigDialogState extends State<GradingConfigDialog>
   }
 
   void _loadDefaultCoefficients() {
-    // TODO: Load from TunisianCoefficientTables based on niveau
-    ScaffoldMessenger.of(context).showSnackBar(
+    _resetToDefaults();
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(
       const SnackBar(content: Text('Coefficients par défaut chargés')),
     );
   }

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/config/school_context.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/utils/csv_helper.dart';
 import '../../core/utils/error_messages.dart';
+import '../../core/utils/niveau_helper.dart';
+import '../../core/utils/school_niveaux_scope.dart';
 import '../../data/services/user_management_service.dart';
 import '../../repositories/results_repository.dart';
 import 'admin_bulk_import_view.dart';
@@ -44,6 +48,10 @@ class _BulkTenantHelper {
 
   static Future<String?> resolveSchoolId() async {
     final client = Supabase.instance.client;
+    final fromContext = await SchoolContext.resolveSchoolIdNullable(client);
+    if (fromContext != null && fromContext.isNotEmpty) {
+      return fromContext;
+    }
     final uid = client.auth.currentUser?.id;
     if (uid == null) return null;
     final profile = await client
@@ -108,59 +116,262 @@ class TeachersBulkImportView extends StatelessWidget {
     required this.onBack,
   });
 
-  Future<void> _downloadTemplate() async {
+  static const List<String> templateHeaders = [
+    'Nom complet *',
+    'Email *',
+    'Téléphone',
+    'Matières',
+    'Niveaux',
+    'Classes',
+    'App Élève',
+    'Genre',
+  ];
+
+  static const Map<String, List<String>> _headerAliases = {
+    'fullName': ['nom complet', 'nom', 'professeur', 'full name', 'name'],
+    'email': ['email', 'e-mail', 'courriel', 'mail'],
+    'phone': ['telephone', 'tel', 'phone', 'mobile'],
+    'subjects': ['matieres', 'matiere', 'specialites', 'specialite', 'subjects', 'subject'],
+    'niveaux': ['niveaux', 'niveau', 'levels', 'level', 'grade levels'],
+    'classes': ['classes', 'classe', 'class'],
+    'visibleInStudentApp': [
+      'app eleve',
+      'application eleve',
+      'visible app eleve',
+      'visible',
+      'visibilite',
+      'visible_in_student_app',
+    ],
+    'gender': ['genre', 'sexe', 'gender'],
+  };
+
+  static bool parseVisibleFlag(String raw) {
+    final norm = _BulkTenantHelper.normalize(raw);
+    if (norm.isEmpty) return true;
+    const falseValues = {'non', 'no', 'false', '0', 'masque', 'masquee', 'cache', 'off'};
+    return !falseValues.contains(norm);
+  }
+
+  /// Header-aware parser for teacher CSV/XLSX tables (also supports legacy 5-column layout).
+  static List<Map<String, String>> parseTeacherRows(List<List<String>> rows) {
+    if (rows.isEmpty) return const [];
+    final hasHeader = CsvHelper.looksLikeHeaderRow(rows.first, _headerAliases);
+    final headerMap =
+        hasHeader ? CsvHelper.buildHeaderIndexMap(rows.first, _headerAliases) : null;
+    final startIdx = hasHeader ? 1 : 0;
+
+    final result = <Map<String, String>>[];
+    for (var i = startIdx; i < rows.length; i++) {
+      final cells = rows[i];
+      if (cells.every((c) => c.trim().isEmpty)) continue;
+
+      final fullName = CsvHelper.readField(cells, headerMap, 'fullName', fallbackIndex: 0);
+      final email = CsvHelper.readField(cells, headerMap, 'email', fallbackIndex: 1);
+      if (fullName.isEmpty || email.isEmpty) continue;
+      if (_BulkTenantHelper.isHeaderValue(fullName, const ['nom complet', 'nom', 'full name'])) {
+        continue;
+      }
+
+      final isLegacyFiveCol = headerMap == null &&
+          cells.length >= 4 &&
+          cells.length <= 5 &&
+          RegExp(r'^(m|f|h|homme|femme|male|female)$', caseSensitive: false)
+              .hasMatch(cells[3].trim());
+
+      final phone = CsvHelper.readField(cells, headerMap, 'phone', fallbackIndex: 2);
+      final subjects = isLegacyFiveCol
+          ? (cells.length > 4 ? cells[4].trim() : '')
+          : CsvHelper.readField(cells, headerMap, 'subjects', fallbackIndex: 3);
+      final niveaux = isLegacyFiveCol
+          ? ''
+          : CsvHelper.readField(cells, headerMap, 'niveaux', fallbackIndex: 4);
+      final classes = isLegacyFiveCol
+          ? ''
+          : CsvHelper.readField(cells, headerMap, 'classes', fallbackIndex: 5);
+      final appVis = isLegacyFiveCol
+          ? ''
+          : CsvHelper.readField(cells, headerMap, 'visibleInStudentApp', fallbackIndex: 6);
+      final genderRaw = isLegacyFiveCol
+          ? cells[3].trim()
+          : CsvHelper.readField(cells, headerMap, 'gender', fallbackIndex: 7);
+
+      result.add({
+        'fullName': fullName,
+        'email': email,
+        'phone': phone,
+        'subject': subjects,
+        'niveaux': niveaux,
+        'classes': classes,
+        'visibleInStudentApp': parseVisibleFlag(appVis) ? 'Oui' : 'Non',
+        'gender': genderRaw.toUpperCase(),
+      });
+    }
+    return result;
+  }
+
+  Future<({
+    List<Map<String, dynamic>> subjects,
+    List<Map<String, dynamic>> niveaux,
+    List<Map<String, dynamic>> classes,
+  })> _loadTemplateMetadata() async {
     final schoolId = await _BulkTenantHelper.resolveSchoolId();
-    List<Map<String, dynamic>> subjects = [];
-    if (schoolId != null) {
-      try {
-        final resp = await Supabase.instance.client
+    if (schoolId == null) {
+      return (
+        subjects: <Map<String, dynamic>>[],
+        niveaux: <Map<String, dynamic>>[],
+        classes: <Map<String, dynamic>>[],
+      );
+    }
+
+    final supabase = Supabase.instance.client;
+    try {
+      final results = await Future.wait<dynamic>([
+        supabase
             .from('subjects')
             .select('code, name')
             .eq('school_id', schoolId)
             .eq('is_active', true)
-            .order('name');
-        subjects = List<Map<String, dynamic>>.from(resp as List);
-      } catch (_) {}
-    }
+            .order('name'),
+        supabase
+            .from('niveaux')
+            .select('id, code, name, cycle, display_order')
+            .order('display_order'),
+        supabase
+            .from('classes')
+            .select('name, niveaux(code, name)')
+            .eq('school_id', schoolId)
+            .eq('is_active', true)
+            .order('name'),
+        SchoolNiveauxScope.loadSignal(supabase, schoolId),
+      ]);
 
+      final subjects = List<Map<String, dynamic>>.from(results[0] as List);
+      final rawNiveaux = List<Map<String, dynamic>>.from(results[1] as List);
+      final classes = List<Map<String, dynamic>>.from(results[2] as List);
+      final signal = results[3] as SchoolNiveauxSignal;
+      final scopedNiveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+        ..sort((a, b) {
+          final sortA = getNiveauSortOrder(
+            a['name']?.toString() ?? a['code']?.toString(),
+          );
+          final sortB = getNiveauSortOrder(
+            b['name']?.toString() ?? b['code']?.toString(),
+          );
+          if (sortA != sortB) return sortA.compareTo(sortB);
+          return (a['display_order'] as int? ?? 999)
+              .compareTo(b['display_order'] as int? ?? 999);
+        });
+      return (subjects: subjects, niveaux: scopedNiveaux, classes: classes);
+    } catch (_) {
+      return (
+        subjects: <Map<String, dynamic>>[],
+        niveaux: <Map<String, dynamic>>[],
+        classes: <Map<String, dynamic>>[],
+      );
+    }
+  }
+
+  List<List<String>> _buildExampleRows(
+    List<Map<String, dynamic>> subjects,
+    List<Map<String, dynamic>> niveaux,
+    List<Map<String, dynamic>> classes,
+  ) {
     final exSub1 = subjects.isNotEmpty
         ? (subjects.first['name']?.toString() ?? 'Mathématiques')
         : 'Mathématiques';
     final exSub2 = subjects.length > 1
-        ? (subjects[1]['name']?.toString() ?? 'Sciences Physiques')
-        : 'Sciences Physiques';
+        ? (subjects[1]['name']?.toString() ?? 'Physique')
+        : 'Français';
+    final exNiv1 = niveaux.isNotEmpty
+        ? (niveaux.first['code']?.toString() ?? '')
+        : '4P';
+    final exNiv2 = niveaux.length > 1
+        ? (niveaux[1]['code']?.toString() ?? exNiv1)
+        : exNiv1;
+    final exCls1 = classes.isNotEmpty ? (classes.first['name']?.toString() ?? '') : '';
+    final exCls2 = classes.length > 1 ? (classes[1]['name']?.toString() ?? '') : '';
+
+    return [
+      [
+        'Karim Mansouri',
+        'karim.mansouri@ecole.tn',
+        '+216 55 111 222',
+        '$exSub1, $exSub2',
+        exNiv1,
+        exCls1,
+        'Oui',
+        'M',
+      ],
+      [
+        'Salma Gharbi',
+        'salma.gharbi@ecole.tn',
+        '+216 22 333 444',
+        exSub2,
+        exNiv2,
+        exCls2,
+        'Oui',
+        'F',
+      ],
+    ];
+  }
+
+  Future<void> _downloadTemplate() async {
+    final meta = await _loadTemplateMetadata();
+    final exampleRows = _buildExampleRows(meta.subjects, meta.niveaux, meta.classes);
 
     await AdminBulkImportView.saveExcelWorkbook(
       fileName: 'modele_import_professeurs.xlsx',
       primarySheet: BulkImportSheetData(
         name: 'Professeurs',
-        headers: const [
-          'Nom complet *',
-          'Email *',
-          'Téléphone',
-          'Genre',
-          'Matière',
-        ],
-        rows: [
-          ['Karim Mansouri', 'karim.mansouri@ecole.tn', '+216 55 111 222', 'M', exSub1],
-          ['Salma Gharbi', 'salma.gharbi@ecole.tn', '+216 22 333 444', 'F', exSub2],
-        ],
+        headers: templateHeaders,
+        rows: exampleRows,
       ),
       referenceSheets: [
-        if (subjects.isNotEmpty)
+        if (meta.subjects.isNotEmpty)
           BulkImportSheetData(
             name: 'Matières',
             headers: const ['Code Matière', 'Nom de la Matière'],
-            rows: subjects
-                .map(
-                  (s) => [
-                    s['code']?.toString() ?? '',
-                    s['name']?.toString() ?? '',
-                  ],
-                )
+            rows: meta.subjects
+                .map((s) => [s['code']?.toString() ?? '', s['name']?.toString() ?? ''])
                 .toList(),
           ),
+        if (meta.niveaux.isNotEmpty)
+          BulkImportSheetData(
+            name: 'Niveaux',
+            headers: const ['Code Niveau', 'Nom du Niveau'],
+            rows: meta.niveaux
+                .map((n) => [
+                      n['code']?.toString() ?? '',
+                      formatNiveauFullName(
+                        n['name']?.toString(),
+                        code: n['code']?.toString(),
+                      ),
+                    ])
+                .toList(),
+          ),
+        if (meta.classes.isNotEmpty)
+          BulkImportSheetData(
+            name: 'Classes',
+            headers: const ['Classe', 'Niveau'],
+            rows: meta.classes.map((c) {
+              final niv = c['niveaux'] as Map<String, dynamic>?;
+              return [
+                c['name']?.toString() ?? '',
+                niv?['code']?.toString() ?? niv?['name']?.toString() ?? '',
+              ];
+            }).toList(),
+          ),
       ],
+    );
+  }
+
+  Future<void> _downloadCsvTemplate() async {
+    final meta = await _loadTemplateMetadata();
+    final exampleRows = _buildExampleRows(meta.subjects, meta.niveaux, meta.classes);
+    await AdminBulkImportView.saveCsvTemplate(
+      fileName: 'modele_import_professeurs.csv',
+      headers: templateHeaders,
+      rows: exampleRows,
     );
   }
 
@@ -168,10 +379,10 @@ class TeachersBulkImportView extends StatelessWidget {
     final g = raw.trim().toLowerCase();
     if (g.isEmpty) return null;
     if (g == 'm' || g == 'h' || g == 'male' || g == 'homme' || g == 'masculin') {
-      return 'male';
+      return 'M';
     }
     if (g == 'f' || g == 'female' || g == 'femme' || g == 'féminin' || g == 'feminin') {
-      return 'female';
+      return 'F';
     }
     return null;
   }
@@ -185,22 +396,75 @@ class TeachersBulkImportView extends StatelessWidget {
       throw Exception('Impossible de déterminer l\'établissement actuel.');
     }
 
-    onStatus('Chargement des matières...');
-    final subjectsResp = await Supabase.instance.client
-        .from('subjects')
-        .select('id, code, name')
-        .eq('school_id', schoolId)
-        .eq('is_active', true);
-    final subjects = List<Map<String, dynamic>>.from(subjectsResp as List);
+    onStatus('Chargement des matières, niveaux et classes...');
+    final supabase = Supabase.instance.client;
+    final metaFutures = await Future.wait<dynamic>([
+      supabase
+          .from('subjects')
+          .select('id, code, name, name_ar, name_en')
+          .eq('school_id', schoolId)
+          .eq('is_active', true),
+      supabase
+          .from('niveaux')
+          .select('id, code, name')
+          .order('display_order'),
+      supabase
+          .from('classes')
+          .select('id, name, niveau_id')
+          .eq('school_id', schoolId)
+          .eq('is_active', true),
+      SchoolNiveauxScope.loadSignal(supabase, schoolId),
+    ]);
+
+    final subjects = List<Map<String, dynamic>>.from(metaFutures[0] as List);
+    final rawNiveaux = List<Map<String, dynamic>>.from(metaFutures[1] as List);
+    final classes = List<Map<String, dynamic>>.from(metaFutures[2] as List);
+    final signal = metaFutures[3] as SchoolNiveauxSignal;
+    final scopedNiveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal);
 
     final subjectIdByLookup = <String, String>{};
     for (final s in subjects) {
       final id = s['id']?.toString() ?? '';
-      final code = _BulkTenantHelper.normalize(s['code']?.toString() ?? '');
-      final name = _BulkTenantHelper.normalize(s['name']?.toString() ?? '');
-      if (id.isNotEmpty) {
-        if (code.isNotEmpty) subjectIdByLookup[code] = id;
-        if (name.isNotEmpty) subjectIdByLookup[name] = id;
+      if (id.isEmpty) continue;
+      for (final rawKey in [
+        s['code']?.toString(),
+        s['name']?.toString(),
+        s['name_ar']?.toString(),
+        s['name_en']?.toString(),
+      ]) {
+        final key = _BulkTenantHelper.normalize(rawKey ?? '');
+        if (key.isNotEmpty) subjectIdByLookup[key] = id;
+      }
+    }
+
+    final niveauIdByLookup = <String, String>{};
+    for (final n in scopedNiveaux) {
+      final id = n['id']?.toString() ?? '';
+      final code = n['code']?.toString() ?? '';
+      final name = n['name']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      if (code.isNotEmpty) {
+        niveauIdByLookup[_BulkTenantHelper.normalize(code)] = id;
+        final shortLabel = formatNiveauCodeShort(code);
+        if (shortLabel != null && shortLabel.isNotEmpty) {
+          niveauIdByLookup[_BulkTenantHelper.normalize(shortLabel)] = id;
+        }
+      }
+      if (name.isNotEmpty) {
+        niveauIdByLookup[_BulkTenantHelper.normalize(name)] = id;
+        niveauIdByLookup[
+          _BulkTenantHelper.normalize(formatNiveauFullName(name, code: code))
+        ] = id;
+      }
+    }
+
+    final classByLookup = <String, Map<String, dynamic>>{};
+    for (final c in classes) {
+      final id = c['id']?.toString() ?? '';
+      final name = _BulkTenantHelper.normalize(c['name']?.toString() ?? '');
+      if (id.isNotEmpty && name.isNotEmpty) {
+        classByLookup[name] = c;
+        classByLookup[name.replaceAll(RegExp(r'[\s\-_]'), '')] = c;
       }
     }
 
@@ -216,6 +480,9 @@ class TeachersBulkImportView extends StatelessWidget {
       final phone = item['phone']?.trim() ?? '';
       final gender = _normalizeTeacherGender(item['gender'] ?? '');
       final subjectRaw = item['subject']?.trim() ?? '';
+      final niveauxRaw = item['niveaux']?.trim() ?? '';
+      final classesRaw = item['classes']?.trim() ?? '';
+      final visibleInApp = parseVisibleFlag(item['visibleInStudentApp'] ?? 'Oui');
 
       onStatus('Création ${i + 1}/${items.length} : $fullName...');
 
@@ -227,15 +494,18 @@ class TeachersBulkImportView extends StatelessWidget {
           fullName: fullName,
           role: 'teacher',
           phone: phone.isEmpty ? null : phone,
+          gender: gender,
           schoolId: schoolId,
+          visibleInStudentApp: visibleInApp,
         );
 
         final newTeacherId = (createResult['user'] as Map)['id'] as String;
 
-        // Update optional gender & initial_password on users row
+        // Update optional gender, visible_in_student_app & initial_password on users row
         try {
           final updates = <String, dynamic>{
             'initial_password': password,
+            'visible_in_student_app': visibleInApp,
             if (gender != null) 'gender': gender,
           };
           await SupabaseConfig.adminClient
@@ -244,24 +514,96 @@ class TeachersBulkImportView extends StatelessWidget {
               .eq('id', newTeacherId);
         } catch (_) {}
 
-        // Optional subject assignment
+        // Resolve subjects
+        final matchedSubjectIds = <String>[];
+        final unknownSubjects = <String>[];
         if (subjectRaw.isNotEmpty) {
           final parts = subjectRaw
-              .split(RegExp(r'[,;/|]'))
+              .split(RegExp(r'[,;|/+]'))
               .map((p) => p.trim())
               .where((p) => p.isNotEmpty);
           for (final part in parts) {
             final subId = subjectIdByLookup[_BulkTenantHelper.normalize(part)];
             if (subId != null) {
-              await SupabaseConfig.adminClient
-                  .from('teacher_assignments')
-                  .insert({
+              if (!matchedSubjectIds.contains(subId)) matchedSubjectIds.add(subId);
+            } else {
+              unknownSubjects.add(part);
+            }
+          }
+        }
+        if (unknownSubjects.isNotEmpty) {
+          errors.add(
+            '$email : Matière(s) introuvable(s) dans cet établissement (${unknownSubjects.join(', ')})',
+          );
+        }
+
+        // Resolve optional niveaux & classes
+        final matchedNiveauIds = <String>[];
+        if (niveauxRaw.isNotEmpty) {
+          final parts = niveauxRaw
+              .split(RegExp(r'[,;|/]'))
+              .map((p) => p.trim())
+              .where((p) => p.isNotEmpty);
+          for (final part in parts) {
+            final nId = niveauIdByLookup[_BulkTenantHelper.normalize(part)];
+            if (nId != null && !matchedNiveauIds.contains(nId)) {
+              matchedNiveauIds.add(nId);
+            }
+          }
+        }
+
+        final matchedClasses = <Map<String, dynamic>>[];
+        if (classesRaw.isNotEmpty) {
+          final parts = classesRaw
+              .split(RegExp(r'[,;|]'))
+              .map((p) => p.trim())
+              .where((p) => p.isNotEmpty);
+          for (final part in parts) {
+            final norm = _BulkTenantHelper.normalize(part);
+            final cls = classByLookup[norm] ??
+                classByLookup[norm.replaceAll(RegExp(r'[\s\-_]'), '')];
+            if (cls != null) {
+              matchedClasses.add(cls);
+            }
+          }
+        }
+
+        // Insert teacher assignments for all matched subjects
+        if (matchedSubjectIds.isNotEmpty) {
+          final rows = <Map<String, dynamic>>[];
+          for (final subId in matchedSubjectIds) {
+            if (matchedClasses.isNotEmpty) {
+              for (final cls in matchedClasses) {
+                rows.add({
+                  'school_id': schoolId,
+                  'teacher_id': newTeacherId,
+                  'subject_id': subId,
+                  'niveau_id': cls['niveau_id'],
+                  'class_id': cls['id'],
+                  'is_active': true,
+                });
+              }
+            } else if (matchedNiveauIds.isNotEmpty) {
+              for (final nId in matchedNiveauIds) {
+                rows.add({
+                  'school_id': schoolId,
+                  'teacher_id': newTeacherId,
+                  'subject_id': subId,
+                  'niveau_id': nId,
+                  'is_active': true,
+                });
+              }
+            } else {
+              rows.add({
                 'school_id': schoolId,
                 'teacher_id': newTeacherId,
                 'subject_id': subId,
                 'is_active': true,
               });
             }
+          }
+          if (rows.isNotEmpty) {
+            await SupabaseConfig.adminClient.from('teacher_assignments').insert(rows);
           }
         }
 
@@ -292,12 +634,13 @@ class TeachersBulkImportView extends StatelessWidget {
   Widget build(BuildContext context) {
     return AdminBulkImportView(
       subtitle:
-          'Ajoutez plusieurs professeurs simultanément depuis un fichier Excel (.xlsx) ou CSV',
+          'Ajoutez plusieurs professeurs simultanément depuis un fichier Excel (.xlsx) ou CSV (.csv)',
       itemSingularLabel: 'professeur',
       itemPluralLabel: 'professeurs',
       onBack: onBack,
       showCredentialsSection: true,
       credentialsExportPrefix: 'identifiants_professeurs',
+      credentialsExtraHeader: 'Matières',
       requiredColumns: const [
         BulkImportColumnSpec(
           label: 'Nom complet',
@@ -315,12 +658,17 @@ class TeachersBulkImportView extends StatelessWidget {
           isRequired: false,
         ),
         BulkImportColumnSpec(
-          label: 'Genre',
+          label: 'Matières',
+          badge: 'MULTI (ex: Math, Phys)',
+          isRequired: false,
+        ),
+        BulkImportColumnSpec(
+          label: 'Niveaux / Classes',
           badge: 'OPTIONNEL',
           isRequired: false,
         ),
         BulkImportColumnSpec(
-          label: 'Matière',
+          label: 'App Élève / Genre',
           badge: 'OPTIONNEL',
           isRequired: false,
         ),
@@ -329,56 +677,55 @@ class TeachersBulkImportView extends StatelessWidget {
         'Nom complet',
         'Email',
         'Téléphone',
+        'Matières',
+        'Niveaux',
+        'Classes',
+        'App Élève',
         'Genre',
-        'Matière',
       ],
       previewRows: const [
         [
           'Karim Mansouri',
           'karim.mansouri@ecole.tn',
           '+216 55 111 222',
+          'Mathématiques, Physique',
+          '4P',
+          '4ème A',
+          'Oui',
           'M',
-          'Mathématiques',
         ],
         [
           'Salma Gharbi',
           'salma.gharbi@ecole.tn',
           '+216 22 333 444',
+          'Français',
+          '3P',
+          '3ème B',
+          'Oui',
           'F',
-          'Sciences Physiques',
         ],
       ],
       onDownloadTemplate: _downloadTemplate,
-      parseCells: (cells) {
-        if (cells.length < 2) return null;
-        final fullName = cells[0].trim();
-        final email = cells[1].trim();
-        if (fullName.isEmpty || email.isEmpty) return null;
-        if (_BulkTenantHelper.isHeaderValue(
-          fullName,
-          const ['nom complet', 'nom', 'full name'],
-        )) {
-          return null;
-        }
-        return {
-          'fullName': fullName,
-          'email': email,
-          'phone': cells.length > 2 ? cells[2].trim() : '',
-          'gender': cells.length > 3 ? cells[3].trim().toUpperCase() : '',
-          'subject': cells.length > 4 ? cells[4].trim() : '',
-        };
-      },
+      onDownloadCsvTemplate: _downloadCsvTemplate,
+      parseCells: (_) => null,
+      parseTable: parseTeacherRows,
       itemTitleBuilder: (item) => item['fullName'] ?? '',
       itemSubtitleBuilder: (item) => item['email'] ?? '',
       itemMetaBuilder: (item) {
-        final subject = item['subject'] ?? '';
-        final phone = item['phone'] ?? '';
-        if (subject.isNotEmpty && phone.isNotEmpty) {
-          return 'Matière: $subject • Tél: $phone';
+        final parts = <String>[];
+        if ((item['subject'] ?? '').isNotEmpty) {
+          parts.add('Matières: ${item['subject']}');
         }
-        if (subject.isNotEmpty) return 'Matière: $subject';
-        if (phone.isNotEmpty) return 'Tél: $phone';
-        return null;
+        if ((item['niveaux'] ?? '').isNotEmpty) {
+          parts.add('Niveaux: ${item['niveaux']}');
+        }
+        if ((item['classes'] ?? '').isNotEmpty) {
+          parts.add('Classes: ${item['classes']}');
+        }
+        if ((item['phone'] ?? '').isNotEmpty) {
+          parts.add('Tél: ${item['phone']}');
+        }
+        return parts.isEmpty ? null : parts.join(' • ');
       },
       itemBadgeBuilder: (_) => 'Professeur',
       itemIconBuilder: (item) =>

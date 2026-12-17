@@ -12,11 +12,14 @@ interface RequestBody {
     | "create_user"
     | "delete_user"
     | "reset_password"
+    | "update_user_email"
     | "bulk_delete_users"
     | "set_account_status"
     | "approve_password_reset"
-    | "toggle_archive";
+    | "toggle_archive"
+    | "set_teacher_visibility";
   email?: string;
+  new_email?: string;
   password?: string;
   role?: string;
   full_name?: string;
@@ -39,6 +42,7 @@ interface RequestBody {
   force_password_change?: boolean;
   account_status?: "active" | "paused_unpaid";
   is_active?: boolean;
+  visible_in_student_app?: boolean;
   request_id?: string;
   admin_notes?: string;
 }
@@ -58,6 +62,35 @@ function slugify(value: string, fallback = "school"): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return cleaned || fallback;
+}
+
+async function assertCanManageTarget(
+  adminClient: ReturnType<typeof createClient>,
+  callerUserId: string,
+  callerSchoolId: string | null,
+  isSuperAdmin: boolean,
+  action: string,
+  targetUser: { id: string; school_id: string | null; role?: string | null },
+  appSurface: string,
+): Promise<Response | null> {
+  if (isSuperAdmin) return null;
+  if (targetUser.role === "super_admin" || targetUser.school_id !== callerSchoolId) {
+    await adminClient.from("security_events").insert({
+      user_id: callerUserId,
+      school_id: callerSchoolId,
+      event_type: targetUser.role === "super_admin" ? "privilege_escalation" : "cross_tenant_probing",
+      severity: "critical",
+      app_surface: appSurface,
+      details: { action, target_user_id: targetUser.id, target_role: targetUser.role ?? null },
+    });
+    return new Response(
+      JSON.stringify({
+        error: `Forbidden: Cannot perform ${action} on another school or elevated account`,
+      }),
+      { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+  return null;
 }
 
 serve(async (req) => {
@@ -133,7 +166,28 @@ serve(async (req) => {
     // ------------------------------------------------------------------------
     if (action === "create_user") {
       const fullName = body.full_name?.trim();
-      const role = body.role || "student";
+      const role = (body.role || "student").trim().toLowerCase();
+      const validRoles = ["super_admin", "owner", "admin", "staff", "teacher", "student"];
+      if (!validRoles.includes(role)) {
+        return new Response(
+          JSON.stringify({ error: `Invalid role: ${role}` }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      if (!isSuperAdmin && (role === "super_admin" || role === "owner")) {
+        await adminClient.from("security_events").insert({
+          user_id: callerUser.id,
+          school_id: callerProfile.school_id,
+          event_type: "privilege_escalation",
+          severity: "critical",
+          app_surface: req.headers.get("x-app-surface") ?? "unknown",
+          details: { action: "create_user", attempted_role: role, caller_role: callerProfile.role },
+        });
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Only platform super administrators can assign elevated roles" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
       const password = body.password || generateSecurePassword();
 
       if (!fullName) {
@@ -248,8 +302,10 @@ serve(async (req) => {
         gender: body.gender || null,
         nationality: body.nationality || null,
         initial_password: password,
+        is_active: body.is_active ?? true,
         account_status: body.account_status || "active",
         force_password_change: forcePasswordChange,
+        visible_in_student_app: body.visible_in_student_app ?? true,
       });
 
       if (userInsertError) {
@@ -327,10 +383,10 @@ serve(async (req) => {
         );
       }
 
-      // Verify target belongs to caller's school
+      // Verify target belongs to caller's school and is not a super_admin
       const { data: targetUser } = await adminClient
         .from("users")
-        .select("id, school_id, email, full_name")
+        .select("id, school_id, email, full_name, role")
         .eq("id", targetUserId)
         .maybeSingle();
 
@@ -341,12 +397,16 @@ serve(async (req) => {
         );
       }
 
-      if (!isSuperAdmin && targetUser.school_id !== callerProfile.school_id) {
-        return new Response(
-          JSON.stringify({ error: "Forbidden: Cannot delete user from another school" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+      const denied = await assertCanManageTarget(
+        adminClient,
+        callerUser.id,
+        callerProfile.school_id,
+        isSuperAdmin,
+        "delete_user",
+        targetUser,
+        req.headers.get("x-app-surface") ?? "unknown",
+      );
+      if (denied) return denied;
 
       // Delete from auth & DB
       await adminClient.auth.admin.deleteUser(targetUserId);
@@ -383,7 +443,7 @@ serve(async (req) => {
 
       const { data: targetUser } = await adminClient
         .from("users")
-        .select("id, school_id")
+        .select("id, school_id, role")
         .eq("id", targetUserId)
         .maybeSingle();
 
@@ -394,18 +454,29 @@ serve(async (req) => {
         );
       }
 
-      if (!isSuperAdmin && targetUser.school_id !== callerProfile.school_id) {
-        return new Response(
-          JSON.stringify({ error: "Forbidden: Cannot reset password for user in another school" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+      const denied = await assertCanManageTarget(
+        adminClient,
+        callerUser.id,
+        callerProfile.school_id,
+        isSuperAdmin,
+        "reset_password",
+        targetUser,
+        req.headers.get("x-app-surface") ?? "unknown",
+      );
+      if (denied) return denied;
 
       const newPassword = body.new_password || generateSecurePassword();
 
-      await adminClient.auth.admin.updateUserById(targetUserId, {
+      const { error: authUpdErr } = await adminClient.auth.admin.updateUserById(targetUserId, {
         password: newPassword,
       });
+
+      if (authUpdErr) {
+        return new Response(
+          JSON.stringify({ error: authUpdErr.message || "Failed to update auth password" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
 
       await adminClient
         .from("users")
@@ -431,6 +502,113 @@ serve(async (req) => {
     }
 
     // ------------------------------------------------------------------------
+    // ACTION: UPDATE USER EMAIL (keeps auth.users and public.users in sync)
+    // ------------------------------------------------------------------------
+    if (action === "update_user_email") {
+      const targetUserId = body.user_id;
+      const newEmail = (body.new_email ?? body.email ?? "").trim().toLowerCase();
+      if (!targetUserId || !newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) {
+        return new Response(
+          JSON.stringify({ error: "Valid user_id and new_email are required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: targetUser } = await adminClient
+        .from("users")
+        .select("id, school_id, email, role")
+        .eq("id", targetUserId)
+        .maybeSingle();
+
+      if (!targetUser) {
+        return new Response(
+          JSON.stringify({ error: "User not found" }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const denied = await assertCanManageTarget(
+        adminClient,
+        callerUser.id,
+        callerProfile.school_id,
+        isSuperAdmin,
+        "update_user_email",
+        targetUser,
+        req.headers.get("x-app-surface") ?? "unknown",
+      );
+      if (denied) return denied;
+
+      const { data: existingGlobal } = await adminClient
+        .from("users")
+        .select("id")
+        .ilike("email", newEmail)
+        .neq("id", targetUserId)
+        .maybeSingle();
+
+      if (existingGlobal) {
+        return new Response(
+          JSON.stringify({ error: "This email is already registered in the system." }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { error: authUpdErr } = await adminClient.auth.admin.updateUserById(targetUserId, {
+        email: newEmail,
+        email_confirm: true,
+      });
+
+      if (authUpdErr) {
+        const msg = (authUpdErr.message || "").toLowerCase();
+        const isDuplicate = msg.includes("already") || msg.includes("registered") || msg.includes("exists");
+        return new Response(
+          JSON.stringify({
+            error: isDuplicate
+              ? "This email is already registered in the system."
+              : (authUpdErr.message || "Failed to update auth email"),
+          }),
+          { status: isDuplicate ? 409 : 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { error: profileUpdErr } = await adminClient
+        .from("users")
+        .update({
+          email: newEmail,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", targetUserId);
+
+      if (profileUpdErr) {
+        if (targetUser.email) {
+          await adminClient.auth.admin.updateUserById(targetUserId, {
+            email: targetUser.email,
+            email_confirm: true,
+          });
+        }
+        return new Response(
+          JSON.stringify({ error: "Failed to update user record", details: profileUpdErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      await adminClient.from("audit_logs").insert({
+        school_id: targetUser.school_id,
+        actor_id: callerUser.id,
+        actor_role: callerProfile.role,
+        action: "update_user_email",
+        target_table: "users",
+        target_id: targetUserId,
+        old_data: { email: targetUser.email },
+        new_data: { email: newEmail },
+      });
+
+      return new Response(
+        JSON.stringify({ success: true, email: newEmail }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // ------------------------------------------------------------------------
     // ACTION: BULK DELETE USERS
     // ------------------------------------------------------------------------
     if (action === "bulk_delete_users") {
@@ -442,11 +620,25 @@ serve(async (req) => {
         try {
           const { data: target } = await adminClient
             .from("users")
-            .select("id, school_id")
+            .select("id, school_id, role")
             .eq("id", id)
             .maybeSingle();
 
-          if (!target || (!isSuperAdmin && target.school_id !== callerProfile.school_id)) {
+          if (!target) {
+            failed++;
+            continue;
+          }
+
+          const denied = await assertCanManageTarget(
+            adminClient,
+            callerUser.id,
+            callerProfile.school_id,
+            isSuperAdmin,
+            "bulk_delete_users",
+            target,
+            req.headers.get("x-app-surface") ?? "unknown",
+          );
+          if (denied) {
             failed++;
             continue;
           }
@@ -480,7 +672,7 @@ serve(async (req) => {
 
       const { data: targetUser } = await adminClient
         .from("users")
-        .select("id, school_id, account_status")
+        .select("id, school_id, account_status, role")
         .eq("id", targetUserId)
         .maybeSingle();
 
@@ -491,12 +683,16 @@ serve(async (req) => {
         );
       }
 
-      if (!isSuperAdmin && targetUser.school_id !== callerProfile.school_id) {
-        return new Response(
-          JSON.stringify({ error: "Forbidden: Cannot update account status for user in another school" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+      const denied = await assertCanManageTarget(
+        adminClient,
+        callerUser.id,
+        callerProfile.school_id,
+        isSuperAdmin,
+        "set_account_status",
+        targetUser,
+        req.headers.get("x-app-surface") ?? "unknown",
+      );
+      if (denied) return denied;
 
       await adminClient
         .from("users")
@@ -533,6 +729,40 @@ serve(async (req) => {
         );
       }
 
+      if (!isSuperAdmin) {
+        const { data: targets, error: lookupErr } = await adminClient
+          .from("users")
+          .select("id, school_id, role")
+          .in("id", targetUserIds);
+
+        if (lookupErr) {
+          return new Response(
+            JSON.stringify({ error: lookupErr.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const list = targets ?? [];
+        const hasUnauthorized =
+          list.length !== targetUserIds.length ||
+          list.some((t) => t.role === "super_admin" || t.school_id !== callerProfile.school_id);
+
+        if (hasUnauthorized) {
+          await adminClient.from("security_events").insert({
+            user_id: callerUser.id,
+            school_id: callerProfile.school_id,
+            event_type: "cross_tenant_probing",
+            severity: "critical",
+            app_surface: req.headers.get("x-app-surface") ?? "unknown",
+            details: { action: "toggle_archive", target_user_ids: targetUserIds },
+          });
+          return new Response(
+            JSON.stringify({ error: "Forbidden: Cannot alter archive status for users outside your school or elevated accounts" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      }
+
       const { data: result, error: rpcError } = await adminClient.rpc("toggle_user_active_status", {
         p_user_ids: targetUserIds,
         p_is_active: isActive,
@@ -547,6 +777,85 @@ serve(async (req) => {
 
       return new Response(
         JSON.stringify({ success: true, is_active: isActive, result }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // ACTION: SET TEACHER VISIBILITY IN STUDENT APP
+    // ------------------------------------------------------------------------
+    if (action === "set_teacher_visibility") {
+      const targetUserIds = body.user_ids || (body.user_id ? [body.user_id] : []);
+      const visibleInStudentApp = body.visible_in_student_app ?? true;
+      if (targetUserIds.length === 0) {
+        return new Response(
+          JSON.stringify({ error: "user_id or user_ids is required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      if (!isSuperAdmin) {
+        const { data: targets, error: lookupErr } = await adminClient
+          .from("users")
+          .select("id, school_id, role")
+          .in("id", targetUserIds);
+
+        if (lookupErr) {
+          return new Response(
+            JSON.stringify({ error: lookupErr.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const list = targets ?? [];
+        const hasUnauthorized =
+          list.length !== targetUserIds.length ||
+          list.some((t) => t.role === "super_admin" || t.school_id !== callerProfile.school_id);
+
+        if (hasUnauthorized) {
+          await adminClient.from("security_events").insert({
+            user_id: callerUser.id,
+            school_id: callerProfile.school_id,
+            event_type: "cross_tenant_probing",
+            severity: "critical",
+            app_surface: req.headers.get("x-app-surface") ?? "unknown",
+            details: { action: "set_teacher_visibility", target_user_ids: targetUserIds },
+          });
+          return new Response(
+            JSON.stringify({ error: "Forbidden: Cannot alter visibility for users outside your school or elevated accounts" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      }
+
+      const { error: updErr } = await adminClient
+        .from("users")
+        .update({
+          visible_in_student_app: visibleInStudentApp,
+          updated_at: new Date().toISOString(),
+        })
+        .in("id", targetUserIds)
+        .eq("role", "teacher");
+
+      if (updErr) {
+        return new Response(
+          JSON.stringify({ error: updErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      await adminClient.from("audit_logs").insert({
+        school_id: callerProfile.school_id,
+        actor_id: callerUser.id,
+        actor_role: callerProfile.role,
+        action: "set_teacher_visibility",
+        target_table: "users",
+        target_id: targetUserIds[0],
+        new_data: { user_ids: targetUserIds, visible_in_student_app: visibleInStudentApp },
+      });
+
+      return new Response(
+        JSON.stringify({ success: true, visible_in_student_app: visibleInStudentApp }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -583,7 +892,7 @@ serve(async (req) => {
 
       const { data: targetUser } = await adminClient
         .from("users")
-        .select("id, school_id")
+        .select("id, school_id, role")
         .eq("id", resolvedUserId)
         .maybeSingle();
 
@@ -594,12 +903,16 @@ serve(async (req) => {
         );
       }
 
-      if (!isSuperAdmin && targetUser.school_id !== callerProfile.school_id) {
-        return new Response(
-          JSON.stringify({ error: "Forbidden: Cannot approve request for user in another school" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+      const denied = await assertCanManageTarget(
+        adminClient,
+        callerUser.id,
+        callerProfile.school_id,
+        isSuperAdmin,
+        "approve_password_reset",
+        targetUser,
+        req.headers.get("x-app-surface") ?? "unknown",
+      );
+      if (denied) return denied;
 
       const newPassword = body.new_password?.trim() || generateSecurePassword();
 

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
+import 'auth_provider.dart';
 
 class GradeModel {
   final String id;
@@ -57,7 +58,13 @@ class GradesState {
 
 class GradesNotifier extends AsyncNotifier<GradesState> {
   @override
-  Future<GradesState> build() async => _load();
+  Future<GradesState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return GradesState();
+    }
+    return _load();
+  }
 
   Future<GradesState> _load() async {
     final supabase = SupabaseConfig.client;

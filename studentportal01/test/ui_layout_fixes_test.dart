@@ -14,6 +14,7 @@ import 'package:student_portal/presentation/providers/avatar_provider.dart';
 import 'package:student_portal/presentation/providers/locale_provider.dart';
 import 'package:student_portal/presentation/providers/school_provider.dart';
 import 'package:student_portal/presentation/providers/student_context_provider.dart';
+import 'package:student_portal/presentation/screens/about/about_screen.dart';
 import 'package:student_portal/presentation/screens/documents/documents_screen.dart';
 import 'package:student_portal/presentation/screens/profile/profile_screen.dart';
 import 'package:student_portal/presentation/screens/settings/settings_screen.dart';
@@ -328,6 +329,69 @@ void main() {
     expect(find.text('Absences & Late'), findsNothing);
     expect(find.text('Language'), findsOneWidget);
     expect(find.text('Security & Access'), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Privacy Policy'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('https://talim-legal.vercel.app/privacy'), findsOneWidget);
+    expect(find.text('View online'), findsOneWidget);
+  });
+
+  testWidgets('AboutScreen exposes clickable Vercel legal links including Privacy Policy', (tester) async {
+    final launchedUrls = <String>[];
+    const urlChannel = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(urlChannel, (call) async {
+      final url = call.arguments?['url']?.toString();
+      if (url != null) launchedUrls.add(url);
+      if (call.method == 'canLaunch') return true;
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(urlChannel, null));
+
+    expect(
+      AboutScreen.buildLegalUrl('/privacy', 'en'),
+      'https://talim-legal.vercel.app/privacy?lang=en',
+    );
+    expect(
+      AboutScreen.buildLegalUrl('/privacy', 'fr'),
+      'https://talim-legal.vercel.app/privacy?lang=fr',
+    );
+    expect(
+      AboutScreen.buildLegalUrl('/terms', 'ar'),
+      'https://talim-legal.vercel.app/terms?lang=ar',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          schoolProvider.overrideWith((_) async => null),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const AboutScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.text('Terms of Use'), findsOneWidget);
+    expect(find.text('Account & Data Deletion'), findsOneWidget);
+
+    await tester.tap(find.text('Privacy Policy'));
+    await tester.pumpAndSettle();
+    expect(
+      launchedUrls,
+      contains('https://talim-legal.vercel.app/privacy?lang=en'),
+    );
   });
 }
 

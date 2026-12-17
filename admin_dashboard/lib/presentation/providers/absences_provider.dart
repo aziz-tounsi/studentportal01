@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
 import '../../data/models/class_model.dart';
+import 'auth_provider.dart';
 
 /// Represents a single absence record
 class AbsenceModel {
@@ -521,7 +522,19 @@ class AbsencesState {
 
 class AbsencesNotifier extends AsyncNotifier<AbsencesState> {
   @override
-  Future<AbsencesState> build() async => _load();
+  Future<AbsencesState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return AbsencesState(
+        absences: [],
+        classes: [],
+        subjectOfferings: [],
+        students: [],
+        timetableSlots: [],
+      );
+    }
+    return _load();
+  }
 
   Future<AbsencesState> _load() async {
     try {

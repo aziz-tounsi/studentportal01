@@ -28,6 +28,7 @@ class UserManagementService {
     String? schoolId,
     bool? forcePasswordChange,
     String accountStatus = 'active',
+    bool visibleInStudentApp = true,
   }) async {
     try {
       final response = await _client.functions.invoke(
@@ -53,6 +54,7 @@ class UserManagementService {
           if (forcePasswordChange != null)
             'force_password_change': forcePasswordChange,
           'account_status': accountStatus,
+          'visible_in_student_app': visibleInStudentApp,
         },
       );
 
@@ -131,6 +133,7 @@ class UserManagementService {
           'initial_password': password,
           'account_status': accountStatus,
           'force_password_change': shouldForcePwd,
+          'visible_in_student_app': visibleInStudentApp,
         });
 
         if (role == 'student' && classId != null && academicYearId != null) {
@@ -278,6 +281,51 @@ class UserManagementService {
     }
   }
 
+  /// Toggles whether a teacher is visible to students in the mobile app.
+  static Future<bool> setTeacherVisibility({
+    required List<String> userIds,
+    required bool visibleInStudentApp,
+  }) async {
+    try {
+      final response = await _client.functions.invoke(
+        'manage-users',
+        body: {
+          'action': 'set_teacher_visibility',
+          'user_ids': userIds,
+          'visible_in_student_app': visibleInStudentApp,
+        },
+      );
+      if (response.status == 200 && response.data?['success'] == true) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('UserManagementService.setTeacherVisibility Edge Function warning: $e');
+    }
+
+    try {
+      await _client.from('users').update({
+        'visible_in_student_app': visibleInStudentApp,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).inFilter('id', userIds);
+      return true;
+    } catch (e) {
+      debugPrint('UserManagementService.setTeacherVisibility fallback warning: $e');
+    }
+
+    if (SupabaseConfig.serviceRoleKey.isNotEmpty) {
+      try {
+        await SupabaseConfig.adminClient.from('users').update({
+          'visible_in_student_app': visibleInStudentApp,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).inFilter('id', userIds);
+        return true;
+      } catch (e) {
+        debugPrint('UserManagementService.setTeacherVisibility admin fallback error: $e');
+      }
+    }
+    return false;
+  }
+
   /// Deletes a user by ID
   static Future<bool> deleteUser(String userId) async {
     try {
@@ -363,13 +411,16 @@ class UserManagementService {
     } catch (e) {
       int deleted = 0;
       int failed = 0;
-      for (final id in userIds) {
-        try {
-          await deleteUser(id);
-          deleted++;
-        } catch (_) {
-          failed++;
-        }
+      for (int i = 0; i < userIds.length; i += 8) {
+        final chunk = userIds.sublist(i, (i + 8).clamp(0, userIds.length));
+        await Future.wait(chunk.map((id) async {
+          try {
+            await deleteUser(id);
+            deleted++;
+          } catch (_) {
+            failed++;
+          }
+        }));
       }
       return {'deleted': deleted, 'failed': failed};
     }

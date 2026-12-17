@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
+import 'auth_provider.dart';
 
 // =====================================================
 // ENHANCED SUGGESTION MODEL WITH FILTERS
@@ -482,7 +483,13 @@ class SuggestionsState {
 
 class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
   @override
-  Future<SuggestionsState> build() async => _load();
+  Future<SuggestionsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return SuggestionsState();
+    }
+    return _load();
+  }
 
   Future<SuggestionsState> _load() async {
     final supabase = SupabaseConfig.client;

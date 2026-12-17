@@ -12,6 +12,8 @@ class TimetableSlotModel {
   
   // Joined data
   final String? subjectName;
+  final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectCode;
 
   final String? teacherPhotoUrl;
@@ -29,12 +31,38 @@ class TimetableSlotModel {
     required this.sessionType,
     required this.createdAt,
     this.subjectName,
+    this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectCode,
   });
+
+  /// Returns localized subject name based on active language code ('fr', 'ar', 'en').
+  String localizedSubjectName(String lang, {String fallback = ''}) {
+    final code = lang.toLowerCase();
+    if (code == 'ar' &&
+        subjectNameAr != null &&
+        subjectNameAr!.trim().isNotEmpty) {
+      return subjectNameAr!.trim();
+    }
+    if (code == 'en' &&
+        subjectNameEn != null &&
+        subjectNameEn!.trim().isNotEmpty) {
+      return subjectNameEn!.trim();
+    }
+    if (subjectName != null && subjectName!.trim().isNotEmpty) {
+      return subjectName!.trim();
+    }
+    if (subjectCode != null && subjectCode!.trim().isNotEmpty) {
+      return subjectCode!.trim();
+    }
+    return fallback;
+  }
 
   factory TimetableSlotModel.fromJson(Map<String, dynamic> json) {
     // Extract subject info from nested structure
     String? subjectName;
+    String? subjectNameAr;
+    String? subjectNameEn;
     String? subjectCode;
     
     if (json['subject_offerings'] != null) {
@@ -42,6 +70,8 @@ class TimetableSlotModel {
       if (offering['subjects'] != null) {
         final subject = offering['subjects'] as Map<String, dynamic>;
         subjectName = subject['name'] as String?;
+        subjectNameAr = subject['name_ar'] as String?;
+        subjectNameEn = subject['name_en'] as String?;
         subjectCode = subject['code'] as String?;
       }
     }
@@ -59,6 +89,8 @@ class TimetableSlotModel {
       sessionType: json['session_type'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
       subjectName: (json['subject_name'] as String?) ?? subjectName,
+      subjectNameAr: (json['subject_name_ar'] as String?) ?? subjectNameAr,
+      subjectNameEn: (json['subject_name_en'] as String?) ?? subjectNameEn,
       subjectCode: (json['subject_code'] as String?) ?? subjectCode,
     );
   }
@@ -77,6 +109,8 @@ class TimetableSlotModel {
       'session_type': sessionType,
       'created_at': createdAt.toIso8601String(),
       'subject_name': subjectName,
+      'subject_name_ar': subjectNameAr,
+      'subject_name_en': subjectNameEn,
       'subject_code': subjectCode,
     };
   }

@@ -5,8 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
+import '../../core/utils/niveau_helper.dart';
+import '../../core/utils/school_niveaux_scope.dart';
 import '../../models/announcement_model.dart';
 import '../../repositories/announcement_repository.dart';
+import 'auth_provider.dart';
 
 class AnnouncementModel {
   final String id;
@@ -175,6 +178,36 @@ class AnnouncementsState {
     announcements: announcements ?? this.announcements,
     searchQuery: searchQuery ?? this.searchQuery,
   );
+
+  /// Sorts announcements identically regardless of `isPinned` so pinned
+  /// items behave as normal announcements in the Admin Dashboard lists.
+  static void sortAnnouncements(List<AnnouncementModel> list, String sortKey) {
+    list.sort((a, b) {
+      final int cmp;
+      switch (sortKey) {
+        case 'date_asc':
+          cmp = a.createdAt.compareTo(b.createdAt);
+          break;
+        case 'title_asc':
+          cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          break;
+        case 'title_desc':
+          cmp = b.title.toLowerCase().compareTo(a.title.toLowerCase());
+          break;
+        case 'type_asc':
+          cmp = a.announcementType.compareTo(b.announcementType);
+          break;
+        case 'date_desc':
+        default:
+          cmp = b.createdAt.compareTo(a.createdAt);
+          break;
+      }
+      if (cmp != 0) return cmp;
+      final dCmp = b.createdAt.compareTo(a.createdAt);
+      if (dCmp != 0) return dCmp;
+      return a.id.compareTo(b.id);
+    });
+  }
 }
 
 class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
@@ -183,7 +216,13 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       _repository ??= AnnouncementRepository();
 
   @override
-  Future<AnnouncementsState> build() async => _load();
+  Future<AnnouncementsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return AnnouncementsState();
+    }
+    return _load();
+  }
 
   Future<AnnouncementsState> _load() async {
     final supabase = SupabaseConfig.client;
@@ -191,38 +230,42 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     if (user == null) throw Exception('Non connecte');
 
     final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
+    if (schoolId == null || schoolId.isEmpty) {
+      return AnnouncementsState(announcements: []);
+    }
 
     try {
       final data = await supabase
           .from('vw_announcements')
           .select()
-          .or('school_id.eq.$schoolId,school_id.is.null')
-          .order('is_pinned', ascending: false)
+          .eq('school_id', schoolId)
           .order('published_at', ascending: false);
 
       return AnnouncementsState(
         announcements: (data as List)
+            .where((e) => e is Map && e['deleted_at'] == null)
             .map((e) => AnnouncementModel.fromJson(e))
             .toList(),
       );
-      } catch (e) {
+    } catch (e) {
       try {
-        final sid = schoolId ?? '';
         final results = await Future.wait<List<dynamic>>([
           supabase
               .from('announcements_global')
               .select()
-              .eq('school_id', sid)
+              .eq('school_id', schoolId)
               .order('published_at', ascending: false),
           supabase
               .from('announcements_class')
               .select()
-              .eq('school_id', sid)
+              .eq('school_id', schoolId)
               .order('published_at', ascending: false),
         ]);
 
-        final globalData = results[0];
-        final classData = results[1];
+        final globalData =
+            results[0].where((e) => e is Map && e['deleted_at'] == null);
+        final classData =
+            results[1].where((e) => e is Map && e['deleted_at'] == null);
 
         final List<AnnouncementModel> announcements = [
           ...globalData.map(
@@ -313,6 +356,13 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       classes.sort((a, b) {
         final niveauA = a['niveaux'] as Map<String, dynamic>?;
         final niveauB = b['niveaux'] as Map<String, dynamic>?;
+        final sortA = getNiveauSortOrder(
+          niveauA?['name']?.toString() ?? niveauA?['code']?.toString(),
+        );
+        final sortB = getNiveauSortOrder(
+          niveauB?['name']?.toString() ?? niveauB?['code']?.toString(),
+        );
+        if (sortA != sortB) return sortA.compareTo(sortB);
         final orderA = niveauA?['display_order'] as int? ?? 999;
         final orderB = niveauB?['display_order'] as int? ?? 999;
         if (orderA != orderB) return orderA.compareTo(orderB);
@@ -332,12 +382,27 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     final supabase = SupabaseConfig.client;
 
     try {
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
       final data = await supabase
           .from('niveaux')
           .select('id, code, name, cycle, display_order')
           .order('display_order');
 
-      return (data as List).cast<Map<String, dynamic>>();
+      final raw = (data as List).cast<Map<String, dynamic>>();
+      final signal = await SchoolNiveauxScope.loadSignal(supabase, schoolId);
+      final scoped = SchoolNiveauxScope.filterRawNiveaux(raw, signal);
+      scoped.sort((a, b) {
+        final sortA = getNiveauSortOrder(
+          a['name']?.toString() ?? a['code']?.toString(),
+        );
+        final sortB = getNiveauSortOrder(
+          b['name']?.toString() ?? b['code']?.toString(),
+        );
+        if (sortA != sortB) return sortA.compareTo(sortB);
+        return (a['display_order'] as int? ?? 999)
+            .compareTo(b['display_order'] as int? ?? 999);
+      });
+      return scoped;
     } catch (e) {
       debugPrint('Error fetching niveaux: $e');
       return [];
@@ -361,13 +426,17 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecte');
 
+    final resolvedSchoolId = await SchoolContext.resolveSchoolIdNullable(
+      supabase,
+      ref,
+    );
     final profile = await supabase
         .from('users')
         .select('school_id, full_name')
         .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'] as String?;
-    final adminName = profile['full_name'] as String? ?? 'Admin';
+        .maybeSingle();
+    final schoolId = resolvedSchoolId ?? profile?['school_id'] as String?;
+    final adminName = profile?['full_name'] as String? ?? 'Admin';
 
     String? insertedId;
 
@@ -460,6 +529,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
             'title': title,
             'body': content,
             'class_id': targetClassId,
+            if (schoolId != null) 'school_id': schoolId,
             'is_pinned': isPinned,
             'is_important': isImportant,
             'created_by': user.id,
@@ -476,6 +546,9 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
           .single();
       insertedId = result['id'];
     } else {
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Aucune école active sélectionnée.');
+      }
       final result = await supabase
           .from('announcements_global')
           .insert({
@@ -514,12 +587,19 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecte');
 
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'] as String? ?? 'unknown';
+    final resolvedSchoolId = await SchoolContext.resolveSchoolIdNullable(
+      supabase,
+      ref,
+    );
+    final profile = resolvedSchoolId == null
+        ? await supabase
+            .from('users')
+            .select('school_id')
+            .eq('id', user.id)
+            .maybeSingle()
+        : null;
+    final schoolId =
+        resolvedSchoolId ?? profile?['school_id'] as String? ?? 'unknown';
 
     const bucketName = SupabaseConfig.attachmentsBucket;
 
@@ -726,6 +806,75 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     ref.invalidateSelf();
   }
 
+  Future<void> _deleteAnnouncementIds(
+    String primaryTable,
+    String fallbackTable,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return;
+    final supabase = SupabaseConfig.client;
+
+    // Best-effort attachment cleanup first.
+    try {
+      await supabase
+          .from('announcement_attachments')
+          .delete()
+          .inFilter('announcement_id', ids);
+    } catch (_) {}
+
+    Future<List<String>> tryHardDelete(String table, List<String> targetIds) async {
+      final rows = await supabase
+          .from(table)
+          .delete()
+          .inFilter('id', targetIds)
+          .select('id');
+      return (rows as List)
+          .map((e) => e['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+    }
+
+    Future<List<String>> trySoftDelete(String table, List<String> targetIds) async {
+      final now = DateTime.now().toUtc().toIso8601String();
+      final rows = await supabase
+          .from(table)
+          .update({'deleted_at': now})
+          .inFilter('id', targetIds)
+          .select('id');
+      return (rows as List)
+          .map((e) => e['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+    }
+
+    final removed = <String>{};
+    Object? lastError;
+
+    for (final table in [primaryTable, fallbackTable]) {
+      final remaining = ids.where((id) => !removed.contains(id)).toList();
+      if (remaining.isEmpty) break;
+      try {
+        removed.addAll(await tryHardDelete(table, remaining));
+      } catch (e) {
+        lastError = e;
+        try {
+          removed.addAll(await trySoftDelete(table, remaining));
+        } catch (e2) {
+          lastError = e2;
+        }
+      }
+    }
+
+    if (removed.length < ids.length) {
+      if (lastError != null) {
+        throw lastError;
+      }
+      throw Exception(
+        'Impossible de supprimer cette annonce (droits insuffisants ou annonce introuvable).',
+      );
+    }
+  }
+
   Future<void> delete(String id, {String scope = 'global'}) async {
     final previous = state.value;
     state.whenData((s) {
@@ -734,21 +883,15 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       ));
     });
 
-    final supabase = SupabaseConfig.client;
-    final updateData = {'deleted_at': DateTime.now().toIso8601String()};
+    final primaryTable = (scope == 'class' || scope == 'student')
+        ? 'announcements_class'
+        : 'announcements_global';
+    final fallbackTable = primaryTable == 'announcements_class'
+        ? 'announcements_global'
+        : 'announcements_class';
 
     try {
-      if (scope == 'class' || scope == 'student') {
-        await supabase
-            .from('announcements_class')
-            .update(updateData)
-            .eq('id', id);
-      } else {
-        await supabase
-            .from('announcements_global')
-            .update(updateData)
-            .eq('id', id);
-      }
+      await _deleteAnnouncementIds(primaryTable, fallbackTable, [id]);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -764,9 +907,6 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       ));
     });
 
-    final supabase = SupabaseConfig.client;
-    final now = DateTime.now().toIso8601String();
-
     final globalIds = announcements
         .where((a) => a.scope == 'global')
         .map((a) => a.id)
@@ -777,18 +917,20 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
         .toList();
 
     try {
-      if (globalIds.isNotEmpty) {
-        await supabase
-            .from('announcements_global')
-            .update({'deleted_at': now})
-            .inFilter('id', globalIds);
-      }
-      if (classOrStudentIds.isNotEmpty) {
-        await supabase
-            .from('announcements_class')
-            .update({'deleted_at': now})
-            .inFilter('id', classOrStudentIds);
-      }
+      await Future.wait([
+        if (globalIds.isNotEmpty)
+          _deleteAnnouncementIds(
+            'announcements_global',
+            'announcements_class',
+            globalIds,
+          ),
+        if (classOrStudentIds.isNotEmpty)
+          _deleteAnnouncementIds(
+            'announcements_class',
+            'announcements_global',
+            classOrStudentIds,
+          ),
+      ]);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

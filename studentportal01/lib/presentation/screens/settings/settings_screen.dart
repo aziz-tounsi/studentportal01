@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/biometric_service.dart';
@@ -119,11 +120,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  static const String _privacyPolicyUrl = 'https://talim-legal.vercel.app/privacy';
+  static const String _accountDeletionUrl = 'https://talim-legal.vercel.app/account-deletion';
+
+  Future<void> _launchLegalUrl(String rawUrl) async {
+    final uri = Uri.parse(rawUrl);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        await launchUrl(uri);
+      }
+    } catch (e) {
+      debugPrint('Error launching legal url: $e');
+    }
+  }
+
   void _showLegalInfoDialog({
     required String title,
     required String body,
     required IconData icon,
     required Color accentColor,
+    String? webUrl,
     bool showContactAdmin = false,
   }) {
     final l10n = AppLocalizations.of(context);
@@ -156,17 +173,65 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
         content: SingleChildScrollView(
-          child: Text(
-            body,
-            style: ArabicTypography.bodyStyle(
-              dialogCtx,
-              fontSize: 14,
-              color: const Color(0xFF334155),
-              height: 1.5,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                body,
+                style: ArabicTypography.bodyStyle(
+                  dialogCtx,
+                  fontSize: 14,
+                  color: const Color(0xFF334155),
+                  height: 1.5,
+                ),
+              ),
+              if (webUrl != null) ...[
+                const SizedBox(height: 14),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _launchLegalUrl(webUrl),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: accentColor.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.open_in_new_rounded, size: 16, color: accentColor),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            webUrl,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: accentColor,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         actions: [
+          if (webUrl != null)
+            TextButton.icon(
+              onPressed: () => _launchLegalUrl(webUrl),
+              icon: Icon(Icons.open_in_new_rounded, size: 16, color: accentColor),
+              label: Text(
+                l10n.translate('view_online'),
+                style: TextStyle(color: accentColor, fontWeight: FontWeight.w700),
+              ),
+            ),
           if (showContactAdmin)
             TextButton(
               onPressed: () {
@@ -192,10 +257,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _showChangePasswordDialog() {
     final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final oldPasswordCtrl = TextEditingController();
     final newPasswordCtrl = TextEditingController();
     final confirmPasswordCtrl = TextEditingController();
-    bool isSaving = false;
     bool obscureOld = true;
     bool obscureNew = true;
     bool obscureConfirm = true;
@@ -208,8 +273,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       transitionDuration: const Duration(milliseconds: 320),
       pageBuilder: (ctx, animation, secondaryAnimation) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final isAr = Localizations.localeOf(context).languageCode == 'ar';
+          builder: (dialogCtx, setDialogState) {
+            final isAr = Localizations.localeOf(dialogCtx).languageCode == 'ar';
             return AlertDialog(
               backgroundColor: Colors.white,
               surfaceTintColor: Colors.transparent,
@@ -321,7 +386,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                  onPressed: () => Navigator.of(ctx).pop(),
                   child: Text(
                     l10n.cancel,
                     style: isAr
@@ -330,102 +395,80 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
                 ElevatedButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          final oldPassword = oldPasswordCtrl.text.trim();
-                          final newPassword = newPasswordCtrl.text;
-                          final confirmPassword = confirmPasswordCtrl.text;
+                  onPressed: () async {
+                    final oldPassword = oldPasswordCtrl.text.trim();
+                    final newPassword = newPasswordCtrl.text;
+                    final confirmPassword = confirmPasswordCtrl.text;
 
-                          // 1. Current password empty check
-                          if (oldPassword.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  l10n.translate('current_password_required'),
-                                  style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
-                                ),
-                                backgroundColor: const Color(0xFFEF4444),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                              ),
-                            );
-                            return;
-                          }
+                    void showBottomStatus(String text, Color bg) {
+                      messenger.hideCurrentSnackBar();
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            text,
+                            style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
+                          ),
+                          backgroundColor: bg,
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
+                        ),
+                      );
+                    }
 
-                          // 2. Minimum length check
-                          if (newPassword.length < 6) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  l10n.translate('password_too_short'),
-                                  style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
-                                ),
-                                backgroundColor: const Color(0xFFEF4444),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                              ),
-                            );
-                            return;
-                          }
+                    Navigator.of(ctx).pop();
 
-                          // 3. Mismatch check
-                          if (newPassword != confirmPassword) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  l10n.translate('passwords_mismatch'),
-                                  style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
-                                ),
-                                backgroundColor: const Color(0xFFEF4444),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                              ),
-                            );
-                            return;
-                          }
+                    // 1. Current password empty check
+                    if (oldPassword.isEmpty) {
+                      showBottomStatus(
+                        l10n.translate('current_password_required'),
+                        const Color(0xFFEF4444),
+                      );
+                      return;
+                    }
 
-                          setDialogState(() => isSaving = true);
-                          try {
-                            await ref.read(authProvider.notifier).changePassword(
-                                  currentPassword: oldPassword,
-                                  newPassword: newPassword,
-                                );
-                            if (context.mounted) {
-                              Navigator.of(ctx).pop();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    l10n.translate('password_updated_success'),
-                                    style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
-                                  ),
-                                  backgroundColor: const Color(0xFF10B981),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                                ),
-                              );
-                            }
-                          } catch (errorKey) {
-                            setDialogState(() => isSaving = false);
-                            if (context.mounted) {
-                              final errorKeyStr = errorKey.toString();
-                              final message = l10n.translate(errorKeyStr).isNotEmpty && l10n.translate(errorKeyStr) != errorKeyStr
-                                  ? l10n.translate(errorKeyStr)
-                                  : l10n.translate('password_update_failed');
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    message,
-                                    style: isAr ? ArabicTypography.alert(color: Colors.white) : null,
-                                  ),
-                                  backgroundColor: const Color(0xFFEF4444),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                                ),
-                              );
-                            }
-                          }
-                        },
+                    // 2. Minimum length check (Supabase config enforces >= 8 characters)
+                    if (newPassword.length < 8) {
+                      showBottomStatus(
+                        l10n.translate('password_min_8'),
+                        const Color(0xFFEF4444),
+                      );
+                      return;
+                    }
+
+                    // 3. Mismatch check
+                    if (newPassword != confirmPassword) {
+                      showBottomStatus(
+                        l10n.translate('passwords_mismatch'),
+                        const Color(0xFFEF4444),
+                      );
+                      return;
+                    }
+
+                    showBottomStatus(
+                      l10n.translate('password_reset_saving'),
+                      const Color(0xFF3B82F6),
+                    );
+
+                    try {
+                      await ref.read(authProvider.notifier).changePassword(
+                            currentPassword: oldPassword,
+                            newPassword: newPassword,
+                          );
+                      showBottomStatus(
+                        l10n.translate('password_updated_success'),
+                        const Color(0xFF10B981),
+                      );
+                    } catch (errorKey) {
+                      final errorKeyStr = errorKey.toString();
+                      final message = l10n.translate(errorKeyStr).isNotEmpty && l10n.translate(errorKeyStr) != errorKeyStr
+                          ? l10n.translate(errorKeyStr)
+                          : l10n.translate('password_update_failed');
+                      showBottomStatus(
+                        message,
+                        const Color(0xFFEF4444),
+                      );
+                    }
+                  },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _navPink,
                     foregroundColor: Colors.white,
@@ -434,7 +477,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                   ),
                   child: Text(
-                    isSaving ? l10n.translate('saving') : l10n.translate('save'),
+                    l10n.translate('save'),
                     style: isAr
                         ? ArabicTypography.button(color: Colors.white)
                         : const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
@@ -711,6 +754,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           body: l10n.translate('privacy_policy_body'),
                           icon: Icons.privacy_tip_outlined,
                           accentColor: const Color(0xFF2563EB),
+                          webUrl: _privacyPolicyUrl,
                         ),
                       ),
                       const Divider(color: Color(0xFFF1F5F9), height: 22),
@@ -724,6 +768,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           body: l10n.translate('account_data_deletion_body'),
                           icon: Icons.manage_accounts_outlined,
                           accentColor: const Color(0xFFDB0081),
+                          webUrl: _accountDeletionUrl,
                           showContactAdmin: true,
                         ),
                       ),

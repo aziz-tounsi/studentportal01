@@ -1,4 +1,4 @@
-package com.studentportal.student_portal
+package com.talim.education
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver

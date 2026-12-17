@@ -4,10 +4,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/school_context.dart';
+import '../../core/services/admin_session_service.dart';
 import '../../core/utils/error_messages.dart';
 import '../../data/models/user_model.dart';
+import '../../data/services/school_data_seeder.dart';
 
 final authProvider = NotifierProvider<AuthNotifier, AdminAuthState>(AuthNotifier.new);
+
+typedef AuthTenantKey = ({bool isAuthenticated, String? userId, String? schoolId});
+
+/// Tenant identity key watched by school-scoped providers so switching accounts
+/// or schools automatically rebuilds cached state without requiring a page reload.
+final authTenantProvider = Provider<AuthTenantKey>((ref) {
+  return ref.watch(
+    authProvider.select(
+      (s) => (
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+      ),
+    ),
+  );
+});
 
 class AdminAuthState {
   final bool isLoading;
@@ -92,8 +110,11 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   DateTime? _lastRevocationVerifyAt;
   String? _pendingAuthError;
   bool _pendingAccessDenied = false;
+  bool _forceNewTrackedSession = false;
+  int _authEpoch = 0;
 
   void _disposeWatchers() {
+    _authEpoch++;
     _authSub?.cancel();
     _authSub = null;
     _statusPollTimer?.cancel();
@@ -101,6 +122,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
     _lifecycleListener?.dispose();
     _lifecycleListener = null;
     _unsubscribeRealtime();
+    unawaited(AdminSessionService.instance.clearLocalState());
   }
 
   void _unsubscribeRealtime() {
@@ -120,7 +142,18 @@ class AuthNotifier extends Notifier<AdminAuthState> {
     _lifecycleListener ??= AppLifecycleListener(
       onResume: () {
         if (_supabase.auth.currentSession != null) {
+          unawaited(AdminSessionService.instance.onLifecycleChanged(hidden: false, client: _supabase));
           unawaited(checkSchoolStatus());
+        }
+      },
+      onHide: () {
+        if (_supabase.auth.currentSession != null) {
+          unawaited(AdminSessionService.instance.onLifecycleChanged(hidden: true, client: _supabase));
+        }
+      },
+      onPause: () {
+        if (_supabase.auth.currentSession != null) {
+          unawaited(AdminSessionService.instance.onLifecycleChanged(hidden: true, client: _supabase));
         }
       },
     );
@@ -143,13 +176,23 @@ class AuthNotifier extends Notifier<AdminAuthState> {
           state = AdminAuthState(isLoading: false, accessVerified: true);
         }
       } else if (event == AuthChangeEvent.signedIn) {
+        if (state.isAuthenticated &&
+            state.user?.id == session?.user.id &&
+            state.accessVerified) {
+          return;
+        }
         _loadUserData();
       } else if (event == AuthChangeEvent.tokenRefreshed) {
         if (session != null) {
           unawaited(checkSchoolStatus());
         }
       } else if (event == AuthChangeEvent.signedOut) {
+        if (_supabase.auth.currentSession != null) return;
+        _authEpoch++;
+        _loadUserDataFuture = null;
+        _checkStatusFuture = null;
         _unsubscribeRealtime();
+        unawaited(AdminSessionService.instance.clearLocalState());
         _cachedSchoolId = null;
         SchoolContext.clearCache();
         final err = _pendingAuthError;
@@ -170,10 +213,14 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<void> _restoreCachedSuspensionLock() async {
+    final epoch = _authEpoch;
     final session = _supabase.auth.currentSession;
     if (session == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (epoch != _authEpoch || _supabase.auth.currentSession?.user.id != session.user.id) {
+        return;
+      }
       final cachedUserId = prefs.getString(_cacheUserIdKey);
       if (cachedUserId != session.user.id) return;
       final cachedSuspended = prefs.getBool(_cacheSchoolSuspendedKey) ?? false;
@@ -340,13 +387,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
     return future;
   }
 
-  Future<void> _signOutWithMessage(String message, {bool accessDenied = false}) async {
-    _pendingAuthError = message;
-    _pendingAccessDenied = accessDenied;
-    _unsubscribeRealtime();
-    try {
-      await _supabase.auth.signOut(scope: SignOutScope.local);
-    } catch (_) {}
+  Future<void> _clearLocalAuthCaches() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_cacheSchoolSuspendedKey);
@@ -354,7 +395,23 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       await prefs.remove(_cacheSchoolIdKey);
       await prefs.remove(_cacheRoleKey);
     } catch (_) {}
+  }
+
+  Future<void> _signOutWithMessage(String message, {bool accessDenied = false}) async {
+    _authEpoch++;
+    _loadUserDataFuture = null;
+    _checkStatusFuture = null;
+    _pendingAuthError = message;
+    _pendingAccessDenied = accessDenied;
+    _unsubscribeRealtime();
+    await AdminSessionService.instance.clearLocalState();
     _cachedSchoolId = null;
+    SchoolContext.clearCache();
+    SchoolDataSeeder.clearCache();
+    try {
+      await _supabase.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {}
+    await _clearLocalAuthCaches();
     _pendingAuthError = null;
     _pendingAccessDenied = false;
     state = AdminAuthState(
@@ -372,6 +429,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         String? subStatus,
         String? resolvedSchoolId,
         bool userSuspended,
+        bool sessionRevoked,
+        String? revocationReason,
         bool anyCheckSucceeded,
       })> _evaluateSchoolAccess(String? hintSchoolId) async {
     bool schoolIsActive = true;
@@ -391,7 +450,17 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         }
         final isLocked = accessCheck['is_locked'] == true;
         final reason = accessCheck['reason']?.toString();
-        if (isLocked && reason == 'user_suspended') {
+        if (isLocked && reason == 'session_revoked') {
+          return (
+            schoolIsActive: true,
+            subStatus: 'active',
+            resolvedSchoolId: resolvedSchoolId,
+            userSuspended: false,
+            sessionRevoked: true,
+            revocationReason: accessCheck['revocation_reason']?.toString(),
+            anyCheckSucceeded: true,
+          );
+        } else if (isLocked && reason == 'user_suspended') {
           userSuspended = true;
         } else if (isLocked && reason == 'school_suspended') {
           schoolIsActive = false;
@@ -406,6 +475,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         subStatus: 'suspended',
         resolvedSchoolId: resolvedSchoolId,
         userSuspended: true,
+        sessionRevoked: false,
+        revocationReason: null,
         anyCheckSucceeded: true,
       );
     }
@@ -477,11 +548,17 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       subStatus: subStatus,
       resolvedSchoolId: resolvedSchoolId,
       userSuspended: false,
+      sessionRevoked: false,
+      revocationReason: null,
       anyCheckSucceeded: anyCheckSucceeded,
     );
   }
 
+  bool _isStaleAuth(int epoch, String userId) =>
+      epoch != _authEpoch || _supabase.auth.currentUser?.id != userId;
+
   Future<void> _performLoadUserData() async {
+    final epoch = _authEpoch;
     final authUser = _supabase.auth.currentUser;
     final userId = authUser?.id;
     if (userId == null) return;
@@ -494,6 +571,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       try {
         resp = await _supabase.from('users').select().eq('id', userId).maybeSingle();
       } catch (_) {
+        if (_isStaleAuth(epoch, userId)) return;
         // Fallback via whitelisted RPCs when security_pre_request_guard blocks direct SELECT (PT401)
         try {
           final rpcUser = await _supabase.rpc('get_current_user_data');
@@ -501,10 +579,12 @@ class AuthNotifier extends Notifier<AdminAuthState> {
             resp = Map<String, dynamic>.from(rpcUser);
           }
         } catch (_) {}
+        if (_isStaleAuth(epoch, userId)) return;
 
         if (resp == null) {
           try {
             final status = await _supabase.rpc('check_user_access_status');
+            if (_isStaleAuth(epoch, userId)) return;
             if (status is Map) {
               final reason = status['reason']?.toString();
               final rpcSchoolId = status['school_id']?.toString();
@@ -517,6 +597,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
                   schoolId: rpcSchoolId,
                   schoolSuspended: true,
                 );
+                if (_isStaleAuth(epoch, userId)) return;
                 state = AdminAuthState(
                   isLoading: false,
                   isAuthenticated: true,
@@ -545,6 +626,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         }
       }
 
+      if (_isStaleAuth(epoch, userId)) return;
+
       if (resp == null) {
         await _signOutWithMessage(
           'Profil introuvable dans public.users pour ${authUser?.email ?? userId}.',
@@ -570,6 +653,15 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       }
 
       final access = await _evaluateSchoolAccess(user.schoolId);
+      if (_isStaleAuth(epoch, userId)) return;
+      if (access.sessionRevoked) {
+        await _signOutWithMessage(
+          access.revocationReason ??
+              'Votre session sur cet appareil a été déconnectée à distance par un administrateur.',
+          accessDenied: true,
+        );
+        return;
+      }
       if (access.userSuspended) {
         await _signOutWithMessage(
           'Ce compte administrateur est suspendu.',
@@ -594,6 +686,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         role: user.role,
         schoolSuspended: schoolSuspended,
       );
+      if (_isStaleAuth(epoch, userId)) return;
 
       state = state.copyWith(
         isLoading: false,
@@ -605,10 +698,34 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         schoolIsActive: !schoolSuspended,
         accessVerified: true,
       );
+
+      if (!schoolSuspended) {
+        final forceNew = _forceNewTrackedSession;
+        _forceNewTrackedSession = false;
+        unawaited(
+          AdminSessionService.instance.ensureRegistered(
+            client: _supabase,
+            forceNewSession: forceNew,
+            onRevoked: (reason) => unawaited(
+              _signOutWithMessage(reason, accessDenied: true),
+            ),
+          ),
+        );
+      }
     } catch (e) {
+      if (_isStaleAuth(epoch, userId)) return;
       final access = await _evaluateSchoolAccess(
         state.user?.schoolId ?? _cachedSchoolId,
       );
+      if (_isStaleAuth(epoch, userId)) return;
+      if (access.sessionRevoked) {
+        await _signOutWithMessage(
+          access.revocationReason ??
+              'Votre session sur cet appareil a été déconnectée à distance par un administrateur.',
+          accessDenied: true,
+        );
+        return;
+      }
       if (access.userSuspended) {
         await _signOutWithMessage(
           'Ce compte administrateur est suspendu.',
@@ -633,6 +750,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
           schoolSuspended: schoolSuspended,
         );
       }
+      if (_isStaleAuth(epoch, userId)) return;
       if (schoolSuspended) {
         state = state.copyWith(
           isLoading: false,
@@ -656,16 +774,24 @@ class AuthNotifier extends Notifier<AdminAuthState> {
 
   /// Called immediately when SecurityTraceHttpClient intercepts 401/403 or PT401 revocation.
   Future<void> handleServerRevocation(String reason) async {
+    final epoch = _authEpoch;
     final session = _supabase.auth.currentSession;
     final userId = session?.user.id ?? _supabase.auth.currentUser?.id;
-    if (userId == null) return;
+    if (userId == null || !state.isAuthenticated) return;
 
     final lower = reason.toLowerCase();
+    if (lower.contains('session has been terminated')) {
+      await _signOutWithMessage(
+        'Votre session sur cet appareil a été déconnectée à distance par un administrateur.',
+        accessDenied: true,
+      );
+      return;
+    }
+
     final isExplicitKillSwitch =
         lower.contains('pt401') ||
         lower.contains('school subscription is inactive') ||
-        lower.contains('session has been revoked') ||
-        lower.contains('session has been terminated');
+        lower.contains('session has been revoked');
 
     if (isExplicitKillSwitch && !state.isSchoolSuspended) {
       state = state.copyWith(
@@ -689,6 +815,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       return;
     }
     _lastRevocationVerifyAt = now;
+    if (_isStaleAuth(epoch, userId)) return;
     await checkSchoolStatus();
   }
 
@@ -703,11 +830,22 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<bool> _performCheckSchoolStatus() async {
+    final epoch = _authEpoch;
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return false;
 
     final wasSuspended = state.isSchoolSuspended;
     final access = await _evaluateSchoolAccess(state.user?.schoolId ?? _subscribedSchoolId);
+    if (_isStaleAuth(epoch, userId)) return false;
+
+    if (access.sessionRevoked) {
+      await _signOutWithMessage(
+        access.revocationReason ??
+            'Votre session sur cet appareil a été déconnectée à distance par un administrateur.',
+        accessDenied: true,
+      );
+      return false;
+    }
 
     if (access.userSuspended) {
       await _signOutWithMessage(
@@ -737,9 +875,11 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       role: state.user?.role,
       schoolSuspended: isSuspended,
     );
+    if (_isStaleAuth(epoch, userId)) return false;
 
     if (wasSuspended && !isSuspended && state.user == null) {
       await _performLoadUserData();
+      if (_isStaleAuth(epoch, userId)) return false;
       return !state.isSchoolSuspended;
     }
 
@@ -777,6 +917,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<bool> signIn(String email, String password) async {
+    _authEpoch++;
+    _forceNewTrackedSession = true;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
@@ -784,10 +926,14 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       accessVerified: false,
     );
     try {
-      await _supabase.auth.signInWithPassword(email: email, password: password);
+      await _supabase.auth.signInWithPassword(
+        email: email.trim().toLowerCase(),
+        password: password.trim(),
+      );
       await _loadUserData();
       return state.isAuthenticated;
     } on AuthException catch (e) {
+      _forceNewTrackedSession = false;
       state = state.copyWith(
         isLoading: false,
         accessVerified: true,
@@ -798,6 +944,7 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       );
       return false;
     } catch (e) {
+      _forceNewTrackedSession = false;
       state = state.copyWith(
         isLoading: false,
         accessVerified: true,
@@ -811,18 +958,29 @@ class AuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<void> signOut({bool global = false}) async {
+    _authEpoch++;
+    _forceNewTrackedSession = false;
+    _loadUserDataFuture = null;
+    _checkStatusFuture = null;
+    _lastRevocationVerifyAt = null;
+    _pendingAuthError = null;
+    _pendingAccessDenied = false;
     _unsubscribeRealtime();
+    await AdminSessionService.instance.endSession(_supabase);
     _cachedSchoolId = null;
+    SchoolContext.clearCache();
+    SchoolDataSeeder.clearCache();
+    state = AdminAuthState(accessVerified: true);
     try {
       await _supabase.auth.signOut(
         scope: global ? SignOutScope.global : SignOutScope.local,
       );
     } catch (_) {}
+    await _clearLocalAuthCaches();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
     } catch (_) {}
-    state = AdminAuthState(accessVerified: true);
   }
 
   void clearError() { state = state.copyWith(errorMessage: null, accessDenied: false); }

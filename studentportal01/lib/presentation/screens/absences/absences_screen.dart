@@ -192,7 +192,9 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
           subjects (
             id,
             code,
-            name
+            name,
+            name_ar,
+            name_en
           )
         ''')
         .eq('semester_id', semesterId)
@@ -238,17 +240,18 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
     try {
       final teacherResp = await supabase
           .from('teacher_assignments')
-          .select('subject_id, teacher_id, users!teacher_id(full_name, photo_url)')
+          .select('subject_id, teacher_id, users!teacher_id(full_name, photo_url, visible_in_student_app)')
           .eq('class_id', classId)
           .eq('is_active', true);
       
       for (final ta in (teacherResp as List)) {
         final subjectId = ta['subject_id'] as String?;
         final teacherData = ta['users'] as Map<String, dynamic>?;
-        if (subjectId != null) {
+        final isVisible = teacherData != null && teacherData['visible_in_student_app'] != false;
+        if (subjectId != null && isVisible) {
           teacherMap[subjectId] = {
-            'name': teacherData?['full_name'] as String? ?? '',
-            'photo': teacherData?['photo_url'] as String? ?? '',
+            'name': teacherData['full_name'] as String? ?? '',
+            'photo': teacherData['photo_url'] as String? ?? '',
           };
         }
       }
@@ -366,7 +369,9 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
       
       summaries.add(SubjectAbsenceSummary(
         subjectOfferingId: soId,
-        subjectName: subject?['name'] as String? ?? 'MatiÃƒÂ¨re inconnue',
+        subjectName: subject?['name'] as String? ?? 'Matière inconnue',
+        subjectNameAr: subject?['name_ar'] as String?,
+        subjectNameEn: subject?['name_en'] as String?,
         subjectCode: subject?['code'] as String?,
         totalHours: totalHours,
         weeklyCiHours: weeklyCi,
@@ -919,6 +924,8 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
         : absences.where((a) {
             final q = _searchQuery.toLowerCase();
             return a.subjectName.toLowerCase().contains(q) ||
+                (a.subjectNameAr?.toLowerCase().contains(q) ?? false) ||
+                (a.subjectNameEn?.toLowerCase().contains(q) ?? false) ||
                 (a.subjectCode?.toLowerCase().contains(q) ?? false);
           }).toList();
 
@@ -1167,7 +1174,7 @@ class _GlassyAbsenceCard extends StatelessWidget {
                           Text(
                             absence.subjectName == 'Matière inconnue' || absence.subjectName.contains('inconnue')
                                 ? AppLocalizations.of(context).unknownSubject
-                                : absence.subjectName,
+                                : absence.localizedSubjectName(AppLocalizations.of(context).locale.languageCode),
                             style: ArabicTypography.subtitleStyle(
                               context,
                               fontWeight: FontWeight.w700,

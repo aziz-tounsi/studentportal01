@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Politique de Confidentialité / Privacy Policy — Talim</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1d1d1f;
+      --secondary: #424245;
+      --muted: #6e6e73;
+      --border: #d2d2d7;
+      --surface: #f5f5f7;
+      --link: #0066cc;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.62;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .nav-inner {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    .nav-divider {
+      color: var(--border);
+    }
+    .nav-sub {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+    }
+    .nav-sub:hover {
+      color: var(--text);
+    }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .lang-switch svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+    .lang-btn {
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 1.5px solid transparent;
+    }
+    .lang-btn[aria-pressed="true"] {
+      color: var(--text);
+      font-weight: 600;
+      border-bottom-color: var(--text);
+    }
+    .lang-sep {
+      color: var(--border);
+      user-select: none;
+    }
+    main {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    .doc-kicker {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 8px;
+      letter-spacing: 0.01em;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 38px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--text);
+    }
+    .doc-meta {
+      margin: 0 0 28px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .intro {
+      font-size: 17px;
+      line-height: 1.6;
+      color: var(--secondary);
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      margin: 0 0 28px;
+    }
+    .toc {
+      margin: 0 0 36px;
+      padding: 20px 24px;
+      background: var(--surface);
+      border-radius: 12px;
+    }
+    .toc-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+    .toc ol {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 6px 24px;
+    }
+    [dir="rtl"] .toc ol {
+      padding-left: 0;
+      padding-right: 18px;
+    }
+    .toc a {
+      font-size: 14px;
+      color: var(--link);
+      text-decoration: none;
+    }
+    .toc a:hover {
+      text-decoration: underline;
+    }
+    article section.policy-section {
+      padding: 24px 0;
+      border-top: 1px solid var(--border);
+    }
+    article section.policy-section:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+    p {
+      margin: 0 0 12px;
+      font-size: 15.5px;
+      color: var(--secondary);
+    }
+    ul {
+      margin: 8px 0 12px;
+      padding-left: 20px;
+    }
+    [dir="rtl"] ul {
+      padding-left: 0;
+      padding-right: 20px;
+    }
+    li {
+      margin-bottom: 8px;
+      font-size: 15.5px;
+      color: var(--secondary);
+    }
+    strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      color: var(--text);
+    }
+    a {
+      color: var(--link);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .action-panel {
+      margin-top: 18px;
+      padding: 20px 22px;
+      background: var(--surface);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .action-panel-text {
+      font-size: 14.5px;
+      color: var(--secondary);
+      max-width: 440px;
+    }
+    .btn-real {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      background: var(--text);
+      color: #ffffff !important;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: 8px;
+      border: 1px solid var(--text);
+      text-decoration: none !important;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .btn-real:hover {
+      background: #333336;
+      border-color: #333336;
+    }
+    .btn-real svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+    footer {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 22px 24px 44px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 600px) {
+      h1 { font-size: 30px; }
+      h2 { font-size: 19px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="brand" href="/">Talim</a>
+        <span class="nav-divider">/</span>
+        <a class="nav-sub" href="/account-deletion">Account Deletion</a>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language selector">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+        <button type="button" class="lang-btn" data-lang="fr" aria-pressed="true">Français</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="ar" aria-pressed="false">العربية</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- FRENCH (APPLE LEGAL EDITORIAL STRUCTURE) -->
+    <article data-lang-block="fr">
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Politique de confidentialité de Talim</h1>
+      <p class="doc-meta">Mise à jour le 16 décembre 2026</p>
+      <p class="intro">
+        La présente politique de confidentialité décrit la manière dont l'application mobile Talim
+        recueille, utilise, protège et conserve vos données personnelles dans le cadre des services
+        scolaires fournis avec votre établissement d'enseignement.
+      </p>
+
+      <nav class="toc" aria-label="Sommaire">
+        <div class="toc-title">Sommaire</div>
+        <ol>
+          <li><a href="#fr-collecte">Données personnelles collectées</a></li>
+          <li><a href="#fr-ecole">Données reçues de votre établissement</a></li>
+          <li><a href="#fr-usage">Utilisation de vos données</a></li>
+          <li><a href="#fr-partage">Partage et prestataires techniques</a></li>
+          <li><a href="#fr-securite">Protection et durée de conservation</a></li>
+          <li><a href="#fr-droits">Vos droits et suppression du compte</a></li>
+          <li><a href="#fr-contact">Questions et contact</a></li>
+        </ol>
+      </nav>
+
+      <section id="fr-collecte" class="policy-section">
+        <h2>1. Données personnelles que vous fournissez</h2>
+        <p>Lorsque vous utilisez l'application Talim, nous ne collectons que les informations strictement nécessaires à votre scolarité et à l'assistance technique :</p>
+        <ul>
+          <li><strong>Profil et identification :</strong> nom complet, code élève, classe, établissement de rattachement, e-mail ou téléphone (si renseignés par l'école) et photo de profil facultative.</li>
+          <li><strong>Contenus envoyés volontairement :</strong> suggestions, messages adressés à l'administration, signalements de bugs (titre, catégorie, description) et pièces jointes ou captures d'écran importées par vos soins.</li>
+          <li><strong>Appareil photo et bibliothèque de photos :</strong> accessibles uniquement lorsque vous choisissez volontairement de prendre une photo ou d'importer un fichier via le sélecteur système pour votre profil, une suggestion ou un ticket d'assistance.</li>
+          <li><strong>Requêtes à l'assistant Timo :</strong> les questions saisies volontairement dans l'assistant d'étude Timo sont traitées uniquement pour formuler une réponse pédagogique.</li>
+        </ul>
+      </section>
+
+      <section id="fr-ecole" class="policy-section">
+        <h2>2. Données provenant de votre établissement scolaire</h2>
+        <p>Votre compte Talim est administré par votre établissement scolaire, qui met à votre disposition les données académiques suivantes :</p>
+        <ul>
+          <li>Notes, moyennes, bulletins et évaluations ;</li>
+          <li>Emploi du temps, présences, absences et retards ;</li>
+          <li>Suivi des frais et paiements de scolarité ;</li>
+          <li>Annonces officielles, événements et documents pédagogiques.</li>
+        </ul>
+      </section>
+
+      <section id="fr-usage" class="policy-section">
+        <h2>3. Comment Talim utilise vos données personnelles</h2>
+        <ul>
+          <li><strong>Fournir le service scolaire :</strong> authentifier votre session et afficher en toute sécurité votre dossier scolaire, vos emplois du temps et vos documents.</li>
+          <li><strong>Notifications scolaires :</strong> utiliser le jeton de notification push (Firebase Cloud Messaging) exclusivement pour vous avertir d'une nouvelle note, absence, annonce ou réponse administrative.</li>
+          <li><strong>Verrouillage biométrique local :</strong> lorsque vous activez Face ID ou l'empreinte digitale, la vérification est exécutée exclusivement par le système d'exploitation de votre appareil (<code>local_auth</code>). Aucune empreinte ni donnée biométrique n'est lue, transmise ou conservée par Talim.</li>
+          <li><strong>Sécurité et diagnostic :</strong> journaliser les erreurs techniques et événements de sécurité de session (version de l'application, trace technique anonymisée) afin d'assurer la stabilité et prévenir les accès non autorisés.</li>
+        </ul>
+      </section>
+
+      <section id="fr-partage" class="policy-section">
+        <h2>4. Partage des données et absence de publicité</h2>
+        <p>
+          <strong>Talim n'intègre aucun SDK publicitaire, ne vend jamais vos données personnelles et n'effectue aucun suivi inter-applications.</strong>
+        </p>
+        <p>Les données ne sont partagées qu'avec votre établissement scolaire et les sous-traitants techniques indispensables au fonctionnement du service :</p>
+        <ul>
+          <li><strong>Supabase :</strong> hébergement sécurisé de la base de données, authentification et stockage des documents.</li>
+          <li><strong>Google Firebase Cloud Messaging (FCM) :</strong> acheminement des notifications push vers Android et iOS.</li>
+          <li><strong>Proxy d'inférence IA (OpenRouter via Edge Function Supabase) :</strong> traitement ponctuel des questions posées à l'assistant Timo sans réutilisation publicitaire.</li>
+        </ul>
+      </section>
+
+      <section id="fr-securite" class="policy-section">
+        <h2>5. Protection et durée de conservation</h2>
+        <p>
+          L'ensemble des échanges réseau est chiffré de bout en bout via HTTPS/TLS. L'accès aux données est isolé par établissement et par élève grâce aux règles de contrôle d'accès au niveau des lignes (RLS). Les données restent accessibles tant que votre compte est actif auprès de votre école.
+        </p>
+      </section>
+
+      <section id="fr-droits" class="policy-section">
+        <h2>6. Vos droits et suppression du compte</h2>
+        <p>
+          Conformément à la réglementation applicable, vous pouvez demander l'accès, la rectification ou la suppression définitive de votre compte, de vos pièces jointes et de vos données personnelles. Vous pouvez effectuer cette demande via l'écran <strong>Contacter l'administration</strong> dans l'application, directement auprès de votre établissement, ou en ligne via la page dédiée ci-dessous.
+        </p>
+        <div class="action-panel">
+          <div class="action-panel-text">
+            Accédez au formulaire et à la procédure complète de suppression définitive de compte et de données personnelles (traitement sous 30 jours).
+          </div>
+          <a class="btn-real" href="/account-deletion">
+            <span>Supprimer mon compte</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </a>
+        </div>
+      </section>
+
+      <section id="fr-contact" class="policy-section">
+        <h2>7. Questions relatives à la confidentialité</h2>
+        <p>
+          Pour toute question sur la présente politique ou l'exercice de vos droits, contactez l'éditeur (<strong>Aziz Tounsi</strong>) à l'adresse <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.
+        </p>
+      </section>
+    </article>
+
+    <!-- ENGLISH (APPLE LEGAL EDITORIAL STRUCTURE) -->
+    <article data-lang-block="en" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Talim Privacy Policy</h1>
+      <p class="doc-meta">Updated December 16, 2026</p>
+      <p class="intro">
+        This Privacy Policy describes how the Talim mobile application collects, uses, protects, and retains personal data in connection with school portal services provided through your educational institution.
+      </p>
+
+      <nav class="toc" aria-label="Contents">
+        <div class="toc-title">Contents</div>
+        <ol>
+          <li><a href="#en-collect">Personal Data You Provide</a></li>
+          <li><a href="#en-school">Personal Data From Your School</a></li>
+          <li><a href="#en-use">How Talim Uses Personal Data</a></li>
+          <li><a href="#en-share">Sharing &amp; Service Providers</a></li>
+          <li><a href="#en-security">Protection &amp; Retention</a></li>
+          <li><a href="#en-rights">Your Privacy Rights &amp; Account Deletion</a></li>
+          <li><a href="#en-contact">Privacy Questions</a></li>
+        </ol>
+      </nav>
+
+      <section id="en-collect" class="policy-section">
+        <h2>1. Personal Data You Provide</h2>
+        <p>When using Talim, only the data required for academic access and user support is processed:</p>
+        <ul>
+          <li><strong>Account &amp; Profile Information:</strong> full name, student code, class, school identifier, email address or phone number (when provisioned by your school), and optional profile avatar.</li>
+          <li><strong>User-Submitted Content:</strong> suggestions, messages to administration, bug reports (title, category, description), and files or screenshots explicitly attached by you.</li>
+          <li><strong>Camera &amp; Photo Library:</strong> accessed strictly when you choose to take a photo or pick an image/file through the system picker for your profile, a suggestion, or a support report.</li>
+          <li><strong>Timo Assistant Queries:</strong> study prompts voluntarily sent to Timo are processed solely to generate the requested educational response.</li>
+        </ul>
+      </section>
+
+      <section id="en-school" class="policy-section">
+        <h2>2. Personal Data Received From Your School</h2>
+        <p>Your student account is provisioned and managed by your educational institution, which supplies your official academic records:</p>
+        <ul>
+          <li>Grades, averages, transcripts, and evaluations;</li>
+          <li>Timetables, attendance, absences, and tardiness records;</li>
+          <li>Tuition and school payment status;</li>
+          <li>School announcements, events, and educational documents.</li>
+        </ul>
+      </section>
+
+      <section id="en-use" class="policy-section">
+        <h2>3. How Talim Uses Personal Data</h2>
+        <ul>
+          <li><strong>Providing Educational Services:</strong> authenticating your account and securely displaying grades, schedules, documents, and school communications.</li>
+          <li><strong>Push Notifications:</strong> using your Firebase Cloud Messaging (FCM) device token exclusively to deliver school alerts and administrative replies.</li>
+          <li><strong>Local Biometric Lock:</strong> when enabled, Face ID or fingerprint verification runs entirely inside your device operating system (<code>local_auth</code>). Biometric templates are never read, transmitted, or stored on external servers.</li>
+          <li><strong>Security &amp; Diagnostics:</strong> logging technical app errors and session security checks to protect account integrity and fix crashes.</li>
+        </ul>
+      </section>
+
+      <section id="en-share" class="policy-section">
+        <h2>4. Sharing &amp; Service Providers</h2>
+        <p>
+          <strong>Talim contains no advertising SDKs, does not sell your personal data, and does not track you across third-party apps or websites.</strong>
+        </p>
+        <p>Data is shared solely with your educational institution and the technical infrastructure providers needed to run the app:</p>
+        <ul>
+          <li><strong>Supabase:</strong> encrypted database hosting, authentication, edge functions, and document storage.</li>
+          <li><strong>Google Firebase Cloud Messaging (FCM):</strong> push notification delivery to Android and iOS devices.</li>
+          <li><strong>AI Inference Proxy (OpenRouter via Supabase Edge Function):</strong> processes voluntary Timo assistant prompts strictly to return answers.</li>
+        </ul>
+      </section>
+
+      <section id="en-security" class="policy-section">
+        <h2>5. Protection &amp; Retention</h2>
+        <p>
+          All network traffic is encrypted in transit with HTTPS/TLS, and data access is enforced via institutional and per-user Row-Level Security (RLS) policies. Records are retained while your school account remains active or until deletion is requested.
+        </p>
+      </section>
+
+      <section id="en-rights" class="policy-section">
+        <h2>6. Your Privacy Rights &amp; Account Deletion</h2>
+        <p>
+          You have the right to request access to, correction of, or permanent deletion of your account, personal profile information, and uploaded attachments via the in-app <strong>Contact Us</strong> screen, your school administration, or the dedicated account deletion page below.
+        </p>
+        <div class="action-panel">
+          <div class="action-panel-text">
+            View deletion steps and submit a permanent account and personal data removal request (processed within 30 days).
+          </div>
+          <a class="btn-real" href="/account-deletion?lang=en">
+            <span>Request Account Deletion</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </a>
+        </div>
+      </section>
+
+      <section id="en-contact" class="policy-section">
+        <h2>7. Privacy Questions</h2>
+        <p>
+          If you have questions about this Privacy Policy or wish to exercise your privacy rights, contact the developer (<strong>Aziz Tounsi</strong>) at <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.
+        </p>
+      </section>
+    </article>
+
+    <!-- ARABIC (APPLE LEGAL EDITORIAL STRUCTURE) -->
+    <article data-lang-block="ar" dir="rtl" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>سياسة الخصوصية لتطبيق Talim</h1>
+      <p class="doc-meta">تاريخ التحديث: 16 ديسمبر 2026</p>
+      <p class="intro">
+        توضح سياسة الخصوصية هذه كيفية جمع تطبيق Talim للبيانات الشخصية واستخدامها وحمايتها والاحتفاظ بها في إطار الخدمات الدراسية المقدمة عبر مؤسستك التعليمية.
+      </p>
+
+      <nav class="toc" aria-label="المحتويات">
+        <div class="toc-title">المحتويات</div>
+        <ol>
+          <li><a href="#ar-collect">البيانات التي تقدمها</a></li>
+          <li><a href="#ar-school">البيانات الواردة من مؤسستك</a></li>
+          <li><a href="#ar-use">كيفية استخدام البيانات</a></li>
+          <li><a href="#ar-share">المشاركة ومزودو الخدمة</a></li>
+          <li><a href="#ar-security">الحماية ومدة الاحتفاظ</a></li>
+          <li><a href="#ar-rights">حقوقك وحذف الحساب</a></li>
+          <li><a href="#ar-contact">الاستفسار والتواصل</a></li>
+        </ol>
+      </nav>
+
+      <section id="ar-collect" class="policy-section">
+        <h2>1. البيانات الشخصية التي تقدمها</h2>
+        <ul>
+          <li><strong>معلومات الحساب والملف الشخصي:</strong> الاسم الكامل، رمز التلميذ، القسم، المؤسسة التعليمية، البريد الإلكتروني أو الهاتف (عند توفيره من المؤسسة)، وصورة شخصية اختيارية.</li>
+          <li><strong>المحتوى المرسل طوعياً:</strong> الاقتراحات، المراسلات مع الإدارة، بلاغات الأعطال التقنية والمرفقات أو الصور التي تختار إرسالها.</li>
+          <li><strong>الكاميرا والصور والملفات:</strong> يتم الوصول إليها فقط عند اختيارك التقاط صورة أو إرفاق ملف عبر منتقي النظام.</li>
+          <li><strong>استفسارات المساعد Timo:</strong> تُعالج الأسئلة المرسلة طوعياً للمساعد الدراسي فقط لتوليد الإجابة المطلوبة.</li>
+        </ul>
+      </section>
+
+      <section id="ar-school" class="policy-section">
+        <h2>2. البيانات الواردة من مؤسستك التعليمية</h2>
+        <ul>
+          <li>الأعداد، المعدلات، والنتائج الدراسية؛</li>
+          <li>جدول الأوقات، الحضور، الغيابات والتأخرات؛</li>
+          <li>متابعة المدفوعات المدرسية؛</li>
+          <li>الإعلانات الرسمية والوثائق التعليمية.</li>
+        </ul>
+      </section>
+
+      <section id="ar-use" class="policy-section">
+        <h2>3. كيفية استخدام البيانات</h2>
+        <ul>
+          <li>توفير الوصول الآمن إلى ملفك الدراسي والإشعارات المدرسية عبر رمز الإشعارات (FCM).</li>
+          <li><strong>القفل البيومتري المحلي:</strong> عند تفعيل البصمة أو Face ID، تتم المصادقة بالكامل داخل نظام جهازك (<code>local_auth</code>) دون قراءة أو حفظ أي بيانات حيوية على الخوادم.</li>
+          <li>تحسين استقرار التطبيق وأمان الجلسات عبر تشخيص الأعطال التقنية.</li>
+        </ul>
+      </section>
+
+      <section id="ar-share" class="policy-section">
+        <h2>4. المشاركة ومزودو الخدمة</h2>
+        <p><strong>لا يتضمن تطبيق Talim أي أدوات إعلانية، ولا يبيع بياناتك الشخصية، ولا يتتبع نشاطك عبر تطبيقات أو مواقع أخرى.</strong></p>
+        <ul>
+          <li><strong>Supabase:</strong> استضافة قاعدة البيانات المشفرة والمصادقة وتخزين الملفات.</li>
+          <li><strong>Google Firebase Cloud Messaging (FCM):</strong> توصيل إشعارات التطبيق.</li>
+          <li><strong>وسيط الذكاء الاصطناعي للمساعد Timo:</strong> معالجة طلبات المساعدة الدراسية دون أي استخدام إعلاني.</li>
+        </ul>
+      </section>
+
+      <section id="ar-security" class="policy-section">
+        <h2>5. الحماية ومدة الاحتفاظ</h2>
+        <p>تُشفر جميع الاتصالات عبر HTTPS/TLS، وتُفصل بيانات كل مؤسسة وتلميذ عبر قواعد أمان على مستوى الصفوف (RLS). تُحفظ البيانات طوال فترة نشاط الحساب المدرسي.</p>
+      </section>
+
+      <section id="ar-rights" class="policy-section">
+        <h2>6. حقوقك وطلب حذف الحساب</h2>
+        <p>يحق لك طلب الاطلاع على بياناتك أو تصحيحها أو حذف حسابك ومرفقاتك نهائياً عبر التواصل مع إدارة المؤسسة أو عبر صفحة حذف الحساب المخصصة أدناه.</p>
+        <div class="action-panel">
+          <div class="action-panel-text">
+            الاطلاع على خطوات طلب الحذف النهائي للحساب والبيانات الشخصية (تتم المعالجة خلال 30 يوماً).
+          </div>
+          <a class="btn-real" href="/account-deletion?lang=ar">
+            <span>حذف الحساب</span>
+          </a>
+        </div>
+      </section>
+
+      <section id="ar-contact" class="policy-section">
+        <h2>7. الأسئلة والتواصل</h2>
+        <p>لأي استفسار حول الخصوصية، يُرجى مراسلة المطور (<strong>Aziz Tounsi</strong>) على <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.</p>
+      </section>
+    </article>
+  </main>
+
+  <footer>
+    <span>Talim (com.talim.education) · Aziz Tounsi</span>
+    <div class="footer-links">
+      <a href="/account-deletion">Account Deletion</a>
+      <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('.lang-btn');
+      var blocks = document.querySelectorAll('[data-lang-block]');
+      function applyLang(lang) {
+        if (!['fr', 'en', 'ar'].includes(lang)) lang = 'fr';
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        blocks.forEach(function (el) {
+          el.hidden = el.getAttribute('data-lang-block') !== lang;
+        });
+        btns.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === lang ? 'true' : 'false');
+        });
+      }
+      var params = new URLSearchParams(window.location.search);
+      var initial = params.get('lang') || 'fr';
+      applyLang(initial);
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var l = btn.getAttribute('data-lang');
+          applyLang(l);
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('lang', l);
+            window.history.replaceState({}, '', u.toString());
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

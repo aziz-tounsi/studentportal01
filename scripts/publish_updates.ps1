@@ -37,7 +37,7 @@ if (-not $SkipBuild) {
     Write-Output "Building admin_dashboard web (build-number=$buildNumber)..."
     Push-Location (Join-Path $repoRoot 'admin_dashboard')
     try {
-        flutter build web --no-tree-shake-icons --build-number=$buildNumber
+        flutter build web --no-tree-shake-icons --pwa-strategy=none --no-wasm-dry-run --build-number=$buildNumber
         if ($LASTEXITCODE -ne 0) { throw 'admin_dashboard web build failed.' }
     } finally {
         Pop-Location
@@ -46,7 +46,7 @@ if (-not $SkipBuild) {
     Write-Output "Building platform_console web (build-number=$buildNumber)..."
     Push-Location (Join-Path $repoRoot 'platform_console')
     try {
-        flutter build web --no-tree-shake-icons --build-number=$buildNumber
+        flutter build web --no-tree-shake-icons --pwa-strategy=none --no-wasm-dry-run --build-number=$buildNumber
         if ($LASTEXITCODE -ne 0) { throw 'platform_console web build failed.' }
     } finally {
         Pop-Location
@@ -115,12 +115,12 @@ function Deploy-VercelFolder {
 }
 
 Write-Output 'Deploying admin_dashboard/build/web to Vercel...'
-$liveAdminUrl = Deploy-VercelFolder -Folder (Join-Path $repoRoot 'admin_dashboard\build\web') -ProjectName 'pythaone-admin-dashboard'
+$liveAdminUrl = Deploy-VercelFolder -Folder (Join-Path $repoRoot 'admin_dashboard\build\web') -ProjectName 'talim-admin-dashboard'
 if (-not [string]::IsNullOrWhiteSpace($targets.admin_url)) { $liveAdminUrl = $targets.admin_url }
 Write-Output "Admin Dashboard live URL: $liveAdminUrl"
 
 Write-Output 'Deploying platform_console/build/web to Vercel...'
-$liveConsoleUrl = Deploy-VercelFolder -Folder (Join-Path $repoRoot 'platform_console\build\web') -ProjectName 'pythaone-saas-console'
+$liveConsoleUrl = Deploy-VercelFolder -Folder (Join-Path $repoRoot 'platform_console\build\web') -ProjectName 'taalim-console-dashboard'
 if (-not [string]::IsNullOrWhiteSpace($targets.console_url)) { $liveConsoleUrl = $targets.console_url }
 Write-Output "SaaS Console live URL: $liveConsoleUrl"
 

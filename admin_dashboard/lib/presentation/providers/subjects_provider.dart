@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../data/models/school_models.dart';
+import 'auth_provider.dart';
 
 class SubjectsState {
   final List<SubjectModel> subjects;
@@ -15,7 +16,13 @@ class SubjectsState {
 
 class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
   @override
-  Future<SubjectsState> build() async => _load();
+  Future<SubjectsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return SubjectsState();
+    }
+    return _load();
+  }
 
   Future<SubjectsState> _load() async {
     final supabase = SupabaseConfig.client;

@@ -22,7 +22,8 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
   static final NumberFormat _currencyFormat = NumberFormat.currency(
     locale: 'fr_TN',
     symbol: 'TND ',
@@ -41,13 +42,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Default to today's day of week (1: Monday .. 6: Saturday, Sunday clamps to Saturday)
     final todayWeekday = DateTime.now().weekday; // 1 = Mon ... 7 = Sun
     _selectedDayIndexNotifier = ValueNotifier((todayWeekday - 1).clamp(0, 5));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(dashboardProvider.notifier).refreshIfStale();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(dashboardProvider.notifier).silentRefresh();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _selectedDayIndexNotifier.dispose();
     _selectedCalendarTabNotifier.dispose();
     _selectedIntervalNotifier.dispose();

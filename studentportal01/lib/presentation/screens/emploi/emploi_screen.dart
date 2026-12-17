@@ -194,7 +194,8 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
           *,
           subject_offerings!inner (
             id, class_id, subject_id, teacher_id, semester_id,
-            subjects (name, code),
+            subjects (name, name_ar, name_en, code),
+            teachers:users!subject_offerings_teacher_id_fkey (visible_in_student_app),
             semesters (id, name, number, is_current)
           )
         ''')
@@ -236,25 +237,33 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
       return [];
     }
 
-    // Resolve teacher names/photos from teacher_assignments
+    // Resolve teacher names/photos from teacher_assignments (only for visible teachers)
     final Map<String, String> subjectClassTeacherMap = {};
     final Map<String, String> subjectClassTeacherPhotoMap = {};
+    final Set<String> hiddenTeacherKeys = {};
     try {
       final teacherAssResp = await supabase
           .from('teacher_assignments')
           .select(
-              'subject_id, class_id, teacher_id, users!teacher_id(full_name, photo_url)')
+              'subject_id, class_id, teacher_id, users!teacher_id(full_name, photo_url, visible_in_student_app)')
           .eq('is_active', true);
 
       for (final ta in (teacherAssResp as List)) {
         final subjectId = ta['subject_id'] as String?;
         final clsId = ta['class_id'] as String?;
+        final taTeacherId = ta['teacher_id'] as String?;
         final teacherData = ta['users'] as Map<String, dynamic>?;
+        final isVisible = teacherData != null && teacherData['visible_in_student_app'] != false;
         if (subjectId != null && clsId != null) {
-          subjectClassTeacherMap['${subjectId}_$clsId'] =
-              teacherData?['full_name'] as String? ?? '';
-          subjectClassTeacherPhotoMap['${subjectId}_$clsId'] =
-              teacherData?['photo_url'] as String? ?? '';
+          final key = '${subjectId}_$clsId';
+          if (taTeacherId != null && !isVisible) {
+            hiddenTeacherKeys.add(key);
+          } else if (isVisible) {
+            subjectClassTeacherMap[key] =
+                teacherData['full_name'] as String? ?? '';
+            subjectClassTeacherPhotoMap[key] =
+                teacherData['photo_url'] as String? ?? '';
+          }
         }
       }
     } catch (_) {}
@@ -262,26 +271,41 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
     final list = activeSlots.map((json) {
       final offering = json['subject_offerings'] as Map<String, dynamic>?;
       final subject = offering?['subjects'] as Map<String, dynamic>?;
+      final offeringTeacherId = offering?['teacher_id'] as String?;
+      final offeringTeacher = offering?['teachers'] as Map<String, dynamic>?;
 
       final subjectId = offering?['subject_id'] as String?;
       final teacherKey = subjectId != null ? '${subjectId}_$classId' : null;
+      final isHiddenByOffering = offeringTeacherId != null &&
+          (offeringTeacher == null ||
+              offeringTeacher['visible_in_student_app'] == false);
+      final isTeacherHidden = isHiddenByOffering ||
+          (teacherKey != null && hiddenTeacherKeys.contains(teacherKey));
 
       final teacherNameFromAssignment =
           teacherKey != null ? subjectClassTeacherMap[teacherKey] : null;
       final teacherPhotoFromAssignment =
           teacherKey != null ? subjectClassTeacherPhotoMap[teacherKey] : null;
 
-      final teacherName = (teacherNameFromAssignment?.isNotEmpty == true)
-          ? teacherNameFromAssignment
-          : (json['teacher_name'] as String?);
-      final teacherPhoto = (teacherPhotoFromAssignment?.isNotEmpty == true)
-          ? teacherPhotoFromAssignment
-          : null;
+      final teacherName = isTeacherHidden
+          ? null
+          : ((teacherNameFromAssignment?.isNotEmpty == true)
+              ? teacherNameFromAssignment
+              : (json['teacher_name'] as String?));
+      final teacherPhoto = isTeacherHidden
+          ? null
+          : ((teacherPhotoFromAssignment?.isNotEmpty == true)
+              ? teacherPhotoFromAssignment
+              : null);
 
       final subjectName = (json['subject_name'] as String?) ??
           (subject?['name'] as String?) ??
           (json['title'] as String?) ??
           'Matière';
+      final subjectNameAr = (json['subject_name_ar'] as String?) ??
+          (subject?['name_ar'] as String?);
+      final subjectNameEn = (json['subject_name_en'] as String?) ??
+          (subject?['name_en'] as String?);
       final subjectCode = (json['subject_code'] as String?) ??
           (subject?['code'] as String?) ??
           subjectName;
@@ -301,6 +325,8 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
             ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
             : DateTime.now(),
         subjectName: subjectName,
+        subjectNameAr: subjectNameAr,
+        subjectNameEn: subjectNameEn,
         subjectCode: subjectCode,
       );
     }).toList();
@@ -1049,14 +1075,15 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
   }
 
   String _getSubjectDisplay(TimetableSlotModel slot) {
-    if (slot.subjectName != null && slot.subjectName!.trim().isNotEmpty) {
-      final name = slot.subjectName!.trim();
-      if (name.length <= 14) return name.toUpperCase();
+    final lang = AppLocalizations.of(context).locale.languageCode;
+    final localized = slot.localizedSubjectName(lang);
+    if (localized.isNotEmpty) {
+      if (localized.length <= 14) return localized.toUpperCase();
     }
     if (slot.subjectCode != null && slot.subjectCode!.trim().isNotEmpty) {
       return slot.subjectCode!.trim().toUpperCase();
     }
-    return (slot.subjectName ?? '').toUpperCase();
+    return localized.toUpperCase();
   }
 
   Widget _buildSlotCell(TimetableSlotModel slot, double height, double width) {
@@ -1191,9 +1218,10 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
 
   void _showSlotDetails(BuildContext context, TimetableSlotModel slot, Color color, String timeRange) {
     final l10n = AppLocalizations.of(context);
-    final fullName = (slot.subjectName != null && slot.subjectName!.trim().isNotEmpty)
-        ? slot.subjectName!.trim()
-        : (slot.subjectCode ?? 'Matière');
+    final fullName = slot.localizedSubjectName(
+      l10n.locale.languageCode,
+      fallback: l10n.unknownSubject,
+    );
     final detailLocation = _formatDetailLocation(slot.room);
 
     showGeneralDialog(
@@ -1286,55 +1314,57 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                           ],
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Divider(height: 1, color: Colors.grey.shade200),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 17,
-                              backgroundColor: Colors.grey.shade200,
-                              backgroundImage: slot.teacherPhotoUrl != null
-                                  ? NetworkImage(slot.teacherPhotoUrl!)
-                                  : null,
-                              child: slot.teacherPhotoUrl == null
-                                  ? const Icon(Icons.person, color: Color(0xFF9CA3AF), size: 18)
-                                  : null,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    l10n.translate('teacher'),
-                                    style: ArabicTypography.subtitleStyle(
-                                      dialogContext,
-                                      fontSize: 10.5,
-                                      color: const Color(0xFF9CA3AF),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    slot.teacherName ?? l10n.translate('not_assigned'),
-                                    style: ArabicTypography.bodyStyle(
-                                      dialogContext,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF1F2937),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
+                      if (slot.teacherName != null && slot.teacherName!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Divider(height: 1, color: Colors.grey.shade200),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 17,
+                                backgroundColor: Colors.grey.shade200,
+                                backgroundImage: slot.teacherPhotoUrl != null
+                                    ? NetworkImage(slot.teacherPhotoUrl!)
+                                    : null,
+                                child: slot.teacherPhotoUrl == null
+                                    ? const Icon(Icons.person, color: Color(0xFF9CA3AF), size: 18)
+                                    : null,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      l10n.translate('teacher'),
+                                      style: ArabicTypography.subtitleStyle(
+                                        dialogContext,
+                                        fontSize: 10.5,
+                                        color: const Color(0xFF9CA3AF),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      slot.teacherName!,
+                                      style: ArabicTypography.bodyStyle(
+                                        dialogContext,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF1F2937),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                       const SizedBox(height: 12),
                       Center(
                         child: BouncingWrapper(

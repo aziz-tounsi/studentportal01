@@ -1,1 +1,1 @@
-local
+https://taalim-console-dashboard.vercel.app

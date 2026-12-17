@@ -47,7 +47,11 @@ class SubscriptionNotifier extends Notifier<SubscriptionState> {
 
   @override
   SubscriptionState build() {
-    loadSubscription();
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return SubscriptionState(isLoading: false);
+    }
+    Future.microtask(loadSubscription);
     return SubscriptionState(isLoading: true);
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'ios_loader.dart';
+import 'feedback_pill.dart';
 
 /// Interactive circular photo cropper dialog for student/user profile pictures.
 ///
@@ -203,12 +204,7 @@ class _AvatarCropperDialogState extends State<AvatarCropperDialog> {
     } catch (e) {
       debugPrint('[AvatarCropperDialog] Error during cropping: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Erreur lors du recadrage de la photo.'),
-            backgroundColor: Color(0xFFEF4444),
-          ),
-        );
+        FeedbackPill.showError(context, 'Erreur lors du recadrage de la photo.');
       }
     } finally {
       if (mounted) setState(() => _isCropping = false);

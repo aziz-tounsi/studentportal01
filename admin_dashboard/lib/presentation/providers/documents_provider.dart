@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
+import 'auth_provider.dart';
 
 class AcademicDocumentType {
   static const Map<String, String> types = {
@@ -316,7 +317,13 @@ class DocumentsState {
 
 class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
   @override
-  Future<DocumentsState> build() async => _load();
+  Future<DocumentsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return DocumentsState();
+    }
+    return _load();
+  }
 
   Future<DocumentsState> _load() async {
     final supabase = SupabaseConfig.client;

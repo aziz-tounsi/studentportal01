@@ -387,6 +387,9 @@ class _GradeEntryDialogState extends State<GradeEntryDialog> {
   Future<void> _saveGrades() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
     setState(() => _isSaving = true);
 
     try {
@@ -419,30 +422,40 @@ class _GradeEntryDialogState extends State<GradeEntryDialog> {
         }
       }
 
+      if (mounted) navigator.pop();
+
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Enregistrement des notes en cours...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+
       await widget.onSave(grades);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Notes enregistrées avec succès'),
-            backgroundColor: AppColors.success,
-          ),
-        );
-      }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Notes enregistrées avec succès'),
+          backgroundColor: AppColors.success,
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              UserFriendlyError.format(
-                e,
-                fallback: 'Unable to save grades right now. Please try again.',
-              ),
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+      if (mounted && navigator.canPop()) {
+        navigator.pop();
       }
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            UserFriendlyError.format(
+              e,
+              fallback: 'Unable to save grades right now. Please try again.',
+            ),
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

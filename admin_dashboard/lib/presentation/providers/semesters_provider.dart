@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/config/supabase_config.dart';
+import 'auth_provider.dart';
 
 class SemesterModel {
   final String id;
@@ -466,7 +467,13 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
   bool get isMutating => _isMutating;
 
   @override
-  Future<SemestersState> build() async => _load();
+  Future<SemestersState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return SemestersState();
+    }
+    return _load();
+  }
 
   Future<SemestersState> _load() async {
     final admin = SupabaseConfig.adminClient;

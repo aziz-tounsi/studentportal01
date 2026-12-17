@@ -15,16 +15,26 @@ import '../../widgets/school_logo_widget.dart';
 class AboutScreen extends ConsumerWidget {
   const AboutScreen({super.key});
 
-  Future<void> _launchPortfolio() async {
-    const portfolioUrl = 'https://aziz-tounsi.github.io/';
-    final uri = Uri.parse(portfolioUrl);
+  static const String _portfolioUrl = 'https://aziz-tounsi.github.io/';
+  static const String _legalBaseUrl = 'https://talim-legal.vercel.app';
+
+  static String buildLegalUrl(String path, String languageCode) {
+    final normalized = switch (languageCode) {
+      'en' || 'ar' => languageCode,
+      _ => 'fr',
+    };
+    return '$_legalBaseUrl$path?lang=$normalized';
+  }
+
+  Future<void> _launchExternalUrl(String rawUrl) async {
+    final uri = Uri.parse(rawUrl);
     try {
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched) {
         await launchUrl(uri);
       }
     } catch (e) {
-      debugPrint('Error launching portfolio url: $e');
+      debugPrint('Error launching url ($rawUrl): $e');
     }
   }
 
@@ -401,6 +411,61 @@ class AboutScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 20),
 
+                    // 3b. Legal & Privacy Section (Opens live Vercel pages)
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(26),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 20,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Builder(
+                        builder: (ctx) {
+                          final lang = Localizations.localeOf(ctx).languageCode;
+                          return Column(
+                            children: [
+                              _LegalLinkRow(
+                                icon: Icons.privacy_tip_outlined,
+                                iconColor: const Color(0xFF2563EB),
+                                title: l10n.privacyPolicy,
+                                subtitle: l10n.translate('privacy_policy_subtitle'),
+                                onTap: () => _launchExternalUrl(
+                                  buildLegalUrl('/privacy', lang),
+                                ),
+                              ),
+                              const Divider(color: Color(0xFFF1F5F9), height: 20),
+                              _LegalLinkRow(
+                                icon: Icons.description_outlined,
+                                iconColor: const Color(0xFF6366F1),
+                                title: l10n.translate('terms_of_use'),
+                                subtitle: l10n.translate('terms_of_use_subtitle'),
+                                onTap: () => _launchExternalUrl(
+                                  buildLegalUrl('/terms', lang),
+                                ),
+                              ),
+                              const Divider(color: Color(0xFFF1F5F9), height: 20),
+                              _LegalLinkRow(
+                                icon: Icons.manage_accounts_outlined,
+                                iconColor: const Color(0xFFDB0081),
+                                title: l10n.translate('account_data_deletion'),
+                                subtitle: l10n.translate('account_data_deletion_subtitle'),
+                                onTap: () => _launchExternalUrl(
+                                  buildLegalUrl('/account-deletion', lang),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
                     // 4. Application Developer Section (Minimal, Clean & Pro)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
@@ -449,7 +514,7 @@ class AboutScreen extends ConsumerWidget {
                             shrinkScale: 0.93,
                             overshootScale: 1.052,
                             delayNavigation: false,
-                            onTap: _launchPortfolio,
+                            onTap: () => _launchExternalUrl(_portfolioUrl),
                             child: Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -584,6 +649,53 @@ class _FeatureRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LegalLinkRow extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _LegalLinkRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return BouncingWrapper(
+      shrinkScale: 0.96,
+      overshootScale: 1.02,
+      delayNavigation: false,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: _FeatureRow(
+                icon: icon,
+                iconColor: iconColor,
+                title: title,
+                subtitle: subtitle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.open_in_new_rounded,
+              size: 16,
+              color: Colors.grey.shade400,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

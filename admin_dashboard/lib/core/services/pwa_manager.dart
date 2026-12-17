@@ -68,6 +68,9 @@ class PwaManager extends Notifier<PwaState> {
           isStandalone: pwa_impl.isStandalonePwa(),
         ));
       });
+      pwa_impl.registerFocusOrWakeListener(() {
+        unawaited(checkForUpdates(silent: true));
+      });
       Future.microtask(() => checkForUpdates(silent: true));
       _pollTimer?.cancel();
       _pollTimer = Timer.periodic(

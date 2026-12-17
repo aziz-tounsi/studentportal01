@@ -18,6 +18,7 @@ import '../../providers/semesters_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../providers/undo_redo_provider.dart';
@@ -1098,7 +1099,10 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilterDrawer = false),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             Positioned(
@@ -1112,7 +1116,10 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showTimetableFilterDrawer = false),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             Positioned(
@@ -1178,20 +1185,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     );
   }
 
-  int _getNiveauSortOrder(String? str) {
-    if (str == null || str.trim().isEmpty) return 999;
-    final s = str.toLowerCase().trim();
-
-    if (s.contains('7') || s.startsWith('7b') || s.contains('sept')) return 10;
-    if (s.contains('8') || s.startsWith('8b') || s.contains('huit')) return 20;
-    if (s.contains('9') || s.startsWith('9b') || s.contains('neuf')) return 30;
-    if (s.contains('1') || s.startsWith('1s') || s.contains('prem')) return 40;
-    if (s.contains('2') || s.startsWith('2s') || s.contains('deux')) return 50;
-    if (s.contains('3') || s.startsWith('3s') || s.contains('trois')) return 60;
-    if (s.contains('4') || s.startsWith('4s') || s.contains('bac') || s.contains('quatre')) return 70;
-
-    return 999;
-  }
+  int _getNiveauSortOrder(String? str) => getNiveauSortOrder(str);
 
   Widget _buildClassSelector(
     AsyncValue<List<ClassInfo>> classesAsync,
@@ -3568,7 +3562,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       barrierDismissible: true,
       barrierColor: Colors.black.withOpacity(0.4),
       builder: (ctx) {
-        return StatefulBuilder(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: StatefulBuilder(
             builder: (ctx, setDialogState) {
               return Dialog(
               backgroundColor: Colors.transparent,
@@ -3944,7 +3940,8 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                 ),
               );
             },
-          );
+          ),
+        );
       },
     );
   }
@@ -3954,8 +3951,10 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -4052,6 +4051,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -4302,7 +4302,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
-      builder: (context) => StatefulBuilder(
+      builder: (context) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: StatefulBuilder(
           builder: (context, setDialogState) {
             final isAllSelected = allClasses.isNotEmpty && selectedClassIds.length == allClasses.length;
             final isIndeterminate = selectedClassIds.isNotEmpty && selectedClassIds.length < allClasses.length;
@@ -4484,7 +4486,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                             final confirmed = await showDialog<bool>(
                               context: context,
                               barrierColor: Colors.black.withOpacity(0.4),
-                              builder: (confirmCtx) => AlertDialog(
+                              builder: (confirmCtx) => BackdropFilter(
+                                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                child: AlertDialog(
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                                   backgroundColor: Colors.white,
                                   title: Row(
@@ -4522,6 +4526,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                     ),
                                   ],
                                 ),
+                              ),
                             );
 
                             if (confirmed == true && mounted) {
@@ -4544,6 +4549,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             );
           },
         ),
+      ),
     );
   }
 
@@ -4608,13 +4614,16 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return FadeTransition(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12 * a1.value, sigmaY: 12 * a1.value),
+          child: FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
               child: child,
             ),
-          );
+          ),
+        );
       },
       pageBuilder: (ctx, _, __) {
         return Center(
@@ -4760,7 +4769,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                   remainingHours = expectedHours - scheduledHoursForOffering - newSlotDuration;
                 }
 
-                return Dialog(
+                return BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Dialog(
                     backgroundColor: Colors.transparent,
                     insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                     child: Container(
@@ -5166,7 +5177,8 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                     ),
                   ),
                 ),
-              );
+              ),
+                );
           },
         );
       },
@@ -5354,13 +5366,16 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return FadeTransition(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16 * a1.value, sigmaY: 16 * a1.value),
+          child: FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
               child: child,
             ),
-          );
+          ),
+        );
       },
       pageBuilder: (ctx, _, __) {
         return Center(
@@ -5854,7 +5869,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4),
-      builder: (context) => StatefulBuilder(
+      builder: (context) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: StatefulBuilder(
           builder: (context, setDialogState) {
             final hasFile = parsedRows.isNotEmpty;
             final fileName = hasFile ? 'Données chargées (${parsedRows.length} lignes)' : 'Aucun fichier prêt';
@@ -6186,17 +6203,13 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                         if (context.mounted) Navigator.pop(context);
                                       } catch (e) {
                                         debugPrint('Import error: $e');
-                                        setDialogState(() => isUploading = false);
+                                        if (context.mounted) setDialogState(() => isUploading = false);
                                         if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                UserFriendlyError.format(
-                                                  e,
-                                                  fallback: 'Unable to import timetable entries right now. Please try again.',
-                                                ),
-                                              ),
-                                              backgroundColor: Colors.red,
+                                          FeedbackPill.showError(
+                                            context,
+                                            UserFriendlyError.format(
+                                              e,
+                                              fallback: 'Unable to import timetable entries right now. Please try again.',
                                             ),
                                           );
                                         }
@@ -6226,6 +6239,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             );
           },
         ),
+      ),
     );
   }
 

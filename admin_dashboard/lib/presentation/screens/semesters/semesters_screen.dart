@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -662,7 +663,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              child: Container(color: Colors.black.withOpacity(0.28)),
+            ),
           ),
           Dialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -820,7 +824,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
           return Stack(
             children: [
               Positioned.fill(
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
               Dialog(
                 shape: RoundedRectangleBorder(
@@ -1250,35 +1257,20 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                                           endDate: endDate,
                                         );
                                         if (ctx.mounted) Navigator.pop(ctx);
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(
-                                              content: Row(
-                                                children: [
-                                                  Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
-                                                  SizedBox(width: 8),
-                                                  Text('Période mise à jour avec succès'),
-                                                ],
-                                              ),
-                                              backgroundColor: Color(0xFF10B981),
-                                              behavior: SnackBarBehavior.floating,
-                                            ),
+                                        if (mounted) {
+                                          FeedbackPill.showSuccess(
+                                            context,
+                                            'Période mise à jour avec succès',
                                           );
                                         }
                                       } catch (e) {
-                                        setDialogState(() => isSubmitting = false);
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Row(
-                                                children: [
-                                                  const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(child: Text(UserFriendlyError.format(e, fallback: 'Unable to save this academic period right now. Please check your dates and try again.'))),
-                                                ],
-                                              ),
-                                              backgroundColor: const Color(0xFFEF4444),
-                                              behavior: SnackBarBehavior.floating,
+                                        if (ctx.mounted) setDialogState(() => isSubmitting = false);
+                                        if (mounted) {
+                                          FeedbackPill.showError(
+                                            context,
+                                            UserFriendlyError.format(
+                                              e,
+                                              fallback: 'Unable to save this academic period right now. Please check your dates and try again.',
                                             ),
                                           );
                                         }
@@ -1685,7 +1677,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
           return Stack(
             children: [
               Positioned.fill(
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
               Dialog(
                 shape: RoundedRectangleBorder(
@@ -2245,7 +2240,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              child: Container(color: Colors.black.withOpacity(0.28)),
+            ),
           ),
           AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -2853,7 +2851,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       builder: (ctx) => Stack(
         children: [
           Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              child: Container(color: Colors.black.withOpacity(0.28)),
+            ),
           ),
           Dialog(
             backgroundColor: Colors.transparent,

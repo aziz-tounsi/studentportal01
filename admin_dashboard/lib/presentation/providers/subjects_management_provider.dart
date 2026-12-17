@@ -11,6 +11,7 @@ import '../../data/models/grading_config_model.dart';
 import '../../data/models/teacher_assignment_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/models/class_model.dart';
+import 'auth_provider.dart';
 
 // ==================== STATE ====================
 class SubjectsManagementState {
@@ -233,7 +234,13 @@ final subjectsManagementProvider =
 class SubjectsManagementNotifier
     extends AsyncNotifier<SubjectsManagementState> {
   @override
-  Future<SubjectsManagementState> build() async => _load();
+  Future<SubjectsManagementState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return SubjectsManagementState();
+    }
+    return _load();
+  }
 
   Future<SubjectsManagementState> _load() async {
     final supabase = Supabase.instance.client;
@@ -265,7 +272,7 @@ class SubjectsManagementNotifier
             .from('curriculum')
             .select('''
               *,
-              subjects:subject_id(id, name, code, name_ar, category),
+              subjects:subject_id(id, name, code, name_ar, name_en, category),
               niveaux:niveau_id(id, name, code, cycle),
               sections:section_id(id, name, code)
             ''')
@@ -587,15 +594,18 @@ class SubjectsManagementNotifier
   }
 
   // ==================== SUBJECT CRUD ====================
-  Future<void> addSubject(SubjectModel subject) async {
+  Future<String?> addSubject(SubjectModel subject) async {
     final schoolId = await _getSchoolId();
-    await Supabase.instance.client
+    final res = await Supabase.instance.client
         .from('subjects')
         .upsert(
           subject.toJson()..['school_id'] = schoolId,
-          onConflict: 'school_id,code,normalized_name',
-        );
+          onConflict: 'school_id,code',
+        )
+        .select('id')
+        .maybeSingle();
     ref.invalidateSelf();
+    return res?['id']?.toString();
   }
 
   Future<void> updateSubject(String id, SubjectModel subject) async {
@@ -605,6 +615,149 @@ class SubjectsManagementNotifier
         .update(subject.toJson()..['school_id'] = schoolId)
         .eq('id', id);
     ref.invalidateSelf();
+  }
+
+  /// Create or update a subject together with its curriculum (niveaux, sections,
+  /// exam_types, coefficient) and authorized teacher assignments.
+  Future<String> saveSubjectWithRelations({
+    String? existingSubjectId,
+    required SubjectModel subject,
+    required Set<String> selectedNiveauIds,
+    required Map<String, Set<String>> selectedSectionIdsByNiveau,
+    required List<String> selectedExamCodes,
+    required Set<String> selectedTeacherIds,
+    required double coefficient,
+    required bool coefficientModified,
+  }) async {
+    final supabase = Supabase.instance.client;
+    final adminClient = SupabaseConfig.adminClient;
+    final schoolId = await _getSchoolId();
+    final payload = subject.toJson()..['school_id'] = schoolId;
+
+    late final String subjectId;
+    if (existingSubjectId == null || existingSubjectId.isEmpty) {
+      final inserted = await supabase
+          .from('subjects')
+          .upsert(payload, onConflict: 'school_id,code')
+          .select('id')
+          .single();
+      subjectId = inserted['id'].toString();
+    } else {
+      await supabase.from('subjects').update(payload).eq('id', existingSubjectId);
+      subjectId = existingSubjectId;
+    }
+
+    // Build target (niveauId, sectionId) pairs respecting gradeLevel.hasSections
+    final gradeLevels = state.value?.gradeLevels ?? const <GradeLevelModel>[];
+    final levelById = {for (final g in gradeLevels) g.id: g};
+
+    final targetPairs = <String, ({String niveauId, String? sectionId})>{};
+    for (final niveauId in selectedNiveauIds) {
+      final level = levelById[niveauId];
+      if (level != null && level.hasSections) {
+        final secIds = selectedSectionIdsByNiveau[niveauId] ?? const <String>{};
+        for (final secId in secIds) {
+          targetPairs['$niveauId|$secId'] = (niveauId: niveauId, sectionId: secId);
+        }
+      } else {
+        targetPairs['$niveauId|'] = (niveauId: niveauId, sectionId: null);
+      }
+    }
+
+    // Fetch existing curriculum rows (including inactive ones so we can reactivate cleanly)
+    final existingCurrRows = await supabase
+        .from('curriculum')
+        .select('id, niveau_id, section_id, coefficient, weekly_hours, is_mandatory, is_active')
+        .eq('school_id', schoolId)
+        .eq('subject_id', subjectId);
+
+    final existingByKey = <String, Map<String, dynamic>>{};
+    for (final row in (existingCurrRows as List)) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final nId = map['niveau_id']?.toString() ?? '';
+      final sId = map['section_id']?.toString() ?? '';
+      existingByKey['$nId|$sId'] = map;
+    }
+
+    // Deactivate curriculum rows that were unchecked
+    for (final entry in existingByKey.entries) {
+      if (!targetPairs.containsKey(entry.key) && entry.value['is_active'] != false) {
+        await supabase
+            .from('curriculum')
+            .update({'is_active': false})
+            .eq('id', entry.value['id']);
+      }
+    }
+
+    // Upsert / reactivate / update exam_types for each selected (niveau, section)
+    for (final entry in targetPairs.entries) {
+      final existingRow = existingByKey[entry.key];
+      if (existingRow != null) {
+        final updates = <String, dynamic>{
+          'is_active': true,
+          'exam_types': selectedExamCodes,
+          if (coefficientModified) 'coefficient': coefficient,
+        };
+        await supabase
+            .from('curriculum')
+            .update(updates)
+            .eq('id', existingRow['id']);
+      } else {
+        await supabase.from('curriculum').insert({
+          'school_id': schoolId,
+          'niveau_id': entry.value.niveauId,
+          'section_id': entry.value.sectionId,
+          'subject_id': subjectId,
+          'coefficient': coefficient,
+          'weekly_hours': 0,
+          'exam_types': selectedExamCodes,
+          'is_mandatory': true,
+          'is_active': true,
+        });
+      }
+    }
+
+    // Sync authorized teachers without clobbering existing niveau/class assignments
+    final existingTeacherRows = await adminClient
+        .from('teacher_assignments')
+        .select('id, teacher_id, is_active')
+        .eq('school_id', schoolId)
+        .eq('subject_id', subjectId);
+
+    final activeTeacherIds = <String>{};
+    for (final row in (existingTeacherRows as List)) {
+      final m = row as Map;
+      if (m['is_active'] != false && m['teacher_id'] != null) {
+        activeTeacherIds.add(m['teacher_id'].toString());
+      }
+    }
+
+    final toRemove = activeTeacherIds.difference(selectedTeacherIds);
+    for (final tId in toRemove) {
+      await adminClient
+          .from('teacher_assignments')
+          .update({'is_active': false})
+          .eq('school_id', schoolId)
+          .eq('subject_id', subjectId)
+          .eq('teacher_id', tId);
+    }
+
+    final toAdd = selectedTeacherIds.difference(activeTeacherIds);
+    for (final tId in toAdd) {
+      try {
+        await adminClient.from('teacher_assignments').insert({
+          'school_id': schoolId,
+          'teacher_id': tId,
+          'subject_id': subjectId,
+          'is_active': true,
+        });
+      } catch (e) {
+        debugPrint('Teacher assignment insert skipped ($tId): $e');
+      }
+    }
+
+    ref.invalidateSelf();
+    return subjectId;
   }
 
   Future<void> deleteSubject(String id) async {
@@ -636,20 +789,29 @@ class SubjectsManagementNotifier
 
   Future<void> updateAssignment(
     String id,
-    SubjectAssignmentModel assignment,
-  ) async {
+    SubjectAssignmentModel assignment, {
+    bool includeEmptyExamTypes = false,
+  }) async {
     final schoolId = await _getSchoolId();
     await Supabase.instance.client
         .from('curriculum')
-        .update(assignment.toCurriculumJson()..['school_id'] = schoolId)
+        .update(
+          assignment.toCurriculumJson(
+            includeEmptyExamTypes: includeEmptyExamTypes,
+          )..['school_id'] = schoolId,
+        )
         .eq('id', id);
     ref.invalidateSelf();
   }
 
-  Future<void> deleteAssignment(String id) async {
+  Future<void> deleteAssignment(String id) => bulkDeleteAssignments([id]);
+
+  Future<void> bulkDeleteAssignments(List<String> ids) async {
+    if (ids.isEmpty) return;
     final previous = state.value;
+    final idSet = ids.toSet();
     state.whenData((s) {
-      final updated = s.assignments.where((a) => a.id != id).toList();
+      final updated = s.assignments.where((a) => !idSet.contains(a.id)).toList();
       state = AsyncData(s.copyWith(assignments: updated));
     });
 
@@ -657,7 +819,7 @@ class SubjectsManagementNotifier
       await Supabase.instance.client
           .from('curriculum')
           .update({'is_active': false})
-          .eq('id', id);
+          .inFilter('id', ids);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -695,6 +857,7 @@ class SubjectsManagementNotifier
     required String fullName,
     String? email,
     String? phone,
+    List<String> subjectIds = const [],
   }) async {
     final schoolId = await _getSchoolId();
 
@@ -715,6 +878,19 @@ class SubjectsManagementNotifier
     );
 
     final userId = (createResult['user'] as Map)['id'] as String;
+
+    final cleanSubjectIds = subjectIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (cleanSubjectIds.isNotEmpty) {
+      await Supabase.instance.client.from('teacher_assignments').insert([
+        for (final subjectId in cleanSubjectIds)
+          {
+            'school_id': schoolId,
+            'teacher_id': userId,
+            'subject_id': subjectId,
+            'is_active': true,
+          },
+      ]);
+    }
 
     ref.invalidateSelf();
     return userId;
@@ -738,37 +914,53 @@ class SubjectsManagementNotifier
     required List<String> niveauIds,
     required List<String> classIds,
   }) async {
+    await addTeacherAssignmentsMultiSubjectBulk(
+      teacherId: teacherId,
+      subjectIds: [subjectId],
+      niveauIds: niveauIds,
+      classIds: classIds,
+    );
+  }
+
+  /// Add teacher assignments across multiple subjects and optional niveaux/classes.
+  Future<void> addTeacherAssignmentsMultiSubjectBulk({
+    required String teacherId,
+    required List<String> subjectIds,
+    required List<String> niveauIds,
+    required List<String> classIds,
+  }) async {
+    final cleanSubjectIds = subjectIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (cleanSubjectIds.isEmpty) return;
+
     final schoolId = await _getSchoolId();
     final supabase = Supabase.instance.client;
-
     final rows = <Map<String, dynamic>>[];
 
-    if (niveauIds.isEmpty && classIds.isEmpty) {
-      // Just teacher -> subject
-      rows.add({
-        'school_id': schoolId,
-        'teacher_id': teacherId,
-        'subject_id': subjectId,
-      });
-    } else if (classIds.isEmpty) {
-      // teacher -> subject + niveaux
-      for (final niveauId in niveauIds) {
+    for (final subjectId in cleanSubjectIds) {
+      if (niveauIds.isEmpty && classIds.isEmpty) {
         rows.add({
           'school_id': schoolId,
           'teacher_id': teacherId,
           'subject_id': subjectId,
-          'niveau_id': niveauId,
         });
-      }
-    } else {
-      // teacher -> subject + classes (each class has its niveau)
-      for (final classId in classIds) {
-        rows.add({
-          'school_id': schoolId,
-          'teacher_id': teacherId,
-          'subject_id': subjectId,
-          'class_id': classId,
-        });
+      } else if (classIds.isEmpty) {
+        for (final niveauId in niveauIds) {
+          rows.add({
+            'school_id': schoolId,
+            'teacher_id': teacherId,
+            'subject_id': subjectId,
+            'niveau_id': niveauId,
+          });
+        }
+      } else {
+        for (final classId in classIds) {
+          rows.add({
+            'school_id': schoolId,
+            'teacher_id': teacherId,
+            'subject_id': subjectId,
+            'class_id': classId,
+          });
+        }
       }
     }
 

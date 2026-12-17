@@ -40,7 +40,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen<AdminAuthState>(authProvider, (prev, next) {
     if (prev?.isAuthenticated != next.isAuthenticated ||
         prev?.accessVerified != next.accessVerified ||
-        prev?.isSchoolSuspended != next.isSchoolSuspended) {
+        prev?.isSchoolSuspended != next.isSchoolSuspended ||
+        prev?.user?.id != next.user?.id ||
+        prev?.user?.schoolId != next.user?.schoolId) {
       authRefresh.value++;
     }
   });

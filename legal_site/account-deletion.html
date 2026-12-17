@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Suppression de compte / Account Deletion — Talim</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1d1d1f;
+      --secondary: #424245;
+      --muted: #6e6e73;
+      --border: #d2d2d7;
+      --surface: #f5f5f7;
+      --link: #0066cc;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.62;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .nav-inner {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    .nav-divider {
+      color: var(--border);
+    }
+    .nav-sub {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+    }
+    .nav-sub:hover {
+      color: var(--text);
+    }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .lang-switch svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+    .lang-btn {
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 1.5px solid transparent;
+    }
+    .lang-btn[aria-pressed="true"] {
+      color: var(--text);
+      font-weight: 600;
+      border-bottom-color: var(--text);
+    }
+    .lang-sep {
+      color: var(--border);
+      user-select: none;
+    }
+    main {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    .doc-kicker {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 36px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.14;
+    }
+    .doc-meta {
+      margin: 0 0 28px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .intro {
+      font-size: 17px;
+      color: var(--secondary);
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      margin: 0 0 28px;
+    }
+    section.policy-section {
+      padding: 22px 0;
+      border-top: 1px solid var(--border);
+    }
+    section.policy-section:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    p, li {
+      font-size: 15.5px;
+      color: var(--secondary);
+    }
+    ol, ul {
+      margin: 8px 0 12px;
+      padding-left: 20px;
+    }
+    [dir="rtl"] ol, [dir="rtl"] ul {
+      padding-left: 0;
+      padding-right: 20px;
+    }
+    li {
+      margin-bottom: 8px;
+    }
+    strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    a {
+      color: var(--link);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .cta-panel {
+      margin-top: 24px;
+      padding: 22px 24px;
+      background: var(--surface);
+      border-radius: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .cta-panel-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: 8px;
+      text-decoration: none !important;
+      cursor: pointer;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .btn-danger {
+      background: var(--danger);
+      color: #ffffff !important;
+      border-color: var(--danger);
+    }
+    .btn-danger:hover {
+      background: #991b1b;
+      border-color: #991b1b;
+    }
+    .btn-secondary {
+      background: #ffffff;
+      color: var(--text) !important;
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      background: #f9f9fb;
+      border-color: #aeaeb2;
+    }
+    footer {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 22px 24px 44px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    @media (max-width: 600px) {
+      h1 { font-size: 29px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="brand" href="/">Talim</a>
+        <span class="nav-divider">/</span>
+        <a class="nav-sub" href="/privacy">Privacy Policy</a>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language selector">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+        <button type="button" class="lang-btn" data-lang="fr" aria-pressed="true">Français</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="ar" aria-pressed="false">العربية</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <article data-lang-block="fr">
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Suppression de compte et des données</h1>
+      <p class="doc-meta">Mise à jour le 16 décembre 2026</p>
+      <p class="intro">
+        Les comptes élèves et personnels dans Talim sont administrés par votre établissement scolaire. Vous pouvez demander à tout moment la suppression définitive de votre compte d'accès mobile et de vos données personnelles associées.
+      </p>
+
+      <section class="policy-section">
+        <h2>Comment demander la suppression</h2>
+        <ol>
+          <li><strong>Depuis l'application Talim :</strong> ouvrez <strong>Paramètres → Contacter l'administration</strong> (ou adressez-vous au secrétariat de votre établissement) afin de faire clôturer le compte élève.</li>
+          <li><strong>Par e-mail auprès du support :</strong> utilisez le bouton ci-dessous pour envoyer votre demande avec votre <strong>nom complet</strong>, votre <strong>code élève</strong> et le <strong>nom de votre établissement</strong>.</li>
+        </ol>
+      </section>
+
+      <section class="policy-section">
+        <h2>Données supprimées et délai de traitement</h2>
+        <ul>
+          <li><strong>Données supprimées :</strong> accès au compte mobile, informations de profil utilisateur, jeton de notification push (FCM), suggestions, signalements et pièces jointes envoyées.</li>
+          <li><strong>Délai :</strong> toute demande vérifiée est traitée sous <strong>30 jours maximum</strong>.</li>
+          <li><strong>Obligations légales :</strong> certains registres académiques ou comptables officiels peuvent être conservés directement par votre établissement scolaire conformément à la législation éducative applicable.</li>
+        </ul>
+
+        <div class="cta-panel">
+          <div>
+            <strong>Envoyer une demande de suppression</strong><br />
+            <span style="font-size:13.5px; color:#6e6e73;">Réponse sous 30 jours via tonsiaziz9@gmail.com</span>
+          </div>
+          <div class="cta-panel-actions">
+            <a class="btn btn-danger" href="mailto:tonsiaziz9@gmail.com?subject=Demande%20de%20suppression%20de%20compte%20Talim%20(com.talim.education)&body=Nom%20complet%20%3A%0ACode%20%C3%A9l%C3%A8ve%20%3A%0A%C3%89tablissement%20%3A%0AMotif%20%3A%20Suppression%20d%C3%A9finitive%20du%20compte%20et%20des%20donn%C3%A9es">
+              Demander la suppression par e-mail
+            </a>
+            <a class="btn btn-secondary" href="/privacy">Politique de confidentialité</a>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <article data-lang-block="en" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Account &amp; Data Deletion</h1>
+      <p class="doc-meta">Updated December 16, 2026</p>
+      <p class="intro">
+        Student accounts in Talim are provisioned and administered by your school. You may request permanent deletion of your mobile access account and associated personal data at any time.
+      </p>
+
+      <section class="policy-section">
+        <h2>How to Request Deletion</h2>
+        <ol>
+          <li><strong>Inside the Talim app:</strong> open <strong>Settings → Contact Us</strong> (or contact your school administration directly) to close your student account.</li>
+          <li><strong>Via support email:</strong> use the button below and include your <strong>full name</strong>, <strong>student code</strong>, and <strong>school name</strong>.</li>
+        </ol>
+      </section>
+
+      <section class="policy-section">
+        <h2>Deleted Data &amp; Timeframe</h2>
+        <ul>
+          <li><strong>Deleted data:</strong> mobile account credentials, user profile information, Firebase push notification token (FCM), and user-submitted suggestions, bug reports, and uploaded attachments.</li>
+          <li><strong>Processing time:</strong> verified requests are completed within <strong>30 days</strong>.</li>
+          <li><strong>Legal retention:</strong> official school academic transcripts or billing records may remain retained by your educational institution under applicable education law.</li>
+        </ul>
+
+        <div class="cta-panel">
+          <div>
+            <strong>Submit Deletion Request</strong><br />
+            <span style="font-size:13.5px; color:#6e6e73;">Processed within 30 days via tonsiaziz9@gmail.com</span>
+          </div>
+          <div class="cta-panel-actions">
+            <a class="btn btn-danger" href="mailto:tonsiaziz9@gmail.com?subject=Talim%20Account%20Deletion%20Request%20(com.talim.education)&body=Full%20name%3A%0AStudent%20code%3A%0ASchool%20name%3A%0ARequest%3A%20Permanent%20account%20and%20data%20deletion">
+              Request Deletion by Email
+            </a>
+            <a class="btn btn-secondary" href="/privacy?lang=en">Privacy Policy</a>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <article data-lang-block="ar" dir="rtl" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>حذف الحساب والبيانات</h1>
+      <p class="doc-meta">تاريخ التحديث: 16 ديسمبر 2026</p>
+      <p class="intro">
+        تُدار حسابات التلاميذ في تطبيق Talim من طرف مؤسستك التعليمية. يمكنك طلب الحذف النهائي لحسابك في التطبيق وبياناتك الشخصية في أي وقت.
+      </p>
+
+      <section class="policy-section">
+        <h2>خطوات طلب الحذف</h2>
+        <ol>
+          <li><strong>من داخل التطبيق:</strong> انتقل إلى <strong>الإعدادات ← اتصل بنا</strong> أو تواصل مع إدارة مؤسستك التعليمية.</li>
+          <li><strong>عبر البريد الإلكتروني:</strong> اضغط على الزر أدناه وأرسل <strong>الاسم الكامل</strong> و<strong>رمز التلميذ</strong> و<strong>اسم المؤسسة</strong>.</li>
+        </ol>
+      </section>
+
+      <section class="policy-section">
+        <h2>البيانات المشمولة والمدة الزمنية</h2>
+        <ul>
+          <li><strong>البيانات المحذوفة:</strong> بيانات تسجيل الدخول للتطبيق، الملف الشخصي، رمز الإشعارات (FCM)، الاقتراحات، البلاغات والمرفقات المرسلة.</li>
+          <li><strong>مدة التنفيذ:</strong> تتم معالجة الطلب خلال مدة أقصاها <strong>30 يوماً</strong> بعد التحقق.</li>
+        </ul>
+
+        <div class="cta-panel">
+          <div>
+            <strong>إرسال طلب حذف الحساب</strong><br />
+            <span style="font-size:13.5px; color:#6e6e73;">تتم المعالجة خلال 30 يوماً عبر tonsiaziz9@gmail.com</span>
+          </div>
+          <div class="cta-panel-actions">
+            <a class="btn btn-danger" href="mailto:tonsiaziz9@gmail.com?subject=Talim%20Account%20Deletion%20Request">
+              طلب الحذف عبر البريد
+            </a>
+            <a class="btn btn-secondary" href="/privacy?lang=ar">سياسة الخصوصية</a>
+          </div>
+        </div>
+      </section>
+    </article>
+  </main>
+
+  <footer>
+    <span>Talim (com.talim.education) · Aziz Tounsi</span>
+    <div><a href="/privacy">Privacy Policy</a> · <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a></div>
+  </footer>
+
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('.lang-btn');
+      var blocks = document.querySelectorAll('[data-lang-block]');
+      function applyLang(lang) {
+        if (!['fr', 'en', 'ar'].includes(lang)) lang = 'fr';
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        blocks.forEach(function (el) {
+          el.hidden = el.getAttribute('data-lang-block') !== lang;
+        });
+        btns.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === lang ? 'true' : 'false');
+        });
+      }
+      var params = new URLSearchParams(window.location.search);
+      var initial = params.get('lang') || 'fr';
+      applyLang(initial);
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var l = btn.getAttribute('data-lang');
+          applyLang(l);
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('lang', l);
+            window.history.replaceState({}, '', u.toString());
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

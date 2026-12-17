@@ -1,6 +1,6 @@
 // ignore_for_file: deprecated_member_use, unused_element, unnecessary_underscores, avoid_web_libraries_in_flutter, unused_local_variable, unused_field, unnecessary_non_null_assertion, prefer_final_fields, unused_element_parameter
 import 'dart:async';
-import 'dart:html' as html;
+import 'dart:ui';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -9,10 +9,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/school_context.dart';
 import '../../../core/config/supabase_config.dart';
+import '../../../core/services/web_export_helper.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
 import '../../providers/announcements_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/building_provider.dart';
 import '../../providers/subjects_management_provider.dart';
 import '../../../data/models/building_models.dart';
@@ -307,7 +313,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   Timer? _debounce;
-  String _sortKey = 'pinned_first';
+  String _sortKey = 'date_desc';
 
   // Filter state
   String? _filterType; // null = all types
@@ -479,10 +485,20 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
 
   Future<void> _loadStudentLookup() async {
     try {
-      final res = await Supabase.instance.client
+      final supabase = Supabase.instance.client;
+      final schoolId = await SchoolContext.resolveForWidget(supabase, ref);
+      _studentLookupById.clear();
+      _studentLookupByName.clear();
+      if (schoolId == null || schoolId.isEmpty) {
+        if (mounted) setState(() {});
+        return;
+      }
+
+      final res = await supabase
           .from('users')
           .select('id, full_name, phone, student_code, photo_url, gender')
-          .eq('role', 'student');
+          .eq('role', 'student')
+          .eq('school_id', schoolId);
       for (final s in res) {
         final id = s['id']?.toString();
         final name = (s['full_name']?.toString() ?? '').toLowerCase().trim();
@@ -494,23 +510,82 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   }
 
   Future<void> _loadFilterMetadata() async {
-    final supabase = Supabase.instance.client;
     try {
+      final supabase = Supabase.instance.client;
+      final schoolId = await SchoolContext.resolveForWidget(supabase, ref);
+      if (schoolId == null || schoolId.isEmpty) {
+        if (!mounted) return;
+        _classById.clear();
+        _classByName.clear();
+        _studentClassIds.clear();
+        setState(() {
+          _filterNiveaux = [];
+          _filterSections = [];
+          _filterNiveauSections = [];
+          _filterClasses = [];
+        });
+        return;
+      }
+
       final futures = await Future.wait([
         supabase.from('niveaux').select('id, name, code, cycle, display_order').order('display_order').catchError((_) => []),
         supabase.from('sections').select('id, name, code').order('name').catchError((_) => []),
         supabase.from('niveau_sections').select('niveau_id, section_id').catchError((_) => []),
-        supabase.from('classes').select('id, name, niveau_id, section_id').order('name').catchError((_) => []),
-        supabase.from('enrollments').select('user_id, class_id').catchError((_) => []),
+        supabase.from('classes').select('id, name, niveau_id, section_id').eq('school_id', schoolId).order('name').catchError((_) => []),
+        SchoolNiveauxScope.loadSignal(supabase, schoolId),
       ]);
 
       if (!mounted) return;
 
-      final niveaux = List<Map<String, dynamic>>.from(futures[0] as List);
-      final sections = List<Map<String, dynamic>>.from(futures[1] as List);
-      final niveauSections = List<Map<String, dynamic>>.from(futures[2] as List);
+      final rawNiveaux = List<Map<String, dynamic>>.from(futures[0] as List);
+      final allSections = List<Map<String, dynamic>>.from(futures[1] as List);
+      final allNiveauSections = List<Map<String, dynamic>>.from(futures[2] as List);
       final classes = List<Map<String, dynamic>>.from(futures[3] as List);
-      final enrollments = List<Map<String, dynamic>>.from(futures[4] as List);
+      final signal = futures[4] as SchoolNiveauxSignal;
+
+      final niveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+        ..sort((a, b) {
+          final sortA = getNiveauSortOrder(
+            a['name']?.toString() ?? a['code']?.toString(),
+          );
+          final sortB = getNiveauSortOrder(
+            b['name']?.toString() ?? b['code']?.toString(),
+          );
+          if (sortA != sortB) return sortA.compareTo(sortB);
+          return (a['display_order'] as int? ?? 999)
+              .compareTo(b['display_order'] as int? ?? 999);
+        });
+      final scopedNiveauIds = niveaux
+          .map((n) => n['id']?.toString())
+          .whereType<String>()
+          .toSet();
+      final niveauSections = allNiveauSections
+          .where((ns) => scopedNiveauIds.contains(ns['niveau_id']?.toString()))
+          .toList();
+      final allowedSectionIds = {
+        ...classes.map((c) => c['section_id']?.toString()).whereType<String>(),
+        ...niveauSections
+            .map((ns) => ns['section_id']?.toString())
+            .whereType<String>(),
+      };
+      final sections = allSections
+          .where((s) => allowedSectionIds.contains(s['id']?.toString()))
+          .toList();
+
+      final classIds = classes
+          .map((c) => c['id']?.toString())
+          .whereType<String>()
+          .toList();
+      final enrollments = classIds.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(
+              await supabase
+                  .from('enrollments')
+                  .select('user_id, class_id')
+                  .inFilter('class_id', classIds)
+                  .catchError((_) => []),
+            );
+      if (!mounted) return;
 
       _classById.clear();
       _classByName.clear();
@@ -637,6 +712,20 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthTenantKey>(authTenantProvider, (prev, next) {
+      if (prev?.schoolId != next.schoolId) {
+        setState(() {
+          _selectedIds.clear();
+          _selectionMode = false;
+          _filterNiveauId = null;
+          _filterSectionId = null;
+          _filterClassId = null;
+          _currentPage = 0;
+        });
+        _loadStudentLookup();
+        _loadFilterMetadata();
+      }
+    });
     final announcementsAsync = ref.watch(announcementsProvider);
 
     return CallbackShortcuts(
@@ -719,7 +808,10 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
         child: Stack(
           children: [
             // Full-app purple backdrop
-            Container(color: Colors.black.withOpacity(0.40)),
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: Container(color: Colors.black.withOpacity(0.30)),
+            ),
             // Panel from right
             Positioned(
               top: 0,
@@ -1216,32 +1308,36 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Title — no icon
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Annonces',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF111827),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Annonces',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111827),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '$totalCount utilisateurs • $globalCount globales • $classCount classe • $studentCount étudiants',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  '$totalCount utilisateurs • $globalCount globales • $classCount classe • $studentCount étudiants',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           // ── Toolbar: pinned far right matching absences header ──
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 320,
+                width: 240,
                 height: 40,
                 child: TextField(
                         controller: _searchController,
@@ -1301,7 +1397,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
                     _currentPage = 0;
                   }),
                   options: const [
-                    SortOption(value: 'pinned_first', label: 'Épinglés d’abord', icon: Icons.push_pin_outlined),
                     SortOption(value: 'date_desc', label: 'Date (Plus récent)', icon: Icons.calendar_today_outlined),
                     SortOption(value: 'date_asc', label: 'Date (Plus ancien)', icon: Icons.calendar_today_outlined),
                     SortOption(value: 'title_asc', label: 'Titre (A → Z)', icon: Icons.sort_by_alpha),
@@ -1394,22 +1489,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
           ]),
     ];
     final csv = const ListToCsvConverter().convert(rows);
-    final bytes = csv.codeUnits;
-    final blob = html.Blob([bytes], 'text/csv;charset=utf-8');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    final anchor = html.document.createElement('a') as html.AnchorElement
-      ..href = url
-      ..style.display = 'none'
-      ..download =
-          'annonces_${DateFormat('yyyyMMdd').format(DateTime.now())}.csv';
-    html.document.body!.children.add(anchor);
-    anchor.click();
-    html.document.body!.children.remove(anchor);
-    html.Url.revokeObjectUrl(url);
+    downloadBytesAsFile(
+      csv.codeUnits,
+      'annonces_${DateFormat('yyyyMMdd').format(DateTime.now())}.csv',
+      'text/csv;charset=utf-8',
+    );
   }
 
   void _printPage() {
-    html.window.print();
+    triggerBrowserPrint();
   }
 
   Widget _buildFloatingSelectionBar(
@@ -1552,10 +1640,13 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   }
 
   void _bulkDeleteConfirm() {
+    final screenContext = context;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1600,12 +1691,37 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed: () async {
-                    Navigator.pop(ctx);
                     final state = ref.read(announcementsProvider).value;
-                    if (state == null) return;
-                    final selected = state.announcements.where((a) => _selectedIds.contains(a.id)).toList();
-                    await ref.read(announcementsProvider.notifier).bulkDelete(selected);
+                    if (state == null) {
+                      Navigator.pop(ctx);
+                      return;
+                    }
+                    final selected = state.announcements
+                        .where((a) => _selectedIds.contains(a.id))
+                        .toList();
                     _exitSelectionMode();
+                    Navigator.pop(ctx);
+                    try {
+                      await ref
+                          .read(announcementsProvider.notifier)
+                          .bulkDelete(selected);
+                      if (mounted) {
+                        FeedbackPill.showSuccess(
+                          screenContext,
+                          '${selected.length} annonce(s) supprimée(s)',
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        FeedbackPill.showError(
+                          screenContext,
+                          UserFriendlyError.format(
+                            e,
+                            fallback: 'Impossible de supprimer les annonces sélectionnées.',
+                          ),
+                        );
+                      }
+                    }
                   },
                   icon: const Icon(Icons.delete_outline, size: 16),
                   label: const Text('Supprimer', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -1621,6 +1737,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1800,43 +1917,17 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
         _filterSectionId != null ||
         _filterClassId != null;
 
-    // Sort
-    list.sort((a, b) {
-      int cmp;
-      switch (_sortKey) {
-        case 'date_desc':
-          cmp = b.createdAt.compareTo(a.createdAt);
-          break;
-        case 'date_asc':
-          cmp = a.createdAt.compareTo(b.createdAt);
-          break;
-        case 'title_asc':
-          cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-          break;
-        case 'title_desc':
-          cmp = b.title.toLowerCase().compareTo(a.title.toLowerCase());
-          break;
-        case 'type_asc':
-          cmp = a.announcementType.compareTo(b.announcementType);
-          break;
-        case 'pinned_first':
-        default:
-          if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
-          cmp = b.createdAt.compareTo(a.createdAt);
-          break;
-      }
-      if (cmp != 0) return cmp;
-      final dCmp = b.createdAt.compareTo(a.createdAt);
-      if (dCmp != 0) return dCmp;
-      return a.id.compareTo(b.id);
-    });
+    // Sort all announcements uniformly across Toutes and every tab
+    AnnouncementsState.sortAnnouncements(list, _sortKey);
 
     // Paginate
-    final totalPages = (list.length / _pageSize).ceil().clamp(1, 999999);
-    final safePage = _currentPage.clamp(0, totalPages - 1);
-    final startIdx = safePage * _pageSize;
-    final endIdx = (startIdx + _pageSize).clamp(0, list.length);
-    final pageItems = list.sublist(startIdx.clamp(0, list.length), endIdx.clamp(0, list.length));
+    final slice = paginateItems(
+      list,
+      page: _currentPage,
+      perPage: _pageSize,
+      zeroIndexed: true,
+    );
+    final pageItems = slice.items;
 
     return Container(
       color: const Color(0xFFF8FAFC),
@@ -1869,7 +1960,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
                             _buildAnnouncementCard(pageItems[i]),
                       ),
               ),
-              _buildPaginationBar(list.length, totalPages),
+              _buildPaginationBar(slice),
             ],
           ),
         ),
@@ -1877,86 +1968,16 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
     );
   }
 
-  Widget _buildPaginationBar(int total, int totalPages) {
-    return Container(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          Text('Afficher par',
-              style: TextStyle(
-                  fontSize: 13, color: AppColors.textSecondary)),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _pageSize,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                items: [10, 20, 50]
-                    .map((s) => DropdownMenuItem(
-                        value: s,
-                        child: Text('$s',
-                            style:
-                                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500))))
-                    .toList(),
-                onChanged: (v) => setState(() {
-                  _pageSize = v!;
-                  _currentPage = 0;
-                }),
-              ),
-            ),
-          ),
-          const Spacer(),
-          Text(
-            'Page ${_currentPage + 1} sur $totalPages',
-            style: TextStyle(
-                fontSize: 13, color: AppColors.textSecondary),
-          ),
-          const SizedBox(width: 12),
-          IconButton(
-            icon: const Icon(Icons.chevron_left, size: 20),
-            onPressed: _currentPage > 0
-                ? () => setState(() => _currentPage--)
-                : null,
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.slate50,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-              side: const BorderSide(color: AppColors.border),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.chevron_right, size: 20),
-            onPressed: _currentPage < totalPages - 1
-                ? () => setState(() => _currentPage++)
-                : null,
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.slate50,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-              side: const BorderSide(color: AppColors.border),
-            ),
-          ),
-        ],
-      ),
+  Widget _buildPaginationBar(PaginatedSlice slice) {
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _pageSize,
+      perPageOptions: const [10, 20, 50],
+      onItemsPerPageChanged: (v) => setState(() {
+        _pageSize = v;
+        _currentPage = 0;
+      }),
+      onPageChanged: (p) => setState(() => _currentPage = p),
     );
   }
 
@@ -2560,10 +2581,13 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
   }
 
   void _confirmDelete(BuildContext context, AnnouncementModel a) {
+    final screenContext = context;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2607,12 +2631,29 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
-                  onPressed: () {
+                  onPressed: () async {
                     final aTitle = a.title.isNotEmpty ? a.title : 'Annonce';
-                    ref.read(announcementsProvider.notifier).delete(a.id, scope: a.scope);
                     Navigator.pop(ctx);
-                    if (mounted) {
-                      FeedbackPill.showSuccess(context, 'Annonce "$aTitle" supprimée');
+                    try {
+                      await ref
+                          .read(announcementsProvider.notifier)
+                          .delete(a.id, scope: a.scope);
+                      if (mounted) {
+                        FeedbackPill.showSuccess(
+                          screenContext,
+                          'Annonce "$aTitle" supprimée',
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        FeedbackPill.showError(
+                          screenContext,
+                          UserFriendlyError.format(
+                            e,
+                            fallback: 'Impossible de supprimer cette annonce.',
+                          ),
+                        );
+                      }
                     }
                   },
                   icon: const Icon(Icons.delete_outline, size: 16),
@@ -2629,6 +2670,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -2649,8 +2691,10 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => _AnnouncementComposerDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: _AnnouncementComposerDialog(
           announcement: announcement,
           initialScope: initialScope,
           preSelectedStudentId: preSelectedStudentId,
@@ -2659,6 +2703,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
             Navigator.pop(ctx);
           },
         ),
+      ),
     );
   }
 }
@@ -4734,20 +4779,29 @@ class _AnnouncementComposerDialogState
 
     for (final c in _classes) {
       final niveau = c['niveaux'] as Map<String, dynamic>?;
-      final niveauName =
+      final rawName =
           niveau?['name'] as String? ?? c['level'] as String? ?? 'Sans niveau';
-      final displayOrder = niveau?['display_order'] as int? ?? 999;
+      final niveauCode = niveau?['code'] as String?;
+      final niveauName = rawName == 'Sans niveau'
+          ? rawName
+          : formatNiveauFullName(rawName, code: niveauCode);
+      final sortOrder = getNiveauSortOrder(
+        niveauCode ?? rawName,
+      );
+      final displayOrder = sortOrder < 999
+          ? sortOrder
+          : (niveau?['display_order'] as int? ?? 999);
       groupedClasses.putIfAbsent(niveauName, () => []).add(c);
       niveauOrder[niveauName] = displayOrder;
     }
 
-    // Sort niveaux by display order
+    // Sort niveaux by cycle/display order
     final sortedNiveaux = groupedClasses.keys.toList()
       ..sort(
         (a, b) => (niveauOrder[a] ?? 999).compareTo(niveauOrder[b] ?? 999),
       );
 
-    // Build dropdown items with headers showing student count per niveau
+    // Build clean, neutral dropdown items grouped by niveau
     final List<DropdownMenuItem<String>> items = [];
     for (final niveauName in sortedNiveaux) {
       final classes = groupedClasses[niveauName]!;
@@ -4756,56 +4810,37 @@ class _AnnouncementComposerDialogState
         (sum, c) => sum + (c['student_count'] as int? ?? 0),
       );
 
-      // Add a disabled header item for the niveau
       items.add(
         DropdownMenuItem<String>(
           enabled: false,
           value: 'header_$niveauName',
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppColors.border.withOpacity(0.5))),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.borderLight),
+              ),
             ),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Icon(Icons.school, size: 14, color: AppColors.primary),
-                ),
-                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    niveauName.toUpperCase(),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primary,
-                      fontSize: 11,
-                      letterSpacing: 0.8,
+                    niveauName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate600,
+                      fontSize: 11.5,
+                      letterSpacing: 0.2,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [AppColors.primary.withOpacity(0.1), AppColors.primary.withOpacity(0.05)],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.people_alt_outlined, size: 12, color: AppColors.primary),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$totalStudents',
-                        style: TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w700),
-                      ),
-                    ],
+                Text(
+                  '$totalStudents élève${totalStudents > 1 ? 's' : ''}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.slate500,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -4814,47 +4849,31 @@ class _AnnouncementComposerDialogState
         ),
       );
 
-      // Add class items under this niveau
       for (final c in classes) {
         final studentCount = c['student_count'] as int? ?? 0;
         items.add(
           DropdownMenuItem<String>(
             value: c['id'] as String,
             child: Padding(
-              padding: const EdgeInsets.only(left: 16),
+              padding: const EdgeInsets.only(left: 10),
               child: Row(
                 children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withOpacity(0.5),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       c['name'] as String? ?? '',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.slate100,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.person_outline, size: 12, color: AppColors.slate500),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$studentCount',
-                          style: TextStyle(fontSize: 11, color: AppColors.slate600, fontWeight: FontWeight.w600),
-                        ),
-                      ],
+                  Text(
+                    '$studentCount',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.slate500,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
@@ -4865,12 +4884,16 @@ class _AnnouncementComposerDialogState
       }
     }
 
+    final validSelectedClassId = _classes.any((c) => c['id'] == _selectedClassId)
+        ? _selectedClassId
+        : null;
+
     // Find selected class name for the chip display
     String? selectedClassName;
     int? selectedStudentCount;
-    if (_selectedClassId != null) {
+    if (validSelectedClassId != null) {
       for (final c in _classes) {
-        if (c['id'] == _selectedClassId) {
+        if (c['id'] == validSelectedClassId) {
           selectedClassName = c['name'] as String?;
           selectedStudentCount = c['student_count'] as int?;
           break;
@@ -4882,15 +4905,18 @@ class _AnnouncementComposerDialogState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _formFieldLabel('CLASSE DESTINATAIRE *'),
-        const SizedBox(height: 2),
+        const SizedBox(height: 4),
         _classesLoading
             ? Container(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Row(
                   children: [
-                    IosLoader.small(color: AppColors.secondary),
+                    IosLoader.small(color: AppColors.slate500),
                     const SizedBox(width: 12),
-                    Text('Chargement des classes...', style: TextStyle(fontSize: 13, color: AppColors.slate400)),
+                    const Text(
+                      'Chargement des classes...',
+                      style: TextStyle(fontSize: 13, color: AppColors.slate400),
+                    ),
                   ],
                 ),
               )
@@ -4910,21 +4936,32 @@ class _AnnouncementComposerDialogState
                         color: AppColors.warning.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+                      child: const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppColors.warning,
+                        size: 20,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          const Text(
                             'Aucune classe disponible',
-                            style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.warning, fontSize: 13),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.warning,
+                              fontSize: 13,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             'Créez des classes dans la section "Classes".',
-                            style: TextStyle(color: AppColors.warning.withOpacity(0.8), fontSize: 12),
+                            style: TextStyle(
+                              color: AppColors.warning.withOpacity(0.8),
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -4935,44 +4972,42 @@ class _AnnouncementComposerDialogState
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Selected class chip
-                  if (_selectedClassId != null && selectedClassName != null) ...[
+                  if (validSelectedClassId != null && selectedClassName != null) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       margin: const EdgeInsets.only(bottom: 10),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [AppColors.secondary.withOpacity(0.08), AppColors.secondary.withOpacity(0.03)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.slate50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondary.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(Icons.check_circle, color: AppColors.secondary, size: 18),
+                          const Icon(
+                            Icons.class_outlined,
+                            color: AppColors.slate600,
+                            size: 18,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  selectedClassName!,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.secondary,
-                                    fontSize: 14,
+                                  selectedClassName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                    fontSize: 13.5,
                                   ),
                                 ),
                                 if (selectedStudentCount != null)
                                   Text(
                                     '$selectedStudentCount élève(s) dans cette classe',
-                                    style: TextStyle(fontSize: 11, color: AppColors.secondary.withOpacity(0.7)),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.slate500,
+                                    ),
                                   ),
                               ],
                             ),
@@ -4980,13 +5015,13 @@ class _AnnouncementComposerDialogState
                           InkWell(
                             onTap: () => setState(() => _selectedClassId = null),
                             borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: AppColors.secondary.withOpacity(0.1),
-                                shape: BoxShape.circle,
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.close,
+                                size: 16,
+                                color: AppColors.slate500,
                               ),
-                              child: Icon(Icons.close, size: 16, color: AppColors.secondary),
                             ),
                           ),
                         ],
@@ -4994,12 +5029,16 @@ class _AnnouncementComposerDialogState
                     ),
                   ],
                   DropdownButtonFormField<String>(
-                    value: _selectedClassId,
+                    value: validSelectedClassId,
                     decoration: _styledInputDecoration(
-                      hint: 'Rechercher et sélectionner une classe...',
+                      hint: 'Sélectionner une classe...',
                       prefixIcon: Icons.class_outlined,
                     ),
-                    style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
+                    dropdownColor: Colors.white,
                     borderRadius: BorderRadius.circular(10),
                     isExpanded: true,
                     menuMaxHeight: 450,
@@ -5024,12 +5063,28 @@ class _AnnouncementComposerDialogState
   Widget _buildStudentSelector() {
     return Consumer(
       builder: (context, ref, child) {
+        final tenant = ref.watch(authTenantProvider);
         return FutureBuilder<List<Map<String, dynamic>>>(
-          future: SupabaseConfig.client
-              .from('users')
-              .select('id, full_name, phone, student_code, photo_url, gender, enrollments:enrollments(class_id, classes:classes(name, niveau_id, niveaux:niveaux(name)))')
-              .eq('role', 'student')
-              .order('full_name'),
+          future: () async {
+            final schoolId =
+                tenant.schoolId ??
+                await SchoolContext.resolveForWidget(
+                  SupabaseConfig.client,
+                  ref,
+                );
+            if (schoolId == null || schoolId.isEmpty) {
+              return <Map<String, dynamic>>[];
+            }
+            final res = await SupabaseConfig.client
+                .from('users')
+                .select(
+                  'id, full_name, phone, student_code, photo_url, gender, enrollments:enrollments(class_id, classes:classes(name, niveau_id, niveaux:niveaux(name)))',
+                )
+                .eq('role', 'student')
+                .eq('school_id', schoolId)
+                .order('full_name');
+            return List<Map<String, dynamic>>.from(res as List);
+          }(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return Container(
@@ -6878,7 +6933,7 @@ class _AnnouncementComposerDialogState
           child: _buildToggleCard(
             icon: Icons.push_pin_rounded,
             title: 'Épingler l\'annonce',
-            subtitle: 'Afficher en haut de la liste',
+            subtitle: 'Mettre en avant pour les élèves',
             value: _isPinned,
             activeColor: const Color(0xFF655DD5),
             onChanged: (v) => setState(() => _isPinned = v),

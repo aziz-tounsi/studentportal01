@@ -1,3 +1,4 @@
+import 'dart:ui';
 import '../../../data/services/user_management_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,11 +9,14 @@ import '../../../data/models/user_model.dart';
 import '../../providers/users_provider.dart';
 import '../../providers/curriculum_provider.dart';
 import '../../providers/classes_provider.dart';
+import '../../../core/config/school_context.dart';
 import '../../../data/models/class_model.dart';
 import '../../../models/curriculum_models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../widgets/ios_loader.dart';
+import '../../widgets/feedback_pill.dart';
+import '../teachers/professors_screen.dart' show professorsProvider;
 
 class UserFormDialog extends ConsumerStatefulWidget {
   final UserModel? user;
@@ -83,6 +87,10 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
   bool _isLoading = false;
   bool _showPassword = false;
   String? _generatedCredentials;
+  List<Map<String, dynamic>> _schoolSubjects = [];
+  final Set<String> _selectedSubjectIds = {};
+  bool _subjectsLoading = false;
+  String? _resolvedSchoolId;
 
   bool get isEditing => widget.user != null;
 
@@ -121,6 +129,55 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
       // Load current enrollment class
       _loadCurrentEnrollment();
       _loadCurrentPassword();
+    }
+    _loadTeacherSubjects();
+  }
+
+  Future<void> _loadTeacherSubjects() async {
+    setState(() => _subjectsLoading = true);
+    try {
+      final supabase = Supabase.instance.client;
+      final schoolId = widget.user?.schoolId ??
+          await SchoolContext.resolveForWidget(supabase, ref);
+      _resolvedSchoolId = schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        if (mounted) setState(() => _subjectsLoading = false);
+        return;
+      }
+
+      final futures = await Future.wait([
+        supabase
+            .from('subjects')
+            .select('id, name, code')
+            .eq('is_active', true)
+            .eq('school_id', schoolId)
+            .order('name'),
+        if (isEditing && widget.user!.role == 'teacher')
+          supabase
+              .from('teacher_assignments')
+              .select('subject_id')
+              .eq('teacher_id', widget.user!.id)
+              .eq('school_id', schoolId)
+              .eq('is_active', true)
+        else
+          Future.value(<dynamic>[]),
+      ]);
+
+      if (!mounted) return;
+      final subjects = List<Map<String, dynamic>>.from(futures[0] as List);
+      final assignments = futures[1] as List;
+      setState(() {
+        _schoolSubjects = subjects;
+        for (final a in assignments) {
+          final sId = a['subject_id']?.toString();
+          if (sId != null && sId.isNotEmpty) {
+            _selectedSubjectIds.add(sId);
+          }
+        }
+        _subjectsLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _subjectsLoading = false);
     }
   }
 
@@ -196,7 +253,9 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
     final curriculumState = ref.watch(curriculumProvider);
     final allNiveaux = curriculumState.whenOrNull(data: (s) => s.niveaux) ?? [];
 
-    return Dialog(
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      child: Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(20),
       child: Container(
@@ -269,9 +328,106 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                       ),
                       const SizedBox(height: 32),
 
-                      // ── SECTION: SCOLARITÉ ──
-                      _buildSectionHeader(Icons.school_outlined, 'Scolarité'),
-                      const SizedBox(height: 20),
+                      // ── SECTION: RÔLE & SCOLARITÉ ──
+                      _buildSectionHeader(Icons.school_outlined, 'Rôle & Scolarité'),
+                      const SizedBox(height: 16),
+                      _buildPremiumDropdown<String>(
+                        fieldKey: ValueKey('role_$_selectedRole'),
+                        label: 'Rôle',
+                        value: _selectedRole,
+                        items: const [
+                          DropdownMenuItem(value: 'student', child: Text('Élève')),
+                          DropdownMenuItem(value: 'teacher', child: Text('Enseignant')),
+                          DropdownMenuItem(value: 'staff', child: Text('Personnel')),
+                          DropdownMenuItem(value: 'admin', child: Text('Administrateur')),
+                        ],
+                        onChanged: isEditing
+                            ? null
+                            : (v) {
+                                if (v == null) return;
+                                setState(() {
+                                  _selectedRole = v;
+                                  if (v != 'student') {
+                                    _selectedNiveauCode = null;
+                                    _selectedSectionCode = null;
+                                    _selectedClassId = null;
+                                  }
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 16),
+                      if (_selectedRole == 'teacher') ...[
+                        _buildFieldLabel(
+                          'Matières enseignées (${_selectedSubjectIds.length} sélectionnée(s))',
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.slate50,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.borderLight),
+                          ),
+                          child: _subjectsLoading
+                              ? const Row(
+                                  children: [
+                                    IosLoader.small(),
+                                    SizedBox(width: 10),
+                                    Text(
+                                      'Chargement des matières...',
+                                      style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
+                                    ),
+                                  ],
+                                )
+                              : _schoolSubjects.isEmpty
+                                  ? const Text(
+                                      'Aucune matière active dans cet établissement',
+                                      style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
+                                    )
+                                  : Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _schoolSubjects.map((s) {
+                                        final sId = s['id']?.toString() ?? '';
+                                        final sName = s['name']?.toString() ?? '';
+                                        final isSelected = _selectedSubjectIds.contains(sId);
+                                        return FilterChip(
+                                          label: Text(
+                                            sName,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                              color: isSelected ? const Color(0xFF6D4CF6) : AppColors.slate700,
+                                            ),
+                                          ),
+                                          selected: isSelected,
+                                          onSelected: (selected) {
+                                            setState(() {
+                                              if (selected) {
+                                                _selectedSubjectIds.add(sId);
+                                              } else {
+                                                _selectedSubjectIds.remove(sId);
+                                              }
+                                            });
+                                          },
+                                          backgroundColor: Colors.white,
+                                          selectedColor: const Color(0xFFF3F0FF),
+                                          checkmarkColor: const Color(0xFF6D4CF6),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(8),
+                                            side: BorderSide(
+                                              color: isSelected
+                                                  ? const Color(0xFF6D4CF6)
+                                                  : AppColors.borderLight,
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       if (_selectedRole == 'student') ...[
                         Consumer(
                           builder: (context, ref, _) {
@@ -552,6 +708,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -798,7 +955,11 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                     IconButton(
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _passwordController.text));
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mot de passe copié'), duration: Duration(seconds: 1)));
+                        FeedbackPill.showInfo(
+                          context,
+                          'Mot de passe copié',
+                          duration: const Duration(seconds: 2),
+                        );
                       },
                       icon: const Icon(Icons.copy, size: 18, color: AppColors.textTertiary),
                       splashRadius: 18,
@@ -1038,6 +1199,55 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
         );
         debugPrint('UserFormDialog: updateEnrollment returned $enrollResult');
       }
+
+      // Sync teacher subjects when editing a teacher
+      if (success && _selectedRole == 'teacher') {
+        try {
+          final supabase = Supabase.instance.client;
+          final schoolId = _resolvedSchoolId ??
+              widget.user?.schoolId ??
+              await SchoolContext.resolveForWidget(supabase, ref);
+          if (schoolId != null && schoolId.isNotEmpty) {
+            final existingResp = await supabase
+                .from('teacher_assignments')
+                .select('id, subject_id')
+                .eq('teacher_id', widget.user!.id)
+                .eq('school_id', schoolId)
+                .eq('is_active', true);
+            final existing = List<Map<String, dynamic>>.from(existingResp as List);
+            final existingSubIds = existing
+                .map((e) => e['subject_id']?.toString() ?? '')
+                .where((id) => id.isNotEmpty)
+                .toSet();
+
+            final removedIds = existingSubIds.difference(_selectedSubjectIds);
+            for (final sId in removedIds) {
+              await supabase
+                  .from('teacher_assignments')
+                  .update({'is_active': false})
+                  .eq('teacher_id', widget.user!.id)
+                  .eq('school_id', schoolId)
+                  .eq('subject_id', sId);
+            }
+
+            final addedIds = _selectedSubjectIds.difference(existingSubIds);
+            if (addedIds.isNotEmpty) {
+              await supabase.from('teacher_assignments').insert([
+                for (final sId in addedIds)
+                  {
+                    'school_id': schoolId,
+                    'teacher_id': widget.user!.id,
+                    'subject_id': sId,
+                    'is_active': true,
+                  },
+              ]);
+            }
+            ref.invalidate(professorsProvider);
+          }
+        } catch (e) {
+          debugPrint('UserFormDialog: error syncing teacher subjects: $e');
+        }
+      }
     } else {
       success = await notifier.createUser(
         email: email,
@@ -1057,6 +1267,32 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
             : null,
         classId: _selectedClassId,
       );
+
+      if (success && _selectedRole == 'teacher' && _selectedSubjectIds.isNotEmpty) {
+        try {
+          final supabase = Supabase.instance.client;
+          final createdUserId = ref.read(usersProvider).value?.lastCreatedUserId;
+          final schoolId = _resolvedSchoolId ??
+              await SchoolContext.resolveForWidget(supabase, ref);
+          if (createdUserId != null &&
+              createdUserId.isNotEmpty &&
+              schoolId != null &&
+              schoolId.isNotEmpty) {
+            await supabase.from('teacher_assignments').insert([
+              for (final sId in _selectedSubjectIds)
+                {
+                  'school_id': schoolId,
+                  'teacher_id': createdUserId,
+                  'subject_id': sId,
+                  'is_active': true,
+                },
+            ]);
+          }
+          ref.invalidate(professorsProvider);
+        } catch (e) {
+          debugPrint('UserFormDialog: error saving new teacher subjects: $e');
+        }
+      }
     }
 
     setState(() => _isLoading = false);
@@ -1075,24 +1311,16 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
           password,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Utilisateur modifié avec succès'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        FeedbackPill.showSuccess(context, 'Utilisateur modifié avec succès');
       }
     } else if (mounted) {
       final errMsg = ref.read(usersProvider).value?.error;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            errMsg != null && errMsg.isNotEmpty
-                ? errMsg
-                : 'Unable to save user details right now. Please try again.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
+      Navigator.pop(context);
+      FeedbackPill.showError(
+        context,
+        errMsg != null && errMsg.isNotEmpty
+            ? errMsg
+            : 'Unable to save user details right now. Please try again.',
       );
     }
   }
@@ -1194,12 +1422,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                       Clipboard.setData(
                         ClipboardData(text: 'Email: $email\nMot de passe: $password'),
                       );
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(
-                          content: Text('Identifiants copiés !'),
-                          backgroundColor: AppColors.success,
-                        ),
-                      );
+                      FeedbackPill.showSuccess(ctx, 'Identifiants copiés !');
                     },
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: Color(0xFFE8EAF0)),

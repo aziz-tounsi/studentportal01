@@ -618,25 +618,41 @@ class ResultsRepository {
     // Get class details
     final classData = await _client
         .from('classes')
-        .select()
+        .select('*, niveaux(code, cycle)')
         .eq('id', classId)
         .single();
 
     final year = classData['year'] as int?;
     final section = classData['section'] as String?;
+    final niveau = classData['niveaux'] as Map<String, dynamic>?;
+    final niveauCode = niveau?['code']?.toString().toUpperCase();
 
     // Determine education level
     EducationLevel level;
-    if (year == null || year <= 0) {
-      level = EducationLevel.lycee1;
-    } else if (year == 1) {
-      level = EducationLevel.lycee1;
-    } else if (year == 2) {
-      level = EducationLevel.lycee2;
-    } else if (year == 3) {
-      level = EducationLevel.lycee3;
-    } else {
-      level = EducationLevel.lycee4;
+    switch (niveauCode) {
+      case '1P': level = EducationLevel.primaire1; break;
+      case '2P': level = EducationLevel.primaire2; break;
+      case '3P': level = EducationLevel.primaire3; break;
+      case '4P': level = EducationLevel.primaire4; break;
+      case '5P': level = EducationLevel.primaire5; break;
+      case '6P': level = EducationLevel.primaire6; break;
+      case '7B': level = EducationLevel.college7; break;
+      case '8B': level = EducationLevel.college8; break;
+      case '9B': level = EducationLevel.college9; break;
+      case '1S': level = EducationLevel.lycee1; break;
+      case '2S': level = EducationLevel.lycee2; break;
+      case '3S': level = EducationLevel.lycee3; break;
+      case '4S': level = EducationLevel.lycee4; break;
+      default:
+        if (year == null || year <= 0 || year == 1) {
+          level = EducationLevel.lycee1;
+        } else if (year == 2) {
+          level = EducationLevel.lycee2;
+        } else if (year == 3) {
+          level = EducationLevel.lycee3;
+        } else {
+          level = EducationLevel.lycee4;
+        }
     }
 
     // Determine section

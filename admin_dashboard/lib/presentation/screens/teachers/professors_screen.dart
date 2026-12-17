@@ -1,12 +1,15 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/school_context.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../../data/services/user_management_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -52,13 +55,27 @@ Color _specialityColor(String? name) {
 
 class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
   @override
-  Future<List<Map<String, dynamic>>> build() async => _load();
+  Future<List<Map<String, dynamic>>> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return [];
+    }
+    return _load(tenant.schoolId);
+  }
 
-  Future<List<Map<String, dynamic>>> _load() async {
-    final response = await Supabase.instance.client
+  Future<List<Map<String, dynamic>>> _load([String? explicitSchoolId]) async {
+    final supabase = Supabase.instance.client;
+    final schoolId =
+        explicitSchoolId ?? await SchoolContext.resolveSchoolIdNullable(supabase, ref);
+    if (schoolId == null || schoolId.isEmpty) {
+      return [];
+    }
+
+    final response = await supabase
         .from('users')
-        .select('id, full_name, email, phone, photo_url, role, is_active, created_at, gender, school_id')
+        .select('id, full_name, email, phone, photo_url, role, is_active, visible_in_student_app, created_at, gender, school_id')
         .eq('role', 'teacher')
+        .eq('school_id', schoolId)
         .order('full_name', ascending: true);
 
     final professors = List<Map<String, dynamic>>.from(response as List);
@@ -67,15 +84,16 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
     final teacherIds = professors.map((p) => p['id'] as String).toList();
     if (teacherIds.isNotEmpty) {
       try {
-        final assignmentsResp = await Supabase.instance.client
+        final assignmentsResp = await supabase
             .from('teacher_assignments')
             .select('teacher_id, subject_id, niveau_id, class_id, subjects(name), classes(name, niveaux(code)), niveaux(code)')
+            .eq('school_id', schoolId)
             .inFilter('teacher_id', teacherIds)
             .eq('is_active', true);
 
         // Group subjects, classes, niveaux by teacher_id
         final Map<String, Set<String>> teacherSubjects = {};
-        final Map<String, List<String>> teacherClasses = {};
+        final Map<String, Set<String>> teacherClasses = {};
         final Map<String, Set<String>> teacherNiveaux = {};
         for (final a in assignmentsResp as List) {
           final teacherId = a['teacher_id'] as String?;
@@ -86,18 +104,18 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
               ((a['classes'] as Map?)?['niveaux'] as Map?)?['code'] as String?;
           if (teacherId != null) {
             if (subjectName != null) teacherSubjects.putIfAbsent(teacherId, () => {}).add(subjectName);
-            if (className != null) teacherClasses.putIfAbsent(teacherId, () => []).add(className);
+            if (className != null) teacherClasses.putIfAbsent(teacherId, () => {}).add(className);
             if (niveauCode != null) teacherNiveaux.putIfAbsent(teacherId, () => {}).add(niveauCode);
           }
         }
 
         for (final prof in professors) {
           final id = prof['id'] as String;
-          final subjects = teacherSubjects[id];
-          prof['speciality'] = subjects != null && subjects.isNotEmpty ? subjects.first : null;
-          prof['all_subjects'] = subjects?.toList() ?? [];
-          prof['classes'] = teacherClasses[id] ?? [];
-          prof['niveaux'] = teacherNiveaux[id]?.toList() ?? [];
+          final subjects = teacherSubjects[id]?.toList() ?? <String>[];
+          prof['speciality'] = subjects.isNotEmpty ? subjects.join(', ') : null;
+          prof['all_subjects'] = subjects;
+          prof['classes'] = teacherClasses[id]?.toList() ?? <String>[];
+          prof['niveaux'] = teacherNiveaux[id]?.toList() ?? <String>[];
         }
       } catch (_) {
         for (final prof in professors) {
@@ -134,6 +152,41 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
     }
     try {
       final success = await UserManagementService.toggleArchive(userIds: userIds, isActive: isActive);
+      await refresh(showLoading: false);
+      return success;
+    } catch (e) {
+      if (previous != null) state = AsyncValue.data(previous);
+      return false;
+    }
+  }
+
+  Future<bool> setStudentVisibility(
+    List<String> userIds,
+    bool visibleInStudentApp,
+  ) async {
+    final previous = state.value;
+    final idSet = userIds.toSet();
+    if (state.value != null) {
+      state = AsyncValue.data(
+        state.value!.map((p) {
+          if (idSet.contains(p['id'])) {
+            final copy = Map<String, dynamic>.from(p);
+            copy['visible_in_student_app'] = visibleInStudentApp;
+            return copy;
+          }
+          return p;
+        }).toList(),
+      );
+    }
+    try {
+      final success = await UserManagementService.setTeacherVisibility(
+        userIds: userIds,
+        visibleInStudentApp: visibleInStudentApp,
+      );
+      if (!success && previous != null) {
+        state = AsyncValue.data(previous);
+        return false;
+      }
       await refresh(showLoading: false);
       return success;
     } catch (e) {
@@ -179,30 +232,18 @@ final professorsProvider = AsyncNotifierProvider<ProfessorsNotifier, List<Map<St
 );
 
 final _subjectsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  // Get school_id from authenticated user
-  String? schoolId = ref.watch(authProvider).user?.schoolId;
-  if (schoolId == null) {
-    try {
-      final currentUserId = Supabase.instance.client.auth.currentUser?.id;
-      if (currentUserId != null) {
-        final profile = await Supabase.instance.client
-            .from('users')
-            .select('school_id')
-            .eq('id', currentUserId)
-            .maybeSingle();
-        schoolId = profile?['school_id'] as String?;
-      }
-    } catch (_) {}
-  }
+  final tenant = ref.watch(authTenantProvider);
+  final supabase = Supabase.instance.client;
+  final schoolId =
+      tenant.schoolId ?? await SchoolContext.resolveSchoolIdNullable(supabase, ref);
+  if (schoolId == null || schoolId.isEmpty) return [];
 
-  var query = Supabase.instance.client
+  final response = await supabase
       .from('subjects')
       .select('id, name, code')
-      .eq('is_active', true);
-  if (schoolId != null) {
-    query = query.eq('school_id', schoolId);
-  }
-  final response = await query.order('name', ascending: true);
+      .eq('is_active', true)
+      .eq('school_id', schoolId)
+      .order('name', ascending: true);
   return List<Map<String, dynamic>>.from(response as List);
 });
 
@@ -220,6 +261,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
   String? _statusFilter; // null = tous, 'active', 'archived'
   String _genderFilter = 'all';
   String _specialityFilter = 'all';
+  String _visibilityFilter = 'all'; // 'all', 'visible', 'hidden'
   String _sortKey = 'name_asc';
   final _searchController = TextEditingController();
   bool _showFilterDrawer = false;
@@ -232,7 +274,11 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
   int _currentPage = 1;
   int _itemsPerPage = 20;
 
-  bool get _hasActiveFilters => _statusFilter != null || _genderFilter != 'all' || _specialityFilter != 'all';
+  bool get _hasActiveFilters =>
+      _statusFilter != null ||
+      _genderFilter != 'all' ||
+      _specialityFilter != 'all' ||
+      _visibilityFilter != 'all';
 
   void _toggleFilters() => setState(() => _showFilterDrawer = !_showFilterDrawer);
 
@@ -240,6 +286,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     _statusFilter = null;
     _genderFilter = 'all';
     _specialityFilter = 'all';
+    _visibilityFilter = 'all';
     _sortKey = 'name_asc';
     _currentPage = 1;
   });
@@ -294,8 +341,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
       final gender = (p['gender'] as String? ?? '').toLowerCase();
       final matchesGender = _genderFilter == 'all' ||
-          (_genderFilter == 'male' && gender == 'male') ||
-          (_genderFilter == 'female' && gender == 'female');
+          (_genderFilter == 'male' && (gender == 'm' || gender == 'male')) ||
+          (_genderFilter == 'female' && (gender == 'f' || gender == 'female'));
 
       final speciality = (p['speciality'] as String? ?? '').toLowerCase();
       final allSubjects = (p['all_subjects'] as List<String>? ?? []).map((s) => s.toLowerCase()).toList();
@@ -303,7 +350,12 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
           speciality == _specialityFilter.toLowerCase() ||
           allSubjects.contains(_specialityFilter.toLowerCase());
 
-      return matchesSearch && matchesStatus && matchesGender && matchesSpeciality;
+      final isVisibleInApp = p['visible_in_student_app'] != false;
+      final matchesVisibility = _visibilityFilter == 'all' ||
+          (_visibilityFilter == 'visible' && isVisibleInApp) ||
+          (_visibilityFilter == 'hidden' && !isVisibleInApp);
+
+      return matchesSearch && matchesStatus && matchesGender && matchesSpeciality && matchesVisibility;
     }).toList();
 
     filtered.sort((a, b) {
@@ -418,9 +470,11 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                         ),
                         data: (professors) {
                           final filtered = _applyFilters(professors);
-                          final start = (_currentPage - 1) * _itemsPerPage;
-                          final end = _itemsPerPage == -1 ? filtered.length : (start + _itemsPerPage).clamp(0, filtered.length);
-                          final pageItems = filtered.sublist(start, end);
+                          final pageItems = paginateItems(
+                            filtered,
+                            page: _currentPage,
+                            perPage: _itemsPerPage,
+                          ).items;
                           return Container(
                             color: const Color(0xFFF8FAFC),
                             padding: const EdgeInsets.all(24),
@@ -463,7 +517,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             Positioned.fill(
               child: GestureDetector(
                 onTap: _toggleFilters,
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             Positioned(
@@ -799,6 +856,22 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                     _buildDrawerFilterLabel('SPÉCIALITÉ'),
                     const SizedBox(height: 8),
                     _buildSpecialityDropdown(professorsAsync),
+                    const SizedBox(height: 20),
+                    // Visibilité App Élève
+                    _buildDrawerFilterLabel('VISIBILITÉ APP ÉLÈVE'),
+                    const SizedBox(height: 8),
+                    _buildDrawerDropdown<String>(
+                      value: _visibilityFilter,
+                      items: const [
+                        DropdownMenuItem(value: 'all', child: Text('Tous')),
+                        DropdownMenuItem(value: 'visible', child: Text('Visibles sur l\'app')),
+                        DropdownMenuItem(value: 'hidden', child: Text('Masqués sur l\'app')),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _visibilityFilter = v ?? 'all';
+                        _currentPage = 1;
+                      }),
+                    ),
                   ],
                 ),
               ),
@@ -912,6 +985,12 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
       case 'view':
         if (id.isNotEmpty) context.push('/teachers/$id');
         break;
+      case 'hide_in_app':
+        _toggleStudentVisibility(prof, false);
+        break;
+      case 'show_in_app':
+        _toggleStudentVisibility(prof, true);
+        break;
       case 'archive':
         _confirmArchiveProfessor(context, prof);
         break;
@@ -924,13 +1003,65 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     }
   }
 
+  Future<void> _toggleStudentVisibility(
+    Map<String, dynamic> prof,
+    bool visibleInApp,
+  ) async {
+    final id = prof['id'] as String? ?? '';
+    final name = prof['full_name'] as String? ?? 'N/A';
+    if (id.isEmpty) return;
+
+    final success = await ref
+        .read(professorsProvider.notifier)
+        .setStudentVisibility([id], visibleInApp);
+    if (!mounted) return;
+    if (!success) {
+      FeedbackPill.showError(
+        context,
+        'Impossible de modifier la visibilité de "$name"',
+      );
+      return;
+    }
+
+    ref.read(undoRedoProvider.notifier).recordAction(
+      AppAction(
+        scope: 'professors',
+        title: visibleInApp
+            ? 'Affichage app élève'
+            : 'Masquage app élève',
+        description: visibleInApp
+            ? '$name visible dans l\'application élève'
+            : '$name masqué dans l\'application élève',
+        undo: (r) async {
+          await r
+              .read(professorsProvider.notifier)
+              .setStudentVisibility([id], !visibleInApp);
+        },
+        redo: (r) async {
+          await r
+              .read(professorsProvider.notifier)
+              .setStudentVisibility([id], visibleInApp);
+        },
+      ),
+    );
+
+    FeedbackPill.showSuccess(
+      context,
+      visibleInApp
+          ? '"$name" visible dans l\'application élève'
+          : '"$name" masqué dans l\'application élève',
+    );
+  }
+
   void _confirmArchiveProfessor(BuildContext context, Map<String, dynamic> prof) {
     final name = prof['full_name'] as String? ?? 'N/A';
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1051,6 +1182,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1059,8 +1191,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1128,6 +1262,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1136,8 +1271,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final id = prof['id'] as String? ?? '';
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1225,6 +1362,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1353,8 +1491,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1499,6 +1639,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1511,8 +1652,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1657,6 +1800,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1664,8 +1808,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final count = _selectedProfIds.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1758,6 +1904,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1829,12 +1976,13 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
         final availableWidth = constraints.maxWidth;
         const checkboxW = 40.0;
         const actionsW = 40.0;
-        const phoneW = 140.0;
-        const specialityW = 140.0;
-        const niveauxW = 100.0;
-        const classesW = 110.0;
+        const phoneW = 130.0;
+        const specialityW = 130.0;
+        const niveauxW = 95.0;
+        const classesW = 105.0;
+        const appVisW = 110.0;
         const dateJoinedW = 90.0;
-        final nameW = (availableWidth - checkboxW - phoneW - specialityW - niveauxW - classesW - dateJoinedW - actionsW).clamp(220.0, 360.0);
+        final nameW = (availableWidth - checkboxW - phoneW - specialityW - niveauxW - classesW - appVisW - dateJoinedW - actionsW).clamp(200.0, 340.0);
 
         if (professors.isEmpty) {
           return Column(
@@ -1868,6 +2016,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                         SizedBox(width: specialityW, child: _headerLabel('SPÉCIALITÉ', alignment: Alignment.center, textAlign: TextAlign.center)),
                         SizedBox(width: niveauxW, child: _headerLabel('NIVEAUX', alignment: Alignment.center, textAlign: TextAlign.center)),
                         SizedBox(width: classesW, child: _headerLabel('CLASSES', alignment: Alignment.center, textAlign: TextAlign.center)),
+                        SizedBox(width: appVisW, child: _headerLabel('APP ÉLÈVE', alignment: Alignment.center, textAlign: TextAlign.center)),
                         SizedBox(width: phoneW, child: _headerLabel('TÉLÉPHONE', alignment: Alignment.center, textAlign: TextAlign.center)),
                         SizedBox(width: dateJoinedW, child: _headerLabel('CRÉÉ LE', alignment: Alignment.center, textAlign: TextAlign.center)),
                         SizedBox(width: actionsW),
@@ -1935,6 +2084,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                     DataColumn(label: SizedBox(width: specialityW, child: _headerLabel('SPÉCIALITÉ', alignment: Alignment.center, textAlign: TextAlign.center))),
                     DataColumn(label: SizedBox(width: niveauxW, child: _headerLabel('NIVEAUX', alignment: Alignment.center, textAlign: TextAlign.center))),
                     DataColumn(label: SizedBox(width: classesW, child: _headerLabel('CLASSES', alignment: Alignment.center, textAlign: TextAlign.center))),
+                    DataColumn(label: SizedBox(width: appVisW, child: _headerLabel('APP ÉLÈVE', alignment: Alignment.center, textAlign: TextAlign.center))),
                     DataColumn(label: SizedBox(width: phoneW, child: _headerLabel('TÉLÉPHONE', alignment: Alignment.center, textAlign: TextAlign.center))),
                     DataColumn(label: SizedBox(width: dateJoinedW, child: _headerLabel('CRÉÉ LE', alignment: Alignment.center, textAlign: TextAlign.center))),
                     DataColumn(label: SizedBox(width: actionsW, child: Container())),
@@ -1945,6 +2095,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                     final email = prof['email'] as String? ?? '';
                     final phone = prof['phone'] as String? ?? '';
                     final isActiveProf = prof['is_active'] == true;
+                    final isVisibleInApp = prof['visible_in_student_app'] != false;
                     final gender = prof['gender'] as String? ?? '';
                     final photoUrl = prof['photo_url'] as String?;
                     final speciality = prof['speciality'] as String?;
@@ -2051,14 +2202,27 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                           ),
                           onTap: id.isNotEmpty ? () => context.push('/teachers/$id') : null,
                         ),
-                        // Speciality (normal black text)
+                        // Speciality (all assigned subjects)
                         DataCell(
                           SizedBox(
                             width: specialityW,
-                            child: speciality != null
-                                ? Center(
+                            child: Builder(
+                              builder: (context) {
+                                final allSubjects =
+                                    (prof['all_subjects'] as List?)?.cast<String>() ??
+                                        (speciality != null ? [speciality] : <String>[]);
+                                if (allSubjects.isEmpty) {
+                                  return const Center(
                                     child: Text(
-                                      speciality,
+                                      '—',
+                                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                                    ),
+                                  );
+                                }
+                                if (allSubjects.length == 1) {
+                                  return Center(
+                                    child: Text(
+                                      allSubjects.first,
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w500,
@@ -2066,8 +2230,63 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                  )
-                                : const Center(child: Text('—', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))),
+                                  );
+                                }
+                                return Tooltip(
+                                  message: allSubjects.join(' • '),
+                                  child: Center(
+                                    child: Wrap(
+                                      spacing: 4,
+                                      runSpacing: 3,
+                                      alignment: WrapAlignment.center,
+                                      children: [
+                                        ...allSubjects.take(2).map((subj) {
+                                          final c = _specialityColor(subj);
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: c.withOpacity(0.10),
+                                              borderRadius: BorderRadius.circular(5),
+                                            ),
+                                            child: Text(
+                                              subj,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: c,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          );
+                                        }),
+                                        if (allSubjects.length > 2)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.slate100,
+                                              borderRadius: BorderRadius.circular(5),
+                                            ),
+                                            child: Text(
+                                              '+${allSubjects.length - 2}',
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.slate600,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
                         // Niveaux
@@ -2117,48 +2336,108 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                                 : const Center(child: Text('—', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))),
                           ),
                         ),
-                        // Phone (centered)
-                        DataCell(
-                          SizedBox(
-                            width: phoneW,
-                            child: Center(
-                              child: Text(phone.isNotEmpty ? phone : '—', style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+                      // App Élève visibility toggle pill
+                      DataCell(
+                        SizedBox(
+                          width: appVisW,
+                          child: Center(
+                            child: Tooltip(
+                              message: isVisibleInApp
+                                  ? 'Visible sur l\'app élève (cliquer pour masquer)'
+                                  : 'Masqué sur l\'app élève (cliquer pour afficher)',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => _toggleStudentVisibility(prof, !isVisibleInApp),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isVisibleInApp
+                                        ? const Color(0xFFECFDF5)
+                                        : const Color(0xFFFFFBEB),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: isVisibleInApp
+                                          ? const Color(0xFFA7F3D0)
+                                          : const Color(0xFFFDE68A),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isVisibleInApp
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 13,
+                                        color: isVisibleInApp
+                                            ? const Color(0xFF059669)
+                                            : const Color(0xFFD97706),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        isVisibleInApp ? 'Visible' : 'Masqué',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: isVisibleInApp
+                                              ? const Color(0xFF059669)
+                                              : const Color(0xFFB45309),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        // Date joined
-                        DataCell(
-                          SizedBox(
-                            width: dateJoinedW,
-                            child: Text(
-                              createdAt != null ? DateFormat('d MMM yyyy', 'fr_FR').format(createdAt) : '—',
-                              style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-                            ),
+                      ),
+                      // Phone (centered)
+                      DataCell(
+                        SizedBox(
+                          width: phoneW,
+                          child: Center(
+                            child: Text(phone.isNotEmpty ? phone : '—', style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
                           ),
                         ),
-                        // Three-dots actions menu
-                        DataCell(
-                          SizedBox(
-                            width: actionsW,
-                            child: PopupMenuButton<String>(
-                              icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
-                              tooltip: 'Actions',
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              elevation: 8,
-                              offset: const Offset(-160, 40),
-                              onSelected: (action) => _handleProfessorAction(action, prof),
-                              itemBuilder: (ctx) => [
-                                _buildProfPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
-                                if (isActiveProf)
-                                  _buildProfPopupItem('archive', Icons.pause_circle_outline_rounded, 'Désactiver', AppColors.warning)
-                                else
-                                  _buildProfPopupItem('unarchive', Icons.check_circle_outline_rounded, 'Activer', AppColors.success),
-                                const PopupMenuDivider(),
-                                _buildProfPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
-                              ],
-                            ),
+                      ),
+                      // Date joined
+                      DataCell(
+                        SizedBox(
+                          width: dateJoinedW,
+                          child: Text(
+                            createdAt != null ? DateFormat('d MMM yyyy', 'fr_FR').format(createdAt) : '—',
+                            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
                           ),
                         ),
+                      ),
+                      // Three-dots actions menu
+                      DataCell(
+                        SizedBox(
+                          width: actionsW,
+                          child: PopupMenuButton<String>(
+                            icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
+                            tooltip: 'Actions',
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            elevation: 8,
+                            offset: const Offset(-160, 40),
+                            onSelected: (action) => _handleProfessorAction(action, prof),
+                            itemBuilder: (ctx) => [
+                              _buildProfPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
+                              if (isVisibleInApp)
+                                _buildProfPopupItem('hide_in_app', Icons.visibility_off_outlined, 'Masquer sur l\'app', const Color(0xFFD97706))
+                              else
+                                _buildProfPopupItem('show_in_app', Icons.visibility_rounded, 'Afficher sur l\'app', const Color(0xFF059669)),
+                              if (isActiveProf)
+                                _buildProfPopupItem('archive', Icons.pause_circle_outline_rounded, 'Désactiver', AppColors.warning)
+                              else
+                                _buildProfPopupItem('unarchive', Icons.check_circle_outline_rounded, 'Activer', AppColors.success),
+                              const PopupMenuDivider(),
+                              _buildProfPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
+                            ],
+                          ),
+                        ),
+                      ),
                       ],
                     );
                   }).toList(),
@@ -2173,85 +2452,17 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
 
   Widget _buildPagination(int totalItems) {
     if (totalItems == 0) return const SizedBox.shrink();
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: const Color(0xFFE5E7EB).withOpacity(0.5))),
-      ),
-      child: Row(
-        children: [
-          // Items per page
-          const Text('Afficher par ', style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF))),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _itemsPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF4B5563)),
-                items: [10, 20, 50, 100].map((v) => DropdownMenuItem(
-                  value: v,
-                  child: Text('$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                )).toList(),
-                onChanged: (v) => setState(() {
-                  if (v != null) {
-                    _itemsPerPage = v;
-                    _currentPage = 1;
-                  }
-                }),
-              ),
-            ),
-          ),
-          const Spacer(),
-          // Page info
-          Text(
-            'Page $_currentPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
-          ),
-          const SizedBox(width: 12),
-          // Prev/Next
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_left, size: 18, color: _currentPage > 1 ? const Color(0xFF4B5563) : const Color(0xFF9CA3AF)),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: const Color(0xFFE5E7EB)),
-                InkWell(
-                  onTap: _currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_right, size: 18, color: _currentPage < totalPages ? const Color(0xFF4B5563) : const Color(0xFF9CA3AF)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final slice = paginateCount(totalItems, page: _currentPage, perPage: _itemsPerPage);
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _itemsPerPage,
+      perPageOptions: const [10, 20, 50, 100],
+      borderRadius: BorderRadius.zero,
+      onItemsPerPageChanged: (v) => setState(() {
+        _itemsPerPage = v;
+        _currentPage = 1;
+      }),
+      onPageChanged: (p) => setState(() => _currentPage = p),
     );
   }
 
@@ -2261,8 +2472,9 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-    String? selectedSubjectId;
+    final Set<String> selectedSubjectIds = {};
     final formKey = GlobalKey<FormState>();
+    bool visibleInStudentApp = true;
     bool isCreating = false;
 
     showGeneralDialog(
@@ -2273,13 +2485,16 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
       transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return FadeTransition(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6 * a1.value, sigmaY: 6 * a1.value),
+          child: FadeTransition(
               opacity: curve,
               child: ScaleTransition(
                 scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
                 child: child,
               ),
-          );
+          ),
+        );
       },
       pageBuilder: (ctx, _, __) {
         return Center(
@@ -2287,14 +2502,18 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
             color: Colors.transparent,
             child: StatefulBuilder(builder: (ctx, setDialogState) {
               return Container(
-                width: 440,
+                width: 480,
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.9,
+                ),
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 24)],
                 ),
-                child: Form(
+                child: SingleChildScrollView(
+                  child: Form(
                   key: formKey,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -2395,46 +2614,128 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                       const SizedBox(height: 14),
                       const SizedBox(height: 12),
 
-                      // ── MATIÈRE ──
+                      // ── MATIÈRES ──
                       Row(
                         children: [
                           Container(width: 3, height: 15, decoration: BoxDecoration(color: const Color(0xFF6366F1), borderRadius: BorderRadius.circular(2))),
                           const SizedBox(width: 8),
-                          const Text('MATIÈRE', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF4B5563), letterSpacing: 0.8)),
+                          const Text('MATIÈRES / SPÉCIALITÉS', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF4B5563), letterSpacing: 0.8)),
                         ],
                       ),
                       const SizedBox(height: 16),
 
-                      // Subject
-                      _dialogFieldLabel('MATIÈRE À ENSEIGNER'),
+                      // Subjects (multi-select)
+                      _dialogFieldLabel(
+                        'MATIÈRES À ENSEIGNER (${selectedSubjectIds.length} sélectionnée(s))',
+                      ),
                       const SizedBox(height: 6),
                       Consumer(builder: (context, dialogRef, _) {
                         final subjectsAsync = dialogRef.watch(_subjectsProvider);
-                        return DropdownButtonFormField<String>(
-                          value: selectedSubjectId,
-                          isExpanded: true,
-                          hint: const Text('Sélectionner une matière', style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF))),
-                          style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
-                          borderRadius: BorderRadius.circular(12),
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.menu_book_outlined, size: 16, color: Color(0xFF9CA3AF)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E4EA))),
-                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5)),
-                            isDense: true,
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E4EA)),
                           ),
-                          items: subjectsAsync.when(
-                            loading: () => [],
-                            error: (_, __) => [],
-                            data: (subjects) => subjects.map((s) => DropdownMenuItem(
-                              value: s['id'] as String,
-                              child: Text(s['name'] ?? '', style: const TextStyle(fontSize: 13)),
-                            )).toList(),
+                          child: subjectsAsync.when(
+                            loading: () => const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text('Chargement des matières...', style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF))),
+                            ),
+                            error: (_, __) => const Text('Impossible de charger les matières', style: TextStyle(fontSize: 12, color: Color(0xFFEF4444))),
+                            data: (subjects) {
+                              if (subjects.isEmpty) {
+                                return const Text(
+                                  'Aucune matière active dans cet établissement',
+                                  style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+                                );
+                              }
+                              return Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: subjects.map((s) {
+                                  final sId = s['id']?.toString() ?? '';
+                                  final sName = s['name']?.toString() ?? '';
+                                  final isSelected = selectedSubjectIds.contains(sId);
+                                  return FilterChip(
+                                    label: Text(
+                                      sName,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                        color: isSelected ? const Color(0xFF6366F1) : const Color(0xFF374151),
+                                      ),
+                                    ),
+                                    selected: isSelected,
+                                    onSelected: (v) => setDialogState(() {
+                                      if (v) {
+                                        selectedSubjectIds.add(sId);
+                                      } else {
+                                        selectedSubjectIds.remove(sId);
+                                      }
+                                    }),
+                                    backgroundColor: Colors.white,
+                                    selectedColor: const Color(0xFFEEF2FF),
+                                    checkmarkColor: const Color(0xFF6366F1),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      side: BorderSide(
+                                        color: isSelected ? const Color(0xFF6366F1) : const Color(0xFFE2E4EA),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              );
+                            },
                           ),
-                          onChanged: (v) => setDialogState(() => selectedSubjectId = v),
                         );
                       }),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: visibleInStudentApp ? const Color(0xFFF9FAFB) : const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: visibleInStudentApp ? const Color(0xFFE2E4EA) : const Color(0xFFFCD34D),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              visibleInStudentApp ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                              size: 18,
+                              color: visibleInStudentApp ? const Color(0xFF059669) : const Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Visible sur l\'application élève',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                                  ),
+                                  Text(
+                                    visibleInStudentApp
+                                        ? 'Visible aux élèves (toujours visible dans l\'admin).'
+                                        : 'Masqué aux élèves (toujours visible dans l\'admin).',
+                                    style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: visibleInStudentApp,
+                              activeColor: const Color(0xFF6D4CF6),
+                              onChanged: (v) => setDialogState(() => visibleInStudentApp = v),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 22),
 
                       // Buttons
                       Row(
@@ -2459,18 +2760,10 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                             if (!formKey.currentState!.validate()) return;
                             setDialogState(() => isCreating = true);
                             try {
-                              String? schoolId;
-                              try {
-                                final currentUserId = Supabase.instance.client.auth.currentUser?.id;
-                                if (currentUserId != null) {
-                                  final profile = await Supabase.instance.client
-                                      .from('users')
-                                      .select('school_id')
-                                      .eq('id', currentUserId)
-                                      .maybeSingle();
-                                  schoolId = profile?['school_id'] as String?;
-                                }
-                              } catch (_) {}
+                              final schoolId = await SchoolContext.resolveForWidget(
+                                Supabase.instance.client,
+                                ref,
+                              );
 
                               final autoEmail = emailCtrl.text.trim();
                               final autoPass = 'Teacher@${DateTime.now().millisecondsSinceEpoch}';
@@ -2485,25 +2778,39 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                                 role: 'teacher',
                                 phone: phoneToStore,
                                 schoolId: schoolId,
+                                visibleInStudentApp: visibleInStudentApp,
                               );
                               final newTeacherId = (createResult['user'] as Map)['id'] as String;
 
-                              if (selectedSubjectId != null && schoolId != null) {
-                                await SupabaseConfig.adminClient.from('teacher_assignments').insert({
-                                  'school_id': schoolId,
-                                  'teacher_id': newTeacherId,
-                                  'subject_id': selectedSubjectId,
-                                  'is_active': true,
-                                });
+                              if (selectedSubjectIds.isNotEmpty && schoolId != null) {
+                                await SupabaseConfig.adminClient
+                                    .from('teacher_assignments')
+                                    .insert([
+                                      for (final sId in selectedSubjectIds)
+                                        {
+                                          'school_id': schoolId,
+                                          'teacher_id': newTeacherId,
+                                          'subject_id': sId,
+                                          'is_active': true,
+                                        },
+                                    ]);
                               }
 
+                              final createdName = nameCtrl.text.trim();
                               if (ctx.mounted) Navigator.of(ctx).pop();
                               ref.invalidate(professorsProvider);
+                              if (mounted) {
+                                FeedbackPill.showSuccess(
+                                  context,
+                                  'Professeur "$createdName" créé avec succès',
+                                );
+                              }
                             } catch (e) {
                               debugPrint('Create professor error: $e');
-                              if (ctx.mounted) {
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
+                              if (mounted) {
+                                FeedbackPill.showError(
+                                  context,
+                                  UserFriendlyError.format(e),
                                 );
                               }
                             }
@@ -2529,6 +2836,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                         ],
                       ),
                     ],
+                  ),
                   ),
                 ),
               );

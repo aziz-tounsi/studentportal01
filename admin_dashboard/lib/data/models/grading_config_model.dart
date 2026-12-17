@@ -70,6 +70,12 @@ extension GradeComponentTypeExtension on GradeComponentType {
 
 /// Education levels in Tunisia
 enum EducationLevel {
+  primaire1,   // 1ère Primaire
+  primaire2,   // 2ème Primaire
+  primaire3,   // 3ème Primaire
+  primaire4,   // 4ème Primaire
+  primaire5,   // 5ème Primaire
+  primaire6,   // 6ème Primaire
   college7,    // 7ème
   college8,    // 8ème
   college9,    // 9ème
@@ -82,6 +88,18 @@ enum EducationLevel {
 extension EducationLevelExtension on EducationLevel {
   String get label {
     switch (this) {
+      case EducationLevel.primaire1:
+        return '1ère Année Primaire';
+      case EducationLevel.primaire2:
+        return '2ème Année Primaire';
+      case EducationLevel.primaire3:
+        return '3ème Année Primaire';
+      case EducationLevel.primaire4:
+        return '4ème Année Primaire';
+      case EducationLevel.primaire5:
+        return '5ème Année Primaire';
+      case EducationLevel.primaire6:
+        return '6ème Année Primaire';
       case EducationLevel.college7:
         return '7ème Année';
       case EducationLevel.college8:
@@ -101,6 +119,18 @@ extension EducationLevelExtension on EducationLevel {
 
   String get shortLabel {
     switch (this) {
+      case EducationLevel.primaire1:
+        return '1ère Primaire';
+      case EducationLevel.primaire2:
+        return '2ème Primaire';
+      case EducationLevel.primaire3:
+        return '3ème Primaire';
+      case EducationLevel.primaire4:
+        return '4ème Primaire';
+      case EducationLevel.primaire5:
+        return '5ème Primaire';
+      case EducationLevel.primaire6:
+        return '6ème Primaire';
       case EducationLevel.college7:
         return '7ème';
       case EducationLevel.college8:
@@ -118,11 +148,20 @@ extension EducationLevelExtension on EducationLevel {
     }
   }
 
-  bool get isCollege => this == EducationLevel.college7 || 
-                         this == EducationLevel.college8 || 
-                         this == EducationLevel.college9;
-  
-  bool get isLycee => !isCollege;
+  bool get isPrimaire =>
+      this == EducationLevel.primaire1 ||
+      this == EducationLevel.primaire2 ||
+      this == EducationLevel.primaire3 ||
+      this == EducationLevel.primaire4 ||
+      this == EducationLevel.primaire5 ||
+      this == EducationLevel.primaire6;
+
+  bool get isCollege =>
+      this == EducationLevel.college7 ||
+      this == EducationLevel.college8 ||
+      this == EducationLevel.college9;
+
+  bool get isLycee => !isPrimaire && !isCollege;
 }
 
 /// Academic sections for 2ème, 3ème, 4ème years

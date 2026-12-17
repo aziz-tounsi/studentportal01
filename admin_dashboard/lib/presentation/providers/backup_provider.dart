@@ -46,11 +46,10 @@ final backupProvider = NotifierProvider<BackupNotifier, BackupState>(BackupNotif
 class BackupNotifier extends Notifier<BackupState> {
   @override
   BackupState build() {
-    ref.listen(authProvider, (previous, next) {
-      if (previous?.user?.schoolId != next.user?.schoolId && next.user?.schoolId != null) {
-        _load();
-      }
-    });
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return BackupState(isLoading: false);
+    }
 
     Future.microtask(() => _load());
     return BackupState(isLoading: true);

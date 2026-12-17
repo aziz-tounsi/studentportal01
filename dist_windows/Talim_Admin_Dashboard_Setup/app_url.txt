@@ -1,1 +1,1 @@
-local
+https://talim-admin-dashboard.vercel.app

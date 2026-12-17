@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../data/models/school_models.dart';
 import '../../data/models/class_model.dart';
+import 'auth_provider.dart';
 
 class GroupsState {
   final List<GroupModel> groups;
@@ -17,7 +18,13 @@ class GroupsState {
 
 class GroupsNotifier extends AsyncNotifier<GroupsState> {
   @override
-  Future<GroupsState> build() async => _load();
+  Future<GroupsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return GroupsState();
+    }
+    return _load();
+  }
 
   Future<GroupsState> _load() async {
     final supabase = SupabaseConfig.client;

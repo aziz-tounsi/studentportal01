@@ -5,9 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/school_context.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
+import '../../../data/services/user_management_service.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -114,7 +118,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     try {
       _user = await supabase
           .from('users')
-          .select('id, full_name, email, phone, photo_url, role, is_active, created_at, gender, nationality, school_id')
+          .select('id, full_name, email, phone, photo_url, role, is_active, visible_in_student_app, created_at, gender, nationality, school_id')
           .eq('id', widget.teacherId)
           .maybeSingle();
 
@@ -413,7 +417,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           if (sectionName != null) _niveauFilieres[cN] = sectionName;
         }
       }
-      _mainSubject = _subjects.isNotEmpty ? _subjects.first : 'N/A';
+      _mainSubject = _subjects.isNotEmpty ? _subjects.join(', ') : 'N/A';
 
       // Format hire date
       if (_user?['created_at'] != null) {
@@ -475,6 +479,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
   Widget _buildHeader() {
     final fullName = _user?['full_name']?.toString() ?? 'Enseignant';
     final isActive = _user?['is_active'] == true;
+    final isVisibleInApp = _user?['visible_in_student_app'] != false;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(0, 0, 0, 20),
@@ -523,6 +528,61 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: isVisibleInApp ? Colors.white : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isVisibleInApp
+                        ? AppColors.border.withValues(alpha: 0.6)
+                        : const Color(0xFFFCD34D),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _toggleStudentAppVisibility,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isVisibleInApp
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 16,
+                            color: isVisibleInApp
+                                ? const Color(0xFF059669)
+                                : const Color(0xFFD97706),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            isVisibleInApp
+                                ? 'Visible sur l\'app'
+                                : 'Masqué sur l\'app',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isVisibleInApp
+                                  ? const Color(0xFF059669)
+                                  : const Color(0xFFB45309),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -596,6 +656,38 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     );
   }
 
+  Future<void> _toggleStudentAppVisibility([bool? explicitValue]) async {
+    final bool currentVisible = _user?['visible_in_student_app'] != false;
+    final bool nextVisible = explicitValue ?? !currentVisible;
+    final String fullName = _user?['full_name']?.toString() ?? 'Enseignant';
+
+    final ok = await UserManagementService.setTeacherVisibility(
+      userIds: [widget.teacherId],
+      visibleInStudentApp: nextVisible,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      FeedbackPill.showError(
+        context,
+        'Impossible de mettre à jour la visibilité de "$fullName"',
+      );
+      return;
+    }
+
+    setState(() {
+      _user = Map<String, dynamic>.from(_user ?? {})
+        ..['visible_in_student_app'] = nextVisible;
+    });
+    ref.invalidate(professorsProvider);
+
+    FeedbackPill.showSuccess(
+      context,
+      nextVisible
+          ? '"$fullName" visible sur l\'application élève'
+          : '"$fullName" masqué sur l\'application élève',
+    );
+  }
+
   void _showToggleActiveConfirmation() {
     final bool currentActive = _user?['is_active'] == true;
     final bool nextActive = !currentActive;
@@ -605,8 +697,10 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -730,6 +824,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -848,6 +943,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     final gender = _user?['gender']?.toString();
     final nationality = _user?['nationality']?.toString();
     final isActive = _user?['is_active'] == true;
+    final isVisibleInApp = _user?['visible_in_student_app'] != false;
     final teacherCode = 'TEA-${widget.teacherId.substring(0, 8).toUpperCase()}';
 
     return Container(
@@ -909,21 +1005,61 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          // Active/Inactive badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            decoration: BoxDecoration(
-              color: isActive ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              isActive ? 'Actif' : 'Inactif',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isActive ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+          // Active/Inactive + App Visibility badges
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isActive ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isActive ? 'Actif' : 'Inactif',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isActive ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                  ),
+                ),
               ),
-            ),
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _toggleStudentAppVisibility,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isVisibleInApp ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isVisibleInApp ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isVisibleInApp ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        size: 13,
+                        color: isVisibleInApp ? const Color(0xFF059669) : const Color(0xFFD97706),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isVisibleInApp ? 'Visible app' : 'Masqué app',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isVisibleInApp ? const Color(0xFF059669) : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           // Clickable Teacher ID
@@ -1101,19 +1237,38 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade400, letterSpacing: 1.2)),
         const SizedBox(height: 14),
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          // Main subject badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: _brand,
-              borderRadius: BorderRadius.circular(12),
+          // Assigned subjects badges
+          if (_subjects.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: _brand,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.terminal_rounded, size: 16, color: Colors.white),
+                SizedBox(width: 8),
+                Text('N/A', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+              ]),
+            )
+          else
+            ..._subjects.map(
+              (subj) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: _brand,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.menu_book_rounded, size: 15, color: Colors.white),
+                  const SizedBox(width: 8),
+                  Text(
+                    subj.toUpperCase(),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+                  ),
+                ]),
+              ),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.terminal_rounded, size: 16, color: Colors.white),
-              const SizedBox(width: 8),
-              Text(_mainSubject.toUpperCase(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
-            ]),
-          ),
           if (_niveaux.isNotEmpty) ...[
             Container(width: 1, height: 32, color: Colors.grey.shade200, margin: const EdgeInsets.symmetric(horizontal: 4)),
             ..._niveaux.map((n) {
@@ -2030,7 +2185,9 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withOpacity(0.12),
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+        child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
@@ -2102,6 +2259,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -2126,7 +2284,9 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withOpacity(0.12),
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+        child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
@@ -2205,6 +2365,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -2611,6 +2772,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     final nameCtrl = TextEditingController(text: _user?['full_name']?.toString() ?? '');
     final emailCtrl = TextEditingController(text: _user?['email']?.toString() ?? '');
     final phoneCtrl = TextEditingController(text: _user?['phone']?.toString() ?? '');
+    bool visibleInStudentApp = _user?['visible_in_student_app'] != false;
     bool saving = false;
 
     // Load all niveaux, classes, and subjects for the school
@@ -2623,10 +2785,27 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           .from('users').select('school_id').eq('id', widget.teacherId).maybeSingle();
       schoolId = schoolResp?['school_id']?.toString();
       if (schoolId != null) {
-        // niveaux is a global reference table — no school_id column
         final nResp = await SupabaseConfig.adminClient
-            .from('niveaux').select('id, name, code, has_sections').order('name');
-        allNiveaux = List<Map<String, dynamic>>.from(nResp as List);
+            .from('niveaux')
+            .select('id, name, code, has_sections, cycle, display_order')
+            .order('display_order');
+        final rawNiveaux = List<Map<String, dynamic>>.from(nResp as List);
+        final signal = await SchoolNiveauxScope.loadSignal(
+          SupabaseConfig.adminClient,
+          schoolId,
+        );
+        allNiveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+          ..sort((a, b) {
+            final sortA = getNiveauSortOrder(
+              a['name']?.toString() ?? a['code']?.toString(),
+            );
+            final sortB = getNiveauSortOrder(
+              b['name']?.toString() ?? b['code']?.toString(),
+            );
+            if (sortA != sortB) return sortA.compareTo(sortB);
+            return (a['display_order'] as int? ?? 999)
+                .compareTo(b['display_order'] as int? ?? 999);
+          });
         final cResp = await SupabaseConfig.adminClient
             .from('classes')
             .select('id, name, niveau_id, section_id, sections(id, name, code)')
@@ -2639,8 +2818,8 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
       }
     } catch (_) {}
 
-    // Build currently assigned subject + niveaux + classes from _assignments
-    String? selectedSubjectId;
+    // Build currently assigned subjects + niveaux + classes from _assignments
+    final Set<String> selectedSubjectIds = {};
     final Set<String> selectedNiveauIds = {};
     final Map<String, Set<String>> selectedClassIdsByNiveau = {};
     final Map<String, Set<String>> selectedSectionIdsByNiveau = {};
@@ -2649,9 +2828,9 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     final List<Map<String, dynamic>> originalAssignments = List.from(_assignments);
 
     for (final a in _assignments) {
-      // Get subject
-      if (selectedSubjectId == null && a['subject_id'] != null) {
-        selectedSubjectId = a['subject_id']?.toString();
+      final subId = a['subject_id']?.toString();
+      if (subId != null && subId.isNotEmpty) {
+        selectedSubjectIds.add(subId);
       }
       final niveauId = a['niveau_id']?.toString() ?? (a['niveaux'] as Map?)?['id']?.toString();
       final classId = a['class_id']?.toString();
@@ -2684,7 +2863,10 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
               Positioned.fill(
                 child: GestureDetector(
                   onTap: () => Navigator.of(ctx).pop(),
-                  child: Container(color: Colors.black.withOpacity(0.40)),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                    child: Container(color: Colors.black.withOpacity(0.3)),
+                  ),
                 ),
               ),
               // Dialog
@@ -2754,44 +2936,112 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                 _textField(phoneCtrl, 'Numéro de téléphone', Icons.phone_outlined, inputFormatters: [FilteringTextInputFormatter.digitsOnly], keyboardType: TextInputType.phone),
                               ])),
                             ]),
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: visibleInStudentApp ? const Color(0xFFF9FAFB) : const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: visibleInStudentApp ? Colors.grey.shade200 : const Color(0xFFFCD34D),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    visibleInStudentApp ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                    size: 20,
+                                    color: visibleInStudentApp ? const Color(0xFF059669) : const Color(0xFFD97706),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Visible dans l\'application élève',
+                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                                        ),
+                                        Text(
+                                          visibleInStudentApp
+                                              ? 'L\'enseignant apparaît normalement aux élèves et reste visible dans l\'admin.'
+                                              : 'Masqué partout dans l\'application élève, mais toujours visible dans l\'admin.',
+                                          style: const TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Switch.adaptive(
+                                    value: visibleInStudentApp,
+                                    activeColor: const Color(0xFF6D4CF6),
+                                    onChanged: (v) => setDialogState(() => visibleInStudentApp = v),
+                                  ),
+                                ],
+                              ),
+                            ),
 
                             const SizedBox(height: 24),
                             Divider(color: Colors.grey.shade100),
                             const SizedBox(height: 20),
 
-                            // ── Subject/Matière Section ──
-                            _sectionHeader('Matière Enseignée'),
+                            // ── Subject/Matières Section ──
+                            _sectionHeader('Matières Enseignées'),
                             const SizedBox(height: 12),
-                            _fieldLabel('Matière'),
-                            const SizedBox(height: 6),
+                            _fieldLabel(
+                              'Matières (${selectedSubjectIds.length} sélectionnée(s))',
+                            ),
+                            const SizedBox(height: 8),
                             Container(
                               width: double.infinity,
-                              height: 48,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF9FAFB),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(color: Colors.grey.shade200),
                               ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: selectedSubjectId,
-                                  isExpanded: true,
-                                  icon: Icon(Icons.keyboard_arrow_down_rounded, color: Colors.grey.shade400, size: 20),
-                                  hint: Row(children: [
-                                    Icon(Icons.menu_book_rounded, size: 18, color: Colors.grey.shade400),
-                                    const SizedBox(width: 10),
-                                    Text('Sélectionner une matière', style: TextStyle(fontSize: 13, color: Colors.grey.shade400)),
-                                  ]),
-                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
-                                  borderRadius: BorderRadius.circular(12),
-                                  items: allSubjects.map((s) => DropdownMenuItem(
-                                    value: s['id'] as String,
-                                    child: Text(s['name']?.toString() ?? '', style: const TextStyle(fontSize: 13)),
-                                  )).toList(),
-                                  onChanged: (v) => setDialogState(() => selectedSubjectId = v),
-                                ),
-                              ),
+                              child: allSubjects.isEmpty
+                                  ? Text(
+                                      'Aucune matière disponible pour cet établissement',
+                                      style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                                    )
+                                  : Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: allSubjects.map((s) {
+                                        final sId = s['id']?.toString() ?? '';
+                                        final sName = s['name']?.toString() ?? '';
+                                        final isSelected = selectedSubjectIds.contains(sId);
+                                        return FilterChip(
+                                          label: Text(
+                                            sName,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                              color: isSelected ? _brand : AppColors.textPrimary,
+                                            ),
+                                          ),
+                                          selected: isSelected,
+                                          onSelected: (v) {
+                                            setDialogState(() {
+                                              if (v) {
+                                                selectedSubjectIds.add(sId);
+                                              } else {
+                                                selectedSubjectIds.remove(sId);
+                                              }
+                                            });
+                                          },
+                                          backgroundColor: Colors.white,
+                                          selectedColor: _brandLight,
+                                          checkmarkColor: _brand,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(8),
+                                            side: BorderSide(
+                                              color: isSelected ? _brand : Colors.grey.shade300,
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
                             ),
 
                             const SizedBox(height: 24),
@@ -3140,55 +3390,94 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                           final newName = nameCtrl.text.trim();
                                           final newEmail = emailCtrl.text.trim();
                                           final newPhone = phoneCtrl.text.trim();
+                                          final prevVisible = _user?['visible_in_student_app'] != false;
                                           if (newName.isNotEmpty && newName != _user?['full_name']) updates['full_name'] = newName;
                                           if (newEmail.isNotEmpty && newEmail != _user?['email']) updates['email'] = newEmail;
                                           if (newPhone != (_user?['phone'] ?? '')) updates['phone'] = newPhone;
+                                          if (visibleInStudentApp != prevVisible) updates['visible_in_student_app'] = visibleInStudentApp;
 
                                           if (updates.isNotEmpty) {
                                             await supabase.from('users').update(updates).eq('id', widget.teacherId);
+                                            ref.invalidate(professorsProvider);
                                           }
 
-                                          // 2. Sync teacher_assignments: delete removed, add new
-                                          // Deactivate all current assignments
+                                          // 2. Sync teacher_assignments: deactivate removed, add all selected subjects/niveaux/classes
+                                          if (selectedNiveauIds.isNotEmpty && selectedSubjectIds.isEmpty) {
+                                            if (ctx.mounted) setDialogState(() => saving = false);
+                                            if (mounted) {
+                                              FeedbackPill.showError(
+                                                context,
+                                                'Veuillez sélectionner au moins une matière.',
+                                              );
+                                            }
+                                            return;
+                                          }
+
                                           for (final a in originalAssignments) {
                                             final aId = a['id']?.toString();
                                             if (aId != null && aId.isNotEmpty) {
-                                              await supabase.from('teacher_assignments').update({'is_active': false}).eq('id', aId);
+                                              await supabase
+                                                  .from('teacher_assignments')
+                                                  .update({'is_active': false})
+                                                  .eq('id', aId);
                                             }
                                           }
 
-                                          // Build new assignment set from selected niveaux + classes
-                                          for (final nId in selectedNiveauIds) {
-                                            final classIds = selectedClassIdsByNiveau[nId] ?? {};
-                                            if (classIds.isEmpty) {
-                                              // Assigned to niveau but no specific class
-                                              await supabase.from('teacher_assignments').insert({
-                                                'teacher_id': widget.teacherId,
-                                                'subject_id': selectedSubjectId,
-                                                'niveau_id': nId,
-                                                'class_id': null,
-                                                'school_id': schoolId,
-                                                'is_active': true,
-                                              });
-                                            } else {
-                                              // One assignment per class
-                                              for (final cId in classIds) {
-                                                await supabase.from('teacher_assignments').insert({
+                                          final newRows = <Map<String, dynamic>>[];
+                                          if (selectedSubjectIds.isNotEmpty) {
+                                            if (selectedNiveauIds.isEmpty) {
+                                              for (final sId in selectedSubjectIds) {
+                                                newRows.add({
                                                   'teacher_id': widget.teacherId,
-                                                  'subject_id': selectedSubjectId,
-                                                  'niveau_id': nId,
-                                                  'class_id': cId,
+                                                  'subject_id': sId,
+                                                  'niveau_id': null,
+                                                  'class_id': null,
                                                   'school_id': schoolId,
                                                   'is_active': true,
                                                 });
                                               }
+                                            } else {
+                                              for (final sId in selectedSubjectIds) {
+                                                for (final nId in selectedNiveauIds) {
+                                                  final classIds =
+                                                      selectedClassIdsByNiveau[nId] ?? {};
+                                                  if (classIds.isEmpty) {
+                                                    newRows.add({
+                                                      'teacher_id': widget.teacherId,
+                                                      'subject_id': sId,
+                                                      'niveau_id': nId,
+                                                      'class_id': null,
+                                                      'school_id': schoolId,
+                                                      'is_active': true,
+                                                    });
+                                                  } else {
+                                                    for (final cId in classIds) {
+                                                      newRows.add({
+                                                        'teacher_id': widget.teacherId,
+                                                        'subject_id': sId,
+                                                        'niveau_id': nId,
+                                                        'class_id': cId,
+                                                        'school_id': schoolId,
+                                                        'is_active': true,
+                                                      });
+                                                    }
+                                                  }
+                                                }
+                                              }
                                             }
                                           }
+                                          if (newRows.isNotEmpty) {
+                                            await supabase
+                                                .from('teacher_assignments')
+                                                .insert(newRows);
+                                          }
+                                          ref.invalidate(professorsProvider);
 
                                           if (ctx.mounted) Navigator.of(ctx).pop();
                                           if (mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(content: const Text('Profil et affectations mis à jour'), backgroundColor: const Color(0xFF16A34A), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                            FeedbackPill.showSuccess(
+                                              context,
+                                              'Profil et affectations mis à jour',
                                             );
                                             setState(() => _loading = true);
                                             _classDetails = [];
@@ -3197,19 +3486,13 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                             _loadData();
                                           }
                                         } catch (e) {
-                                          setDialogState(() => saving = false);
-                                          if (ctx.mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  UserFriendlyError.format(
-                                                    e,
-                                                    fallback: 'Unable to save teacher details right now. Please try again.',
-                                                  ),
-                                                ),
-                                                backgroundColor: Colors.red,
-                                                behavior: SnackBarBehavior.floating,
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                          if (ctx.mounted) setDialogState(() => saving = false);
+                                          if (mounted) {
+                                            FeedbackPill.showError(
+                                              context,
+                                              UserFriendlyError.format(
+                                                e,
+                                                fallback: 'Unable to save teacher details right now. Please try again.',
                                               ),
                                             );
                                           }

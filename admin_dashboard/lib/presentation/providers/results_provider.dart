@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/utils/error_messages.dart';
+import '../../core/utils/niveau_helper.dart';
 import '../../data/models/grading_config_model.dart';
 import '../../data/models/student_result_model.dart';
 import '../../data/models/tunisian_coefficients.dart';
@@ -195,20 +196,7 @@ class ResultsProvider extends ChangeNotifier {
     }
   }
 
-  int _getNiveauSortOrder(String? str) {
-    if (str == null || str.trim().isEmpty) return 999;
-    final s = str.toLowerCase().trim();
-
-    if (s.contains('7') || s.startsWith('7b') || s.contains('sept')) return 10;
-    if (s.contains('8') || s.startsWith('8b') || s.contains('huit')) return 20;
-    if (s.contains('9') || s.startsWith('9b') || s.contains('neuf')) return 30;
-    if (s.contains('1') || s.startsWith('1s') || s.contains('prem')) return 40;
-    if (s.contains('2') || s.startsWith('2s') || s.contains('deux')) return 50;
-    if (s.contains('3') || s.startsWith('3s') || s.contains('trois')) return 60;
-    if (s.contains('4') || s.startsWith('4s') || s.contains('bac') || s.contains('quatre')) return 70;
-
-    return 999;
-  }
+  int _getNiveauSortOrder(String? str) => getNiveauSortOrder(str);
 
   /// Load niveaux (grade levels)
   Future<void> loadNiveaux() async {

@@ -1,13 +1,163 @@
 /// Academic structure models for grade levels, sections, subjects, and exam types
 library;
 
+/// Canonical educational cycle preset definition shared across Niveaux UI & providers.
+class CycleNiveauPreset {
+  final String code;
+  final String name;
+  final String shortLabel;
+  final String levelType; // 'primaire', 'college', 'secondaire'
+  final bool hasSections;
+  final int orderIndex;
+
+  const CycleNiveauPreset({
+    required this.code,
+    required this.name,
+    required this.shortLabel,
+    required this.levelType,
+    required this.hasSections,
+    required this.orderIndex,
+  });
+}
+
+abstract final class EducationCyclePresets {
+  static const List<({String value, String label, String subtitle})>
+      cycleTypes = [
+    (
+      value: 'primaire',
+      label: 'École Primaire',
+      subtitle: '6 niveaux (1ère → 6ème primaire)',
+    ),
+    (
+      value: 'college',
+      label: 'Collège (Enseignement de Base)',
+      subtitle: '3 niveaux (7ème, 8ème, 9ème)',
+    ),
+    (
+      value: 'secondaire',
+      label: 'Lycée (Secondaire)',
+      subtitle: '4 niveaux (1ère, 2ème, 3ème, Bac)',
+    ),
+  ];
+
+  static const List<CycleNiveauPreset> allPresets = [
+    CycleNiveauPreset(
+      code: '1P',
+      name: '1ère année primaire',
+      shortLabel: '1ère Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 1,
+    ),
+    CycleNiveauPreset(
+      code: '2P',
+      name: '2ème année primaire',
+      shortLabel: '2ème Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 2,
+    ),
+    CycleNiveauPreset(
+      code: '3P',
+      name: '3ème année primaire',
+      shortLabel: '3ème Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 3,
+    ),
+    CycleNiveauPreset(
+      code: '4P',
+      name: '4ème année primaire',
+      shortLabel: '4ème Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 4,
+    ),
+    CycleNiveauPreset(
+      code: '5P',
+      name: '5ème année primaire',
+      shortLabel: '5ème Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 5,
+    ),
+    CycleNiveauPreset(
+      code: '6P',
+      name: '6ème année primaire',
+      shortLabel: '6ème Primaire',
+      levelType: 'primaire',
+      hasSections: false,
+      orderIndex: 6,
+    ),
+    CycleNiveauPreset(
+      code: '7B',
+      name: '7ème année de base',
+      shortLabel: '7ème',
+      levelType: 'college',
+      hasSections: false,
+      orderIndex: 7,
+    ),
+    CycleNiveauPreset(
+      code: '8B',
+      name: '8ème année de base',
+      shortLabel: '8ème',
+      levelType: 'college',
+      hasSections: false,
+      orderIndex: 8,
+    ),
+    CycleNiveauPreset(
+      code: '9B',
+      name: '9ème année de base',
+      shortLabel: '9ème',
+      levelType: 'college',
+      hasSections: false,
+      orderIndex: 9,
+    ),
+    CycleNiveauPreset(
+      code: '1S',
+      name: '1ère année secondaire',
+      shortLabel: '1ère Secondaire',
+      levelType: 'secondaire',
+      hasSections: false,
+      orderIndex: 10,
+    ),
+    CycleNiveauPreset(
+      code: '2S',
+      name: '2ème année secondaire',
+      shortLabel: '2ème (Toutes filières)',
+      levelType: 'secondaire',
+      hasSections: true,
+      orderIndex: 11,
+    ),
+    CycleNiveauPreset(
+      code: '3S',
+      name: '3ème année secondaire',
+      shortLabel: '3ème (Toutes filières)',
+      levelType: 'secondaire',
+      hasSections: true,
+      orderIndex: 12,
+    ),
+    CycleNiveauPreset(
+      code: '4S',
+      name: '4ème année (Bac)',
+      shortLabel: 'Bac (Toutes filières)',
+      levelType: 'secondaire',
+      hasSections: true,
+      orderIndex: 13,
+    ),
+  ];
+
+  static List<CycleNiveauPreset> forLevelType(String levelType) =>
+      allPresets.where((p) => p.levelType == levelType).toList();
+}
+
 // ==================== GRADE LEVEL MODEL ====================
 class GradeLevelModel {
   final String id;
   final String? schoolId;
   final String name;
   final String code;
-  final String levelType; // 'college' or 'secondaire'
+  final String levelType; // 'primaire', 'college', or 'secondaire'
   final bool hasSections; // Whether this niveau has sections/filières
   final int orderIndex;
   final String? description;
@@ -54,7 +204,7 @@ class GradeLevelModel {
     }
 
     // Map 'base' cycle to 'college' for UI compatibility
-    String cycle = json['cycle'] ?? json['level_type'] ?? 'base';
+    String cycle = (json['cycle'] ?? json['level_type'] ?? 'base').toString();
     if (cycle == 'base') cycle = 'college';
 
     return GradeLevelModel(
@@ -78,10 +228,10 @@ class GradeLevelModel {
   }
 
   Map<String, dynamic> toJson() => {
-    'school_id': schoolId,
     'name': name,
     'code': code,
     'cycle': levelType == 'college' ? 'base' : levelType, // Map back to DB format
+    'has_sections': hasSections,
     'display_order': orderIndex,
     'description': description,
     'is_active': isActive,
@@ -116,8 +266,16 @@ class GradeLevelModel {
     );
   }
 
-  String get levelTypeLabel =>
-      levelType == 'college' ? 'Collège' : 'Secondaire';
+  String get levelTypeLabel {
+    switch (levelType) {
+      case 'primaire':
+        return 'École Primaire';
+      case 'college':
+        return 'Collège';
+      default:
+        return 'Secondaire';
+    }
+  }
 }
 
 // ==================== SECTION MODEL ====================
@@ -184,6 +342,8 @@ class ExamTypeModel {
   final String id;
   final String? schoolId;
   final String name;
+  final String? nameAr;
+  final String? nameEn;
   final String code;
   final String? description;
   final bool isActive;
@@ -193,6 +353,8 @@ class ExamTypeModel {
     required this.id,
     this.schoolId,
     required this.name,
+    this.nameAr,
+    this.nameEn,
     required this.code,
     this.description,
     this.isActive = true,
@@ -203,6 +365,8 @@ class ExamTypeModel {
     id: json['id'] ?? '',
     schoolId: json['school_id'],
     name: json['name'] ?? '',
+    nameAr: json['name_ar'],
+    nameEn: json['name_en'],
     code: json['code'] ?? '',
     description: json['description'],
     isActive: json['is_active'] ?? true,
@@ -214,6 +378,8 @@ class ExamTypeModel {
   Map<String, dynamic> toJson() => {
     'school_id': schoolId,
     'name': name,
+    'name_ar': nameAr,
+    'name_en': nameEn,
     'code': code,
     'description': description,
     'is_active': isActive,
@@ -223,6 +389,8 @@ class ExamTypeModel {
     String? id,
     String? schoolId,
     String? name,
+    String? nameAr,
+    String? nameEn,
     String? code,
     String? description,
     bool? isActive,
@@ -231,6 +399,8 @@ class ExamTypeModel {
     id: id ?? this.id,
     schoolId: schoolId ?? this.schoolId,
     name: name ?? this.name,
+    nameAr: nameAr ?? this.nameAr,
+    nameEn: nameEn ?? this.nameEn,
     code: code ?? this.code,
     description: description ?? this.description,
     isActive: isActive ?? this.isActive,
@@ -252,10 +422,13 @@ class SubjectAssignmentModel {
   final DateTime? createdAt;
   // Joined data
   final String? subjectName;
+  final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectCode;
   final String? gradeLevelName;
   final String? sectionName;
   final String? semesterName;
+  final List<String> examTypes;
   final List<SubjectExamConfig> examConfigs;
 
   SubjectAssignmentModel({
@@ -270,10 +443,13 @@ class SubjectAssignmentModel {
     this.isActive = true,
     this.createdAt,
     this.subjectName,
+    this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectCode,
     this.gradeLevelName,
     this.sectionName,
     this.semesterName,
+    this.examTypes = const [],
     this.examConfigs = const [],
   });
 
@@ -299,10 +475,16 @@ class SubjectAssignmentModel {
           ? DateTime.tryParse(json['created_at'])
           : null,
       subjectName: json['subjects']?['name'],
+      subjectNameAr: json['subjects']?['name_ar'],
+      subjectNameEn: json['subjects']?['name_en'],
       subjectCode: json['subjects']?['code'],
       gradeLevelName: json['grade_levels']?['name'] ?? json['niveaux']?['name'],
       sectionName: json['sections']?['name'],
       semesterName: json['semesters']?['name'],
+      examTypes: (json['exam_types'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       examConfigs: configs,
     );
   }
@@ -324,10 +506,16 @@ class SubjectAssignmentModel {
           ? DateTime.tryParse(json['created_at'])
           : null,
       subjectName: json['subjects']?['name'],
+      subjectNameAr: json['subjects']?['name_ar'],
+      subjectNameEn: json['subjects']?['name_en'],
       subjectCode: json['subjects']?['code'],
       gradeLevelName: json['niveaux']?['name'],
       sectionName: json['sections']?['name'],
       semesterName: null,
+      examTypes: (json['exam_types'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       examConfigs: [],
     );
   }
@@ -344,10 +532,13 @@ class SubjectAssignmentModel {
     bool? isActive,
     DateTime? createdAt,
     String? subjectName,
+    String? subjectNameAr,
+    String? subjectNameEn,
     String? subjectCode,
     String? gradeLevelName,
     String? sectionName,
     String? semesterName,
+    List<String>? examTypes,
     List<SubjectExamConfig>? examConfigs,
   }) {
     return SubjectAssignmentModel(
@@ -362,10 +553,13 @@ class SubjectAssignmentModel {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       subjectName: subjectName ?? this.subjectName,
+      subjectNameAr: subjectNameAr ?? this.subjectNameAr,
+      subjectNameEn: subjectNameEn ?? this.subjectNameEn,
       subjectCode: subjectCode ?? this.subjectCode,
       gradeLevelName: gradeLevelName ?? this.gradeLevelName,
       sectionName: sectionName ?? this.sectionName,
       semesterName: semesterName ?? this.semesterName,
+      examTypes: examTypes ?? this.examTypes,
       examConfigs: examConfigs ?? this.examConfigs,
     );
   }
@@ -382,12 +576,13 @@ class SubjectAssignmentModel {
   };
 
   /// Convert to curriculum table format
-  Map<String, dynamic> toCurriculumJson() => {
+  Map<String, dynamic> toCurriculumJson({bool includeEmptyExamTypes = false}) => {
     'subject_id': subjectId,
     'niveau_id': gradeLevelId,
     'section_id': sectionId,
     'coefficient': coefficient,
     'weekly_hours': weeklyHours,
+    if (includeEmptyExamTypes || examTypes.isNotEmpty) 'exam_types': examTypes,
     'is_mandatory': isMainSubject,
     'is_active': isActive,
   };

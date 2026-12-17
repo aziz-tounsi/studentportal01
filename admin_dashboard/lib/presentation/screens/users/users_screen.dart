@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,8 @@ import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/models/class_model.dart';
 import '../../providers/users_provider.dart';
@@ -55,10 +58,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   bool _isSelectionMode = false;
   bool _showBulkImport = false;
 
-  // Pagination state
-  int _currentPage = 1;
-  int _itemsPerPage = 20;
+  // Pagination state (independent per tab so TabBarView multi-child builds never clobber page state)
+  int _studentsPage = 1;
+  int _studentsPerPage = 20;
+  int _staffPage = 1;
+  int _staffPerPage = 20;
   static const List<int> _perPageOptions = [10, 20, 50, 100, -1];
+
+  set _currentPage(int page) {
+    _studentsPage = page;
+    _staffPage = page;
+  }
 
   @override
   void initState() {
@@ -68,7 +78,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
       if (_tabController.indexIsChanging) {
         setState(() {
           _selectedUserIds.clear();
-          _currentPage = 1;
         });
       }
     });
@@ -265,7 +274,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             Positioned.fill(
               child: GestureDetector(
                 onTap: _toggleFilters,
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             Positioned(
@@ -301,26 +313,32 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Title — no icon
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Gestion des Utilisateurs',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF111827),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Gestion des Utilisateurs',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111827),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '$userCount utilisateurs • $studentCount étudiants • $staffCount staff',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  '$userCount utilisateurs • $studentCount étudiants • $staffCount staff',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           // ── Toolbar: pinned far right ──
           SizedBox(
             width: 320,
@@ -723,6 +741,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   Widget _buildStudentsList(BuildContext context, UsersState state) {
     var users = state.users.where((u) => u.role == 'student').toList();
     users = _filterAndSort(users);
+    final slice = paginateItems(users, page: _studentsPage, perPage: _studentsPerPage);
 
     return Container(
       color: const Color(0xFFF8FAFC),
@@ -739,9 +758,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           child: Column(
             children: [
               Expanded(
-                child: _buildDataTable(users, isStudent: true),
+                child: _buildDataTable(users, slice.items, isStudent: true),
               ),
-              _buildPagination(users.length),
+              _buildPagination(
+                slice: slice,
+                perPage: _studentsPerPage,
+                onPerPageChanged: (v) => setState(() {
+                  _studentsPerPage = v;
+                  _studentsPage = 1;
+                }),
+                onPageChanged: (p) => setState(() => _studentsPage = p),
+              ),
             ],
           ),
         ),
@@ -752,6 +779,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   Widget _buildStaffList(BuildContext context, UsersState state) {
     var users = state.users.where((u) => u.role != 'student' && u.role != 'teacher' && u.role != 'super_admin').toList();
     users = _filterAndSort(users);
+    final slice = paginateItems(users, page: _staffPage, perPage: _staffPerPage);
 
     return Container(
       color: const Color(0xFFF8FAFC),
@@ -768,9 +796,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           child: Column(
             children: [
               Expanded(
-                child: _buildDataTable(users, isStudent: false),
+                child: _buildDataTable(users, slice.items, isStudent: false),
               ),
-              _buildPagination(users.length),
+              _buildPagination(
+                slice: slice,
+                perPage: _staffPerPage,
+                onPerPageChanged: (v) => setState(() {
+                  _staffPerPage = v;
+                  _staffPage = 1;
+                }),
+                onPageChanged: (p) => setState(() => _staffPage = p),
+              ),
             ],
           ),
         ),
@@ -781,82 +817,76 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   // ═══════════════════════════════════════════════════
   // DATA TABLE
   // ═══════════════════════════════════════════════════
-  Widget _buildDataTable(List<UserModel> users, {required bool isStudent}) {
-    // Pagination
-    final totalPages = _itemsPerPage == -1 ? 1 : (users.length / _itemsPerPage).ceil();
-    if (_currentPage > totalPages && totalPages > 0) _currentPage = totalPages;
-    final startIndex = _itemsPerPage == -1 ? 0 : (_currentPage - 1) * _itemsPerPage;
-    final endIndex = _itemsPerPage == -1 ? users.length : (startIndex + _itemsPerPage).clamp(0, users.length);
-    final pageUsers = users.sublist(startIndex, endIndex);
+  Widget _buildDataTable(List<UserModel> users, List<UserModel> pageUsers, {required bool isStudent}) {
     final allPageSelected = pageUsers.isNotEmpty && pageUsers.every((u) => _selectedUserIds.contains(u.id));
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availableWidth = constraints.maxWidth;
-        // Fixed column widths
-        const checkboxW = 44.0;
-        const actionsW = 44.0;
-        // Student columns
-        const genreW = 80.0;
-        const dobW = 95.0;
-        const natW = 90.0;
-        const niveauW = 80.0;
-        const classeW = 85.0;
-        const codeW = 120.0;
-        // Shared columns
-        const phoneW = 120.0;
-        const createdW = 80.0;
-        // Staff only
-        const roleW = 100.0;
+        final cols = UsersTableColumns.compute(
+          constraints.maxWidth,
+          isStudent: isStudent,
+        );
 
-        final fixedStudentW = checkboxW + genreW + dobW + natW + niveauW + classeW + codeW + phoneW + createdW + actionsW;
-        final fixedStaffW = checkboxW + roleW + phoneW + createdW + actionsW;
-        final nameW = isStudent
-            ? (availableWidth - fixedStudentW).clamp(160.0, 300.0)
-            : (availableWidth - fixedStaffW).clamp(200.0, 400.0);
+        final headerCells = <Widget>[
+          SizedBox(
+            width: cols.checkboxW,
+            child: Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: Checkbox(
+                  value: allPageSelected && pageUsers.isNotEmpty,
+                  tristate: false,
+                  onChanged: pageUsers.isEmpty
+                      ? null
+                      : (_) {
+                          setState(() {
+                            if (allPageSelected) {
+                              for (final u in pageUsers) {
+                                _selectedUserIds.remove(u.id);
+                              }
+                            } else {
+                              for (final u in pageUsers) {
+                                _selectedUserIds.add(u.id);
+                              }
+                            }
+                          });
+                        },
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  side: BorderSide(color: AppColors.slate300, width: 1.5),
+                  activeColor: const Color(0xFF655DD5),
+                ),
+              ),
+            ),
+          ),
+          _headerBox(cols.nameW, 'NOM COMPLET / EMAIL'),
+          if (isStudent) ...[
+            _headerBox(cols.genreW, 'GENRE'),
+            _headerBox(cols.dobW, 'DATE NAISS.'),
+            _headerBox(cols.natW, 'NATIONALITÉ'),
+            _headerBox(cols.niveauW, 'NIVEAU'),
+            _headerBox(cols.classeW, 'CLASSE'),
+            _headerBox(cols.codeW, 'CODE ÉTUD.'),
+          ] else
+            _headerBox(cols.roleW, 'RÔLE'),
+          _headerBox(cols.phoneW, 'TÉLÉPHONE'),
+          _headerBox(cols.createdW, 'CRÉÉ LE'),
+          SizedBox(width: cols.actionsW),
+        ];
 
         if (users.isEmpty) {
           return Column(
             children: [
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: availableWidth),
-                  child: Container(
-                    height: 44,
-                    color: const Color(0xFFF9FAFB),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: checkboxW,
-                          child: Center(
-                            child: SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: Checkbox(
-                                value: false,
-                                onChanged: null,
-                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-                                side: BorderSide(color: AppColors.slate300, width: 1.5),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: nameW, child: _headerLabel('NOM COMPLET / EMAIL')),
-                        if (isStudent) SizedBox(width: genreW, child: _headerLabel('GENRE')),
-                        if (isStudent) SizedBox(width: dobW, child: _headerLabel('DATE NAISS.')),
-                        if (isStudent) SizedBox(width: natW, child: _headerLabel('NATIONALITÉ')),
-                        if (isStudent) SizedBox(width: niveauW, child: _headerLabel('NIVEAU')),
-                        if (isStudent) SizedBox(width: classeW, child: _headerLabel('CLASSE')),
-                        if (isStudent) SizedBox(width: codeW, child: _headerLabel('CODE ÉTUD.')),
-                        if (!isStudent) SizedBox(width: roleW, child: _headerLabel('RÔLE')),
-                        SizedBox(width: phoneW, child: _headerLabel('TÉLÉPHONE')),
-                        SizedBox(width: createdW, child: _headerLabel('CRÉÉ LE')),
-                        SizedBox(width: actionsW),
-                      ],
-                    ),
-                  ),
+                child: Container(
+                  width: cols.totalWidth,
+                  height: 44,
+                  color: const Color(0xFFF9FAFB),
+                  child: Row(children: headerCells),
                 ),
               ),
               const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
@@ -870,318 +900,374 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         }
 
         return SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: availableWidth),
-          child: DataTable(
-          columnSpacing: 0,
-          horizontalMargin: 0,
-          dataRowMinHeight: 60,
-          dataRowMaxHeight: 64,
-          headingRowHeight: 44,
-          headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
-          headingTextStyle: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: AppColors.textTertiary,
-            fontSize: 11,
-            letterSpacing: 0.5,
-          ),
-          showCheckboxColumn: false,
-          columns: [
-            // Checkbox header
-            DataColumn(
-              label: SizedBox(
-                width: checkboxW,
-                child: Center(
-                  child: SizedBox(
-                    width: 16, height: 16,
-                    child: Checkbox(
-                      value: allPageSelected && pageUsers.isNotEmpty,
-                      tristate: false,
-                      onChanged: (v) {
-                        setState(() {
-                          if (allPageSelected) {
-                            for (final u in pageUsers) _selectedUserIds.remove(u.id);
-                          } else {
-                            for (final u in pageUsers) _selectedUserIds.add(u.id);
-                          }
-                        });
-                      },
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-                      side: BorderSide(color: AppColors.slate300, width: 1.5),
-                      activeColor: const Color(0xFF655DD5),
-                    ),
-                  ),
+          scrollDirection: Axis.vertical,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: cols.totalWidth),
+              child: DataTable(
+                columnSpacing: 0,
+                horizontalMargin: 0,
+                dataRowMinHeight: 60,
+                dataRowMaxHeight: 64,
+                headingRowHeight: 44,
+                headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
+                headingTextStyle: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textTertiary,
+                  fontSize: 11,
+                  letterSpacing: 0.5,
                 ),
-              ),
-            ),
-            DataColumn(label: SizedBox(width: nameW, child: _headerLabel('NOM COMPLET / EMAIL'))),
-            if (isStudent) DataColumn(label: SizedBox(width: genreW, child: _headerLabel('GENRE'))),
-            if (isStudent) DataColumn(label: SizedBox(width: dobW, child: _headerLabel('DATE NAISS.'))),
-            if (isStudent) DataColumn(label: SizedBox(width: natW, child: _headerLabel('NATIONALITÉ'))),
-            if (isStudent) DataColumn(label: SizedBox(width: niveauW, child: _headerLabel('NIVEAU'))),
-            if (isStudent) DataColumn(label: SizedBox(width: classeW, child: _headerLabel('CLASSE'))),
-            if (isStudent) DataColumn(label: SizedBox(width: codeW, child: _headerLabel('CODE ÉTUD.'))),
-            if (!isStudent) DataColumn(label: SizedBox(width: roleW, child: _headerLabel('RÔLE'))),
-            DataColumn(label: SizedBox(width: phoneW, child: _headerLabel('TÉLÉPHONE'))),
-            DataColumn(label: SizedBox(width: createdW, child: _headerLabel('CRÉÉ LE'))),
-            DataColumn(label: SizedBox(width: actionsW, child: Container())),
-          ],
-          rows: pageUsers.map((u) {
-            final isSelected = _selectedUserIds.contains(u.id);
-            return DataRow(
-              color: WidgetStateProperty.resolveWith<Color?>((states) {
-                if (isSelected) return const Color(0xFFF5F3FF).withOpacity(0.4);
-                if (states.contains(WidgetState.hovered)) return const Color(0xFFF9FAFB);
-                return null;
-              }),
-              cells: [
-                // Checkbox
-                DataCell(
-                  SizedBox(
-                    width: checkboxW,
-                    child: Center(
-                      child: SizedBox(
-                        width: 16, height: 16,
-                        child: Checkbox(
-                          value: isSelected,
-                          onChanged: (v) {
-                            setState(() {
-                              if (v == true) {
-                                _selectedUserIds.add(u.id);
-                              } else {
-                                _selectedUserIds.remove(u.id);
-                              }
-                            });
-                          },
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-                          side: BorderSide(color: AppColors.slate300, width: 1.5),
-                          activeColor: const Color(0xFF655DD5),
+                showCheckboxColumn: false,
+                columns: [
+                  for (final cell in headerCells) DataColumn(label: cell),
+                ],
+                rows: pageUsers.map((u) {
+                  final isSelected = _selectedUserIds.contains(u.id);
+                  return DataRow(
+                    color: WidgetStateProperty.resolveWith<Color?>((states) {
+                      if (isSelected) return const Color(0xFFF5F3FF).withOpacity(0.4);
+                      if (states.contains(WidgetState.hovered)) return const Color(0xFFF9FAFB);
+                      return null;
+                    }),
+                    cells: [
+                      // Checkbox
+                      DataCell(
+                        SizedBox(
+                          width: cols.checkboxW,
+                          child: Center(
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: Checkbox(
+                                value: isSelected,
+                                onChanged: (v) {
+                                  setState(() {
+                                    if (v == true) {
+                                      _selectedUserIds.add(u.id);
+                                    } else {
+                                      _selectedUserIds.remove(u.id);
+                                    }
+                                  });
+                                },
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+                                side: BorderSide(color: AppColors.slate300, width: 1.5),
+                                activeColor: const Color(0xFF655DD5),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ),
-                // Name + Email
-                DataCell(
-                  SizedBox(
-                    width: nameW,
-                    child: Row(
-                      children: [
-                        _buildAvatar(u),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
+                      // Name + Email
+                      DataCell(
+                        _cellBox(
+                          cols.nameW,
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      u.fullName,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                        color: u.isActive ? AppColors.textPrimary : AppColors.textTertiary,
-                                      ),
+                              _buildAvatar(u),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            u.fullName,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13,
+                                              color: u.isActive ? AppColors.textPrimary : AppColors.textTertiary,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (!u.isActive) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEF2F2),
+                                              borderRadius: BorderRadius.circular(100),
+                                            ),
+                                            child: const Text(
+                                              'Suspendu',
+                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      u.email,
+                                      style: TextStyle(fontSize: 11, color: AppColors.textTertiary),
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                  if (!u.isActive) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFEF2F2),
-                                        borderRadius: BorderRadius.circular(100),
-                                      ),
-                                      child: const Text(
-                                        'Suspendu',
-                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
-                                      ),
-                                    ),
                                   ],
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                u.email,
-                                style: TextStyle(fontSize: 11, color: AppColors.textTertiary),
-                                overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  onTap: () => _navigateToProfile(context, u),
-                ),
-                // Student-specific columns
-                if (isStudent) ...[
-                  // Genre
-                  DataCell(SizedBox(
-                    width: genreW,
-                    child: Row(
-                      children: [
-                        Icon(
-                          u.gender == 'M' ? Icons.male : u.gender == 'F' ? Icons.female : Icons.remove,
-                          size: 16,
-                          color: u.gender == 'M' ? const Color(0xFF655DD5) : u.gender == 'F' ? const Color(0xFFEC4899) : AppColors.textTertiary,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(child: Text(u.genderDisplay, style: TextStyle(fontSize: 12, color: AppColors.textSecondary), overflow: TextOverflow.ellipsis)),
-                      ],
-                    ),
-                  )),
-                  // Date de naissance
-                  DataCell(SizedBox(
-                    width: dobW,
-                    child: Text(
-                      u.dateOfBirth != null ? DateFormat('d MMM yyyy', 'fr_FR').format(u.dateOfBirth!) : '-',
-                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                    ),
-                  )),
-                  // Nationality
-                  DataCell(SizedBox(
-                    width: natW,
-                    child: Text(
-                      u.nationality ?? '-',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )),
-                  // Niveau
-                   DataCell(SizedBox(
-                    width: niveauW,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF5F3FF),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _formatNiveauDisplay(u),
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Color(0xFF7C3AED)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        onTap: () => _navigateToProfile(context, u),
                       ),
-                    ),
-                  )),
-                  // Classe
-                   DataCell(SizedBox(
-                    width: classeW,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          u.className ?? '-',
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Color(0xFF059669)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  )),
-                  // Student Code
-                  DataCell(SizedBox(
-                    width: codeW,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: InkWell(
-                        onTap: u.studentCode != null
-                            ? () {
-                                Clipboard.setData(ClipboardData(text: u.studentCode!));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Code étudiant copié!'), duration: Duration(seconds: 1)),
-                                );
-                              }
-                            : null,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.slate50,
-                            borderRadius: BorderRadius.circular(6),
+                      // Student-specific columns
+                      if (isStudent) ...[
+                        // Genre
+                        DataCell(
+                          _cellBox(
+                            cols.genreW,
+                            Row(
+                              children: [
+                                Icon(
+                                  u.gender == 'M'
+                                      ? Icons.male
+                                      : u.gender == 'F'
+                                          ? Icons.female
+                                          : Icons.remove,
+                                  size: 16,
+                                  color: u.gender == 'M'
+                                      ? const Color(0xFF655DD5)
+                                      : u.gender == 'F'
+                                          ? const Color(0xFFEC4899)
+                                          : AppColors.textTertiary,
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    u.genderDisplay,
+                                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Text(
-                            u.studentCode ?? '-',
+                        ),
+                        // Date de naissance
+                        DataCell(
+                          _cellBox(
+                            cols.dobW,
+                            Text(
+                              u.dateOfBirth != null
+                                  ? DateFormat('d MMM yyyy', 'fr_FR').format(u.dateOfBirth!)
+                                  : '-',
+                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        // Nationality
+                        DataCell(
+                          _cellBox(
+                            cols.natW,
+                            Text(
+                              u.nationality ?? '-',
+                              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        // Niveau
+                        DataCell(
+                          _cellBox(
+                            cols.niveauW,
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF5F3FF),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _formatNiveauDisplay(u),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF7C3AED),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Classe
+                        DataCell(
+                          _cellBox(
+                            cols.classeW,
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  u.className ?? '-',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF059669),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Student Code
+                        DataCell(
+                          _cellBox(
+                            cols.codeW,
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: InkWell(
+                                onTap: u.studentCode != null
+                                    ? () {
+                                        Clipboard.setData(ClipboardData(text: u.studentCode!));
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            content: Text('Code étudiant copié!'),
+                                            duration: Duration(seconds: 1),
+                                          ),
+                                        );
+                                      }
+                                    : null,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.slate50,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    u.studentCode ?? '-',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'monospace',
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      // Role (staff only)
+                      if (!isStudent)
+                        DataCell(
+                          _cellBox(
+                            cols.roleW,
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: _RoleChip(role: u.role),
+                            ),
+                          ),
+                        ),
+                      // Phone
+                      DataCell(
+                        _cellBox(
+                          cols.phoneW,
+                          Text(
+                            u.phone ?? '-',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               fontFamily: 'monospace',
                               color: AppColors.textSecondary,
                             ),
+                            maxLines: 1,
+                            softWrap: false,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),
-                    ),
-                  )),
-                ],
-                // Role (staff only)
-                if (!isStudent) DataCell(SizedBox(width: roleW, child: _RoleChip(role: u.role))),
-                // Phone
-                DataCell(SizedBox(
-                  width: phoneW,
-                  child: Text(
-                    u.phone ?? '-',
-                    style: TextStyle(fontSize: 11, fontFamily: 'monospace', color: AppColors.textSecondary),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                )),
-                // Created
-                DataCell(SizedBox(
-                  width: createdW,
-                  child: Text(
-                    DateFormat('d MMM yyyy', 'fr_FR').format(u.createdAt),
-                    style: TextStyle(fontSize: 11, color: AppColors.textTertiary),
-                  ),
-                )),
-                // Actions (three dots)
-                DataCell(SizedBox(
-                  width: actionsW,
-                  child: PopupMenuButton<String>(
-                    icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
-                    tooltip: 'Actions',
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    elevation: 8,
-                    offset: const Offset(-160, 40),
-                    onSelected: (action) => _handleRowAction(action, u),
-                    itemBuilder: (ctx) => [
-                      _buildPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
-                      _buildPopupItem('edit', Icons.edit_outlined, 'Modifier', const Color(0xFF655DD5)),
-                      _buildPopupItem('reset_password', Icons.lock_reset_outlined, 'Réinitialiser mot de passe', AppColors.textSecondary),
-                      _buildPopupItem(
-                        'archive',
-                        u.isActive ? Icons.pause_circle_outline_rounded : Icons.check_circle_outline_rounded,
-                        u.isActive ? 'Suspendre' : 'Activer',
-                        u.isActive ? AppColors.warning : AppColors.success,
+                      // Created
+                      DataCell(
+                        _cellBox(
+                          cols.createdW,
+                          Text(
+                            DateFormat('d MMM yyyy', 'fr_FR').format(u.createdAt),
+                            style: TextStyle(fontSize: 11, color: AppColors.textTertiary),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                      const PopupMenuDivider(),
-                      _buildPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
+                      // Actions (three dots)
+                      DataCell(
+                        SizedBox(
+                          width: cols.actionsW,
+                          child: Center(
+                            child: PopupMenuButton<String>(
+                              icon: Icon(Icons.more_horiz, size: 18, color: AppColors.textTertiary),
+                              tooltip: 'Actions',
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              elevation: 8,
+                              offset: const Offset(-160, 40),
+                              onSelected: (action) => _handleRowAction(action, u),
+                              itemBuilder: (ctx) => [
+                                _buildPopupItem('view', Icons.visibility_outlined, 'Voir profil', AppColors.success),
+                                _buildPopupItem('edit', Icons.edit_outlined, 'Modifier', const Color(0xFF655DD5)),
+                                _buildPopupItem('reset_password', Icons.lock_reset_outlined, 'Réinitialiser mot de passe', AppColors.textSecondary),
+                                _buildPopupItem(
+                                  'archive',
+                                  u.isActive ? Icons.pause_circle_outline_rounded : Icons.check_circle_outline_rounded,
+                                  u.isActive ? 'Suspendre' : 'Activer',
+                                  u.isActive ? AppColors.warning : AppColors.success,
+                                ),
+                                const PopupMenuDivider(),
+                                _buildPopupItem('delete', Icons.delete_outline_rounded, 'Supprimer', AppColors.error),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
-                )),
-              ],
-            );
-          }).toList(),
-        ),
-        ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
         );
       },
     );
   }
 
+  Widget _headerBox(double width, String text) {
+    return SizedBox(width: width, child: _headerLabel(text));
+  }
+
+  Widget _cellBox(double width, Widget child) {
+    return SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: child,
+      ),
+    );
+  }
+
   Widget _headerLabel(String text) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Text(
         text,
         style: TextStyle(
@@ -1190,6 +1276,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           color: AppColors.textTertiary,
           letterSpacing: 0.5,
         ),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -1240,88 +1329,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   // ═══════════════════════════════════════════════════
   // PAGINATION
   // ═══════════════════════════════════════════════════
-  Widget _buildPagination(int totalItems) {
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Items per page
-          Text('Afficher par ', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _itemsPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textTertiary),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                items: _perPageOptions.map((v) => DropdownMenuItem(
-                  value: v,
-                  child: Text(v == -1 ? 'All' : '$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                )).toList(),
-                onChanged: (v) => setState(() {
-                  _itemsPerPage = v!;
-                  _currentPage = 1;
-                }),
-              ),
-            ),
-          ),
-          const Spacer(),
-          // Page info
-          Text(
-            'Page $_currentPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const SizedBox(width: 12),
-          // Prev/Next
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_left, size: 18, color: _currentPage > 1 ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: AppColors.border),
-                InkWell(
-                  onTap: _currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(Icons.chevron_right, size: 18, color: _currentPage < totalPages ? AppColors.textSecondary : AppColors.textTertiary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Widget _buildPagination({
+    required PaginatedSlice<UserModel> slice,
+    required int perPage,
+    required ValueChanged<int> onPerPageChanged,
+    required ValueChanged<int> onPageChanged,
+  }) {
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: perPage,
+      perPageOptions: _perPageOptions,
+      onItemsPerPageChanged: onPerPageChanged,
+      onPageChanged: onPageChanged,
     );
   }
 
@@ -1987,42 +2006,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   // HELPERS
   // ═══════════════════════════════════════════════════
   String _formatNiveauDisplay(UserModel user) {
-    if (user.className != null && user.className!.isNotEmpty) {
-      final className = user.className!;
-      if (className.contains('7')) return '7ème';
-      if (className.contains('8')) return '8ème';
-      if (className.contains('9')) return '9ème';
-      if (className.startsWith('1')) return '1ère';
-      if (className.startsWith('2')) return '2ème';
-      if (className.startsWith('3')) return '3ème';
-      if (className.startsWith('4') || className.toLowerCase().contains('bac')) return 'Bac';
-    }
-
-    final niveauShort = getNiveauShortName(user.niveauCode);
-    if (niveauShort.isNotEmpty && niveauShort != user.niveauCode) {
-      if (user.sectionCode != null) {
-        final sectionShort = getSectionShortName(user.sectionCode);
-        return '$niveauShort $sectionShort';
-      }
-      return niveauShort;
-    }
-
-    if (user.niveau != null) {
-      return _shortenNiveau(user.niveau!);
-    }
-
-    return '-';
+    return formatUserNiveauDisplay(
+      niveauCode: user.niveauCode,
+      niveau: user.niveau,
+      className: user.className,
+      sectionCode: user.sectionCode,
+    );
   }
 
   String _shortenNiveau(String niveau) {
-    if (niveau.contains('7ème')) return '7ème';
-    if (niveau.contains('8ème')) return '8ème';
-    if (niveau.contains('9ème')) return '9ème';
-    if (niveau.contains('1ère')) return '1ère S';
-    if (niveau.contains('2ème')) return '2ème S';
-    if (niveau.contains('3ème')) return '3ème S';
-    if (niveau.contains('4ème') || niveau.contains('Bac')) return 'Bac';
-    return niveau.length > 5 ? niveau.substring(0, 5) : niveau;
+    return shortenNiveauLabel(niveau);
   }
 
   void _navigateToProfile(BuildContext context, UserModel u) {
@@ -2040,8 +2033,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   void _showResetPasswordDialog(BuildContext context, UserModel user) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2098,6 +2093,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
+      ),
     );
   }
 
@@ -2105,8 +2101,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     final willSuspend = user.isActive;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -2201,14 +2199,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
   void _confirmDelete(BuildContext context, UserModel u) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2304,6 +2305,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
+      ),
     );
   }
 
@@ -2390,10 +2392,14 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     List<ClassModel> allClasses = usersState.whenOrNull(data: (s) => s.classes) ?? [];
     if (allClasses.isEmpty) {
       try {
-        final freshClasses = await SupabaseConfig.adminClient
+        final currentSchoolId = ref.read(authTenantProvider).schoolId;
+        var q = SupabaseConfig.adminClient
             .from('classes')
-            .select('*, niveaux:niveaux(name, code), sections:sections(name, code)')
-            .order('name');
+            .select('*, niveaux:niveaux(name, code), sections:sections(name, code)');
+        if (currentSchoolId != null && currentSchoolId.isNotEmpty) {
+          q = q.eq('school_id', currentSchoolId);
+        }
+        final freshClasses = await q.order('name');
         if (freshClasses.isNotEmpty) {
           allClasses = freshClasses.map((e) => ClassModel.fromJson(e)).toList();
         }
@@ -2402,9 +2408,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
 
     if (allClasses.isEmpty) {
       if (ctx.mounted) {
-        ScaffoldMessenger.of(ctx).showSnackBar(
-          const SnackBar(content: Text('Aucune classe disponible')),
-        );
+        FeedbackPill.showError(ctx, 'Aucune classe disponible');
       }
       return;
     }
@@ -2516,7 +2520,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             return c.name.toLowerCase().contains(q) || (c.gradeLevelName?.toLowerCase().contains(q) ?? false);
           }).toList();
 
-          return Center(
+          return BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
@@ -2734,14 +2740,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                                         ref.invalidate(usersProvider);
                                         setState(() => _selectedUserIds.clear());
                                         if (mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(content: Text('Classe mise à jour avec succès'), backgroundColor: AppColors.success),
+                                          FeedbackPill.showSuccess(
+                                            context,
+                                            'Classe mise à jour avec succès',
                                           );
                                         }
                                       } catch (e) {
                                         if (mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
+                                          FeedbackPill.showError(
+                                            context,
+                                            UserFriendlyError.format(e),
                                           );
                                         }
                                       }
@@ -2760,7 +2768,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                   ),
                 ),
               ),
-            );
+            ),
+          );
         });
       },
     );
@@ -2770,8 +2779,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     final count = _selectedUserIds.length;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
@@ -2837,16 +2848,15 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                             : (selectedNames.length <= 3
                                 ? selectedNames.map((n) => '"$n"').join(', ')
                                 : '${selectedNames.take(2).map((n) => '"$n"').join(', ')} et ${selectedNames.length - 2} autres'));
-                    Navigator.pop(ctx);
-                    FeedbackPill.showProcessing(context, 'Suppression de $namesStr en cours...');
-                    final notifier = ref.read(usersProvider.notifier);
-                    final result = await notifier.bulkDeleteUsers(selectedList);
-                    final deleted = result['deleted'] ?? 0;
-                    final failed = result['failed'] ?? 0;
                     setState(() {
                       _selectedUserIds.clear();
                       _isSelectionMode = false;
                     });
+                    Navigator.pop(ctx);
+                    final notifier = ref.read(usersProvider.notifier);
+                    final result = await notifier.bulkDeleteUsers(selectedList);
+                    final deleted = result['deleted'] ?? 0;
+                    final failed = result['failed'] ?? 0;
                     if (mounted) {
                       if (failed == 0) {
                         FeedbackPill.showSuccess(context, 'Utilisateur${deleted > 1 ? 's' : ''} $namesStr supprimé${deleted > 1 ? 's' : ''}');
@@ -2899,6 +2909,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ),
         ],
         ),
+      ),
     );
   }
 
@@ -3453,6 +3464,150 @@ class _RoleChip extends StatelessWidget {
           Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 12)),
         ],
       ),
+    );
+  }
+}
+
+/// Computes balanced, non-wrapping column widths for the UsersScreen table so
+/// headers like NATIONALITÉ never wrap and extra width fills the table edge-to-edge.
+class UsersTableColumns {
+  final double checkboxW;
+  final double actionsW;
+  final double nameW;
+  final double genreW;
+  final double dobW;
+  final double natW;
+  final double niveauW;
+  final double classeW;
+  final double codeW;
+  final double roleW;
+  final double phoneW;
+  final double createdW;
+  final double totalWidth;
+
+  const UsersTableColumns._({
+    required this.checkboxW,
+    required this.actionsW,
+    required this.nameW,
+    required this.genreW,
+    required this.dobW,
+    required this.natW,
+    required this.niveauW,
+    required this.classeW,
+    required this.codeW,
+    required this.roleW,
+    required this.phoneW,
+    required this.createdW,
+    required this.totalWidth,
+  });
+
+  factory UsersTableColumns.compute(
+    double availableWidth, {
+    required bool isStudent,
+  }) {
+    const checkboxW = 40.0;
+    const actionsW = 44.0;
+    final usableWidth = availableWidth.isFinite ? availableWidth : 0.0;
+
+    if (!isStudent) {
+      const nameMin = 280.0;
+      const roleMin = 150.0;
+      const phoneMin = 150.0;
+      const createdMin = 120.0;
+      const minTotal =
+          checkboxW + nameMin + roleMin + phoneMin + createdMin + actionsW;
+
+      final totalWidth = usableWidth > minTotal ? usableWidth : minTotal;
+      final extra = totalWidth - minTotal;
+      const weightSum = 8.3;
+      double share(double w) =>
+          ((extra * (w / weightSum)) * 10).floorToDouble() / 10;
+
+      final roleW = roleMin + share(1.6);
+      final phoneW = phoneMin + share(1.5);
+      final createdW = createdMin + share(1.2);
+      final nameW =
+          totalWidth - checkboxW - actionsW - roleW - phoneW - createdW;
+
+      return UsersTableColumns._(
+        checkboxW: checkboxW,
+        actionsW: actionsW,
+        nameW: nameW,
+        genreW: 0,
+        dobW: 0,
+        natW: 0,
+        niveauW: 0,
+        classeW: 0,
+        codeW: 0,
+        roleW: roleW,
+        phoneW: phoneW,
+        createdW: createdW,
+        totalWidth: totalWidth,
+      );
+    }
+
+    const nameMin = 200.0;
+    const genreMin = 88.0;
+    const dobMin = 102.0;
+    const natMin = 116.0;
+    const niveauMin = 96.0;
+    const classeMin = 90.0;
+    const codeMin = 116.0;
+    const phoneMin = 120.0;
+    const createdMin = 96.0;
+
+    const minTotal = checkboxW +
+        nameMin +
+        genreMin +
+        dobMin +
+        natMin +
+        niveauMin +
+        classeMin +
+        codeMin +
+        phoneMin +
+        createdMin +
+        actionsW;
+
+    final totalWidth = usableWidth > minTotal ? usableWidth : minTotal;
+    final extra = totalWidth - minTotal;
+    const weightSum = 10.6;
+    double share(double w) =>
+        ((extra * (w / weightSum)) * 10).floorToDouble() / 10;
+
+    final genreW = genreMin + share(0.6);
+    final dobW = dobMin + share(0.8);
+    final natW = natMin + share(1.2);
+    final niveauW = niveauMin + share(1.0);
+    final classeW = classeMin + share(0.9);
+    final codeW = codeMin + share(1.0);
+    final phoneW = phoneMin + share(1.1);
+    final createdW = createdMin + share(0.8);
+    final nameW = totalWidth -
+        checkboxW -
+        actionsW -
+        genreW -
+        dobW -
+        natW -
+        niveauW -
+        classeW -
+        codeW -
+        phoneW -
+        createdW;
+
+    return UsersTableColumns._(
+      checkboxW: checkboxW,
+      actionsW: actionsW,
+      nameW: nameW,
+      genreW: genreW,
+      dobW: dobW,
+      natW: natW,
+      niveauW: niveauW,
+      classeW: classeW,
+      codeW: codeW,
+      roleW: 0,
+      phoneW: phoneW,
+      createdW: createdW,
+      totalWidth: totalWidth,
     );
   }
 }

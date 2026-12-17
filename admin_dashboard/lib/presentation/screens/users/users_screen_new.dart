@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart' hide Border, TextSpan, BorderStyle;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../../data/models/user_model.dart';
 import '../../providers/users_provider.dart';
 import '../../providers/curriculum_provider.dart';
@@ -44,10 +47,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   final Set<String> _selectedUserIds = {};
   bool _isImporting = false;
 
-  // Pagination state
-  int _currentPage = 1;
-  int _itemsPerPage = 20; // default
+  // Pagination state (independent per tab)
+  int _studentsPage = 1;
+  int _studentsPerPage = 20;
+  int _staffPage = 1;
+  int _staffPerPage = 20;
   static const List<int> _perPageOptions = [10, 20, 50, 100, -1]; // -1 = All
+
+  set _currentPage(int page) {
+    _studentsPage = page;
+    _staffPage = page;
+  }
 
   @override
   void initState() {
@@ -57,7 +67,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
       if (_tabController.indexIsChanging) {
         setState(() {
           _selectedUserIds.clear();
-          _currentPage = 1;
         });
       }
     });
@@ -796,7 +805,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         Positioned.fill(
           child: GestureDetector(
             onTap: () => setState(() => _showFilterDrawer = false),
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: Container(color: Colors.black.withOpacity(0.28)),
+            ),
           ),
         ),
         // Drawer
@@ -942,13 +954,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     var users = state.users.where((u) => u.role == 'student').toList();
     users = _filterAndSort(users);
 
-    // Pagination
-    final totalItems = users.length;
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil().clamp(1, double.infinity).toInt();
-    if (_currentPage > totalPages) _currentPage = totalPages;
-    final paginatedUsers = _itemsPerPage == -1
-        ? users
-        : users.skip((_currentPage - 1) * _itemsPerPage).take(_itemsPerPage).toList();
+    final slice = paginateItems(users, page: _studentsPage, perPage: _studentsPerPage);
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -966,10 +972,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                   Expanded(
                     child: users.isEmpty
                         ? _buildEmptyState('Aucun étudiant trouvé')
-                        : _buildStudentTable(paginatedUsers, users),
+                        : _buildStudentTable(slice.items, users),
                   ),
-                  // Pagination
-                  _buildPagination(totalItems, totalPages),
+                  _buildPagination(
+                    slice: slice,
+                    perPage: _studentsPerPage,
+                    onPerPageChanged: (v) => setState(() {
+                      _studentsPerPage = v;
+                      _studentsPage = 1;
+                    }),
+                    onPageChanged: (p) => setState(() => _studentsPage = p),
+                  ),
                 ],
               ),
             ),
@@ -984,12 +997,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     var users = state.users.where((u) => u.role != 'student' && u.role != 'super_admin').toList();
     users = _filterAndSort(users);
 
-    final totalItems = users.length;
-    final totalPages = _itemsPerPage == -1 ? 1 : (totalItems / _itemsPerPage).ceil().clamp(1, double.infinity).toInt();
-    if (_currentPage > totalPages) _currentPage = totalPages;
-    final paginatedUsers = _itemsPerPage == -1
-        ? users
-        : users.skip((_currentPage - 1) * _itemsPerPage).take(_itemsPerPage).toList();
+    final slice = paginateItems(users, page: _staffPage, perPage: _staffPerPage);
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -1007,9 +1015,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                   Expanded(
                     child: users.isEmpty
                         ? _buildEmptyState('Aucun staff trouvé')
-                        : _buildStaffTable(paginatedUsers, users),
+                        : _buildStaffTable(slice.items, users),
                   ),
-                  _buildPagination(totalItems, totalPages),
+                  _buildPagination(
+                    slice: slice,
+                    perPage: _staffPerPage,
+                    onPerPageChanged: (v) => setState(() {
+                      _staffPerPage = v;
+                      _staffPage = 1;
+                    }),
+                    onPageChanged: (p) => setState(() => _staffPage = p),
+                  ),
                 ],
               ),
             ),
@@ -1020,115 +1036,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   }
 
   // ====================== PAGINATION ======================
-  Widget _buildPagination(int totalItems, int totalPages) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.5))),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppRadius.md),
-          bottomRight: Radius.circular(AppRadius.md),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Text('Afficher par', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-            decoration: BoxDecoration(
-              color: AppColors.slate50,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
-              border: Border.all(color: AppColors.border.withOpacity(0.5)),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _itemsPerPage,
-                isDense: true,
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-                items: _perPageOptions.map((opt) {
-                  return DropdownMenuItem(
-                    value: opt,
-                    child: Text(opt == -1 ? 'Tout' : '$opt'),
-                  );
-                }).toList(),
-                onChanged: (v) => setState(() {
-                  _itemsPerPage = v!;
-                  _currentPage = 1;
-                }),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            '$totalItems résultat${totalItems != 1 ? 's' : ''}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const Spacer(),
-          Text(
-            'Page $_currentPage sur $totalPages',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.xs),
-              border: Border.all(color: AppColors.border.withOpacity(0.5)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(AppRadius.xs),
-                    bottomLeft: Radius.circular(AppRadius.xs),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: _currentPage > 1 ? AppColors.surface : AppColors.slate50,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(AppRadius.xs),
-                        bottomLeft: Radius.circular(AppRadius.xs),
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.chevron_left_rounded,
-                      size: 18,
-                      color: _currentPage > 1 ? AppColors.textSecondary : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-                Container(width: 1, height: 30, color: AppColors.border.withOpacity(0.5)),
-                InkWell(
-                  onTap: _currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  borderRadius: const BorderRadius.only(
-                    topRight: Radius.circular(AppRadius.xs),
-                    bottomRight: Radius.circular(AppRadius.xs),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: _currentPage < totalPages ? AppColors.surface : AppColors.slate50,
-                      borderRadius: const BorderRadius.only(
-                        topRight: Radius.circular(AppRadius.xs),
-                        bottomRight: Radius.circular(AppRadius.xs),
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: _currentPage < totalPages ? AppColors.textSecondary : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Widget _buildPagination({
+    required PaginatedSlice<UserModel> slice,
+    required int perPage,
+    required ValueChanged<int> onPerPageChanged,
+    required ValueChanged<int> onPageChanged,
+  }) {
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: perPage,
+      perPageOptions: _perPageOptions,
+      onItemsPerPageChanged: onPerPageChanged,
+      onPageChanged: onPageChanged,
     );
   }
 
@@ -1873,44 +1792,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
 
   // ====================== NIVEAU FORMATTING ======================
   String _formatNiveauDisplay(UserModel user) {
-    // First, try to derive niveau from class name if available
-    if (user.className != null && user.className!.isNotEmpty) {
-      final className = user.className!;
-      if (className.contains('1ère')) return '1ère';
-      if (className.contains('2ème')) return '2ème';
-      if (className.contains('3ème')) return '3ème';
-      if (className.contains('4ème') || className.toLowerCase().contains('bac')) {
-        return 'Bac';
-      }
-    }
-
-    // Try niveau_code
-    final niveauShort = getNiveauShortName(user.niveauCode);
-    if (niveauShort.isNotEmpty && niveauShort != user.niveauCode) {
-      if (user.sectionCode != null) {
-        final sectionShort = getSectionShortName(user.sectionCode);
-        return '$niveauShort $sectionShort';
-      }
-      return niveauShort;
-    }
-
-    // Fallback to legacy niveau
-    if (user.niveau != null) {
-      return _shortenNiveau(user.niveau!);
-    }
-
-    return '-';
+    return formatUserNiveauDisplay(
+      niveauCode: user.niveauCode,
+      niveau: user.niveau,
+      className: user.className,
+      sectionCode: user.sectionCode,
+    );
   }
 
   String _shortenNiveau(String niveau) {
-    if (niveau.contains('7ème')) return '7ème';
-    if (niveau.contains('8ème')) return '8ème';
-    if (niveau.contains('9ème')) return '9ème';
-    if (niveau.contains('1ère')) return '1ère S';
-    if (niveau.contains('2ème')) return '2ème S';
-    if (niveau.contains('3ème')) return '3ème S';
-    if (niveau.contains('4ème') || niveau.contains('Bac')) return 'Bac';
-    return niveau.length > 5 ? niveau.substring(0, 5) : niveau;
+    return shortenNiveauLabel(niveau);
   }
 
   // ====================== NAVIGATION ======================
@@ -2359,17 +2250,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                           ? selectedNames.map((n) => '"$n"').join(', ')
                           : '${selectedNames.take(2).map((n) => '"$n"').join(', ')} et ${selectedNames.length - 2} autres'));
 
-              // Use bulk delete method - much faster!
+              setState(() {
+                _selectedUserIds.clear();
+              });
+
+              // Use bulk delete method - optimistic UI updates immediately
               final notifier = ref.read(usersProvider.notifier);
               final result = await notifier.bulkDeleteUsers(
                 idsToDelete,
               );
               final deleted = result['deleted'] ?? 0;
               final failed = result['failed'] ?? 0;
-
-              setState(() {
-                _selectedUserIds.clear();
-              });
 
               if (deleted > 0) {
                 ref.read(undoRedoProvider.notifier).recordAction(

@@ -3,8 +3,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
+import '../../core/utils/class_name_helper.dart';
+import '../../core/utils/niveau_helper.dart';
+import '../../core/utils/school_niveaux_scope.dart';
 import '../../data/models/academic_models.dart';
 import '../../data/services/school_data_seeder.dart';
+import 'auth_provider.dart';
+import 'curriculum_provider.dart';
 
 // ==================== STATE ====================
 class GradeLevelsState {
@@ -43,27 +48,26 @@ class GradeLevelsState {
     return result..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
   }
 
-  List<GradeLevelModel> get collegeGrades {
-    var result = gradeLevels.where((g) => g.levelType == 'college').toList();
+  List<GradeLevelModel> _filteredByType(String levelType) {
+    var result = gradeLevels.where((g) => g.levelType == levelType).toList();
     if (searchQuery.isNotEmpty) {
       final q = searchQuery.toLowerCase();
-      result = result.where((g) =>
-        g.name.toLowerCase().contains(q) ||
-        g.code.toLowerCase().contains(q)).toList();
+      result = result
+          .where(
+            (g) =>
+                g.name.toLowerCase().contains(q) ||
+                g.code.toLowerCase().contains(q),
+          )
+          .toList();
     }
     return result..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
   }
 
-  List<GradeLevelModel> get secondaireGrades {
-    var result = gradeLevels.where((g) => g.levelType == 'secondaire').toList();
-    if (searchQuery.isNotEmpty) {
-      final q = searchQuery.toLowerCase();
-      result = result.where((g) =>
-        g.name.toLowerCase().contains(q) ||
-        g.code.toLowerCase().contains(q)).toList();
-    }
-    return result..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
-  }
+  List<GradeLevelModel> get primaireGrades => _filteredByType('primaire');
+
+  List<GradeLevelModel> get collegeGrades => _filteredByType('college');
+
+  List<GradeLevelModel> get secondaireGrades => _filteredByType('secondaire');
 
   List<SectionModel> get filteredSections {
     if (searchQuery.isEmpty) return sections;
@@ -111,7 +115,13 @@ final gradeLevelsProvider =
 
 class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
   @override
-  Future<GradeLevelsState> build() async => _load();
+  Future<GradeLevelsState> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return GradeLevelsState();
+    }
+    return _load();
+  }
 
   Future<String?> _getSchoolId(dynamic supabase) {
     return SchoolContext.resolveSchoolIdNullable(SupabaseConfig.client, ref);
@@ -137,6 +147,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       }
     }
 
+    final signalFuture = SchoolNiveauxScope.loadSignal(supabase, schoolId);
     final results = await Future.wait<List<dynamic>>([
       safeList(
         supabase
@@ -181,19 +192,48 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
             .order('display_order'),
         'sections',
       ),
-      safeList(
-        supabase
-            .from('exam_types')
-            .select()
-            .eq('is_active', true)
-            .order('name'),
-        'exam_types',
-      ),
+      if (schoolId != null)
+        safeList(
+          supabase
+              .from('exam_types')
+              .select()
+              .eq('school_id', schoolId)
+              .eq('is_active', true)
+              .order('name'),
+          'exam_types',
+        )
+      else
+        safeList(
+          supabase
+              .from('exam_types')
+              .select()
+              .eq('is_active', true)
+              .order('name'),
+          'exam_types',
+        ),
     ]);
+    final signal = await signalFuture;
 
-    final gradesResp = results[0]
+    final rawGrades = results[0]
         .map((g) => Map<String, dynamic>.from(g as Map))
         .toList();
+    final gradesResp = rawGrades.where((g) {
+      final id = g['id']?.toString() ?? '';
+      final code = g['code']?.toString().trim().toUpperCase() ?? '';
+      if (signal.hiddenIds.contains(id)) return false;
+      if (code.isNotEmpty && signal.hiddenCodes.contains(code)) return false;
+      return isCanonicalNiveauCode(code) || signal.usedNiveauIds.contains(id);
+    }).toList()
+      ..sort((a, b) {
+        final aKey = (a['code'] ?? a['name'] ?? '').toString();
+        final bKey = (b['code'] ?? b['name'] ?? '').toString();
+        final cmp = getNiveauSortOrder(aKey).compareTo(getNiveauSortOrder(bKey));
+        if (cmp != 0) return cmp;
+        final aOrd = (a['display_order'] as num?)?.toInt() ?? 999;
+        final bOrd = (b['display_order'] as num?)?.toInt() ?? 999;
+        return aOrd.compareTo(bOrd);
+      });
+
     final schoolClasses = results[1]
         .map((c) => Map<String, dynamic>.from(c as Map))
         .toList();
@@ -256,31 +296,202 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
   }
 
   // ==================== GRADE LEVEL CRUD ====================
-  Future<void> addGradeLevel(GradeLevelModel grade) async {
-    await SupabaseConfig.adminClient.from('niveaux').insert(grade.toJson());
-    ref.invalidateSelf();
+  Future<void> _syncNiveauSections(
+    dynamic admin,
+    String niveauId,
+    List<String> sectionIds,
+  ) async {
+    await admin.from('niveau_sections').delete().eq('niveau_id', niveauId);
+    if (sectionIds.isEmpty) return;
+    await admin.from('niveau_sections').insert(
+          sectionIds
+              .toSet()
+              .map(
+                (sid) => {
+                  'niveau_id': niveauId,
+                  'section_id': sid,
+                  'is_active': true,
+                },
+              )
+              .toList(),
+        );
   }
 
-  Future<void> updateGradeLevel(String id, GradeLevelModel grade) async {
-    await SupabaseConfig.adminClient
-        .from('niveaux')
-        .update(grade.toJson())
-        .eq('id', id);
-    ref.invalidateSelf();
+  Future<String> _upsertGradeLevelRecord(
+    dynamic admin,
+    GradeLevelModel grade, {
+    String? explicitId,
+    List<String>? sectionIds,
+  }) async {
+    final payload = grade.toJson();
+    String? targetId = explicitId;
+
+    if (targetId == null || targetId.isEmpty) {
+      final existing = await admin
+          .from('niveaux')
+          .select('id')
+          .eq('code', grade.code)
+          .maybeSingle();
+      if (existing != null) {
+        targetId = existing['id']?.toString();
+      }
+    }
+
+    late final Map<String, dynamic> row;
+    if (targetId != null && targetId.isNotEmpty) {
+      row = await admin
+          .from('niveaux')
+          .update(payload)
+          .eq('id', targetId)
+          .select('id')
+          .single();
+    } else {
+      row = await admin
+          .from('niveaux')
+          .insert(payload)
+          .select('id')
+          .single();
+    }
+
+    final savedId = row['id'].toString();
+    final schoolId = await _getSchoolId(admin);
+    await SchoolNiveauxScope.recordAddedNiveau(
+      schoolId,
+      id: savedId,
+      code: grade.code,
+    );
+    if (sectionIds != null) {
+      await _syncNiveauSections(
+        admin,
+        savedId,
+        grade.hasSections ? sectionIds : const [],
+      );
+    }
+    return savedId;
   }
 
-  Future<void> deleteGradeLevel(String id) async {
+  Future<void> addGradeLevel(
+    GradeLevelModel grade, {
+    List<String>? sectionIds,
+  }) async {
+    final previous = state.value;
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+    final optimisticGrade = GradeLevelModel(
+      id: grade.id.isNotEmpty ? grade.id : tempId,
+      name: grade.name,
+      code: grade.code,
+      levelType: grade.levelType,
+      hasSections: grade.hasSections,
+      orderIndex: grade.orderIndex,
+      description: grade.description,
+      isActive: true,
+    );
+    state.whenData((s) {
+      final existsIdx = s.gradeLevels.indexWhere((g) => g.code == grade.code);
+      final updated = [...s.gradeLevels];
+      if (existsIdx >= 0) {
+        updated[existsIdx] = optimisticGrade;
+      } else {
+        updated.add(optimisticGrade);
+      }
+      state = AsyncData(s.copyWith(gradeLevels: updated));
+    });
+    try {
+      final savedId = await _upsertGradeLevelRecord(
+        SupabaseConfig.adminClient,
+        grade,
+        sectionIds: sectionIds,
+      );
+      ref.invalidate(curriculumProvider);
+      final fresh = await _load();
+      state = AsyncData(fresh);
+      if (savedId.isEmpty) {
+        // unreachable; keeps savedId referenced cleanly
+      }
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
+  }
+
+  Future<void> updateGradeLevel(
+    String id,
+    GradeLevelModel grade, {
+    List<String>? sectionIds,
+  }) async {
     final previous = state.value;
     state.whenData((s) {
-      final updated = s.gradeLevels.where((g) => g.id != id).toList();
+      final updated = s.gradeLevels
+          .map((g) => g.id == id ? grade : g)
+          .toList();
+      state = AsyncData(s.copyWith(gradeLevels: updated));
+    });
+    try {
+      await _upsertGradeLevelRecord(
+        SupabaseConfig.adminClient,
+        grade,
+        explicitId: id,
+        sectionIds: sectionIds,
+      );
+      ref.invalidate(curriculumProvider);
+      state = AsyncData(await _load());
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
+  }
+
+  Future<void> ensureCyclePresets(
+    String levelType, {
+    List<String> allSectionIds = const [],
+  }) async {
+    final admin = SupabaseConfig.adminClient;
+    for (final preset in EducationCyclePresets.forLevelType(levelType)) {
+      final grade = GradeLevelModel(
+        id: '',
+        name: preset.name,
+        code: preset.code,
+        levelType: preset.levelType,
+        hasSections: preset.hasSections,
+        orderIndex: preset.orderIndex,
+        isActive: true,
+      );
+      await _upsertGradeLevelRecord(
+        admin,
+        grade,
+        sectionIds: preset.hasSections ? allSectionIds : const [],
+      );
+    }
+    ref.invalidate(curriculumProvider);
+    state = AsyncData(await _load());
+  }
+
+  Future<void> deleteGradeLevel(String id) => deleteGradeLevels([id]);
+
+  /// Per-school deletion of one or more grade levels without mutating the
+  /// shared global `public.niveaux` table for other tenant schools.
+  Future<void> deleteGradeLevels(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final previous = state.value;
+    final idSet = ids.toSet();
+    final targetGrades =
+        previous?.gradeLevels.where((g) => idSet.contains(g.id)).toList() ?? const <GradeLevelModel>[];
+    final codes = targetGrades.map((g) => g.code).where((c) => c.isNotEmpty).toList();
+
+    state.whenData((s) {
+      final updated = s.gradeLevels.where((g) => !idSet.contains(g.id)).toList();
       state = AsyncData(s.copyWith(gradeLevels: updated));
     });
 
     try {
-      await SupabaseConfig.adminClient
-          .from('niveaux')
-          .update({'is_active': false})
-          .eq('id', id);
+      final admin = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(admin);
+      await SchoolNiveauxScope.hideNiveaux(
+        schoolId,
+        ids: ids,
+        codes: codes,
+      );
+      ref.invalidate(curriculumProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -289,8 +500,35 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
 
   // ==================== SECTION CRUD ====================
   Future<void> addSection(SectionModel section) async {
-    await SupabaseConfig.adminClient.from('sections').insert(section.toJson());
-    ref.invalidateSelf();
+    final previous = state.value;
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+    final optimistic = SectionModel(
+      id: section.id.isNotEmpty ? section.id : tempId,
+      name: section.name,
+      code: section.code,
+      description: section.description,
+      isActive: true,
+    );
+    state.whenData((s) {
+      state = AsyncData(s.copyWith(sections: [...s.sections, optimistic]));
+    });
+    try {
+      final row = await SupabaseConfig.adminClient
+          .from('sections')
+          .insert(section.toJson())
+          .select()
+          .single();
+      final saved = SectionModel.fromJson(Map<String, dynamic>.from(row));
+      state.whenData((s) {
+        final updated = s.sections
+            .map((sec) => sec.id == optimistic.id ? saved : sec)
+            .toList();
+        state = AsyncData(s.copyWith(sections: updated));
+      });
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
   }
 
   Future<void> updateSection(String id, SectionModel section) async {
@@ -311,10 +549,14 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     }
   }
 
-  Future<void> deleteSection(String id) async {
+  Future<void> deleteSection(String id) => deleteSections([id]);
+
+  Future<void> deleteSections(List<String> ids) async {
+    if (ids.isEmpty) return;
     final previous = state.value;
+    final idSet = ids.toSet();
     state.whenData((s) {
-      final updated = s.sections.where((sec) => sec.id != id).toList();
+      final updated = s.sections.where((sec) => !idSet.contains(sec.id)).toList();
       state = AsyncData(s.copyWith(sections: updated));
     });
 
@@ -322,7 +564,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       await SupabaseConfig.adminClient
           .from('sections')
           .update({'is_active': false})
-          .eq('id', id);
+          .inFilter('id', ids);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -335,7 +577,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       'niveau_id': gradeId,
       'section_id': sectionId,
     });
-    ref.invalidateSelf();
+    state = AsyncData(await _load());
   }
 
   Future<void> removeSectionFromGrade(String gradeId, String sectionId) async {
@@ -365,8 +607,36 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
 
   // ==================== EXAM TYPE CRUD ====================
   Future<void> addExamType(ExamTypeModel examType) async {
-    await SupabaseConfig.adminClient.from('exam_types').insert(examType.toJson());
-    ref.invalidateSelf();
+    final previous = state.value;
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+    final optimistic = ExamTypeModel(
+      id: examType.id.isNotEmpty ? examType.id : tempId,
+      name: examType.name,
+      code: examType.code,
+      description: examType.description,
+      isActive: true,
+    );
+    state.whenData((s) {
+      state = AsyncData(s.copyWith(examTypes: [...s.examTypes, optimistic]));
+    });
+    try {
+      final admin = SupabaseConfig.adminClient;
+      final payload = examType.toJson();
+      if (payload['school_id'] == null || payload['school_id'].toString().isEmpty) {
+        payload['school_id'] = await _getSchoolId(admin);
+      }
+      final row = await admin.from('exam_types').insert(payload).select().single();
+      final saved = ExamTypeModel.fromJson(Map<String, dynamic>.from(row));
+      state.whenData((s) {
+        final updated = s.examTypes
+            .map((e) => e.id == optimistic.id ? saved : e)
+            .toList();
+        state = AsyncData(s.copyWith(examTypes: updated));
+      });
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
   }
 
   Future<void> updateExamType(String id, ExamTypeModel examType) async {
@@ -387,10 +657,14 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     }
   }
 
-  Future<void> deleteExamType(String id) async {
+  Future<void> deleteExamType(String id) => deleteExamTypes([id]);
+
+  Future<void> deleteExamTypes(List<String> ids) async {
+    if (ids.isEmpty) return;
     final previous = state.value;
+    final idSet = ids.toSet();
     state.whenData((s) {
-      final updated = s.examTypes.where((e) => e.id != id).toList();
+      final updated = s.examTypes.where((e) => !idSet.contains(e.id)).toList();
       state = AsyncData(s.copyWith(examTypes: updated));
     });
 
@@ -398,7 +672,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       await SupabaseConfig.adminClient
           .from('exam_types')
           .update({'is_active': false})
-          .eq('id', id);
+          .inFilter('id', ids);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -411,26 +685,93 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     required String gradeLevelId,
     String? sectionId,
   }) async {
-    final supabase = SupabaseConfig.adminClient;
-    final schoolId = await _getSchoolId(supabase);
-    if (schoolId == null) throw Exception('Établissement introuvable');
-
-    await supabase.from('classes').insert({
-      'school_id': schoolId,
-      'name': name,
-      'niveau_id': gradeLevelId,
-      'section_id': sectionId,
+    final previous = state.value;
+    final trimmedName = name.trim();
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+    state.whenData((s) {
+      final updatedGrades = s.gradeLevels.map((g) {
+        if (g.id != gradeLevelId) return g;
+        final secName = s.sections
+            .where((sec) => sec.id == sectionId)
+            .map((sec) => sec.name)
+            .firstOrNull;
+        final optimisticClass = ClassSummary(
+          id: tempId,
+          name: trimmedName,
+          sectionId: sectionId,
+          sectionName: secName,
+        );
+        return g.copyWith(classes: [...g.classes, optimisticClass]);
+      }).toList();
+      state = AsyncData(s.copyWith(gradeLevels: updatedGrades));
     });
-    ref.invalidateSelf();
+    try {
+      final supabase = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(supabase);
+      if (schoolId == null) throw Exception('Établissement introuvable');
+
+      await ClassNameHelper.ensureUniqueInSchool(
+        supabase,
+        schoolId: schoolId,
+        name: trimmedName,
+      );
+
+      await supabase.from('classes').insert({
+        'school_id': schoolId,
+        'name': trimmedName,
+        'niveau_id': gradeLevelId,
+        'section_id': sectionId,
+      });
+      ref.invalidate(curriculumProvider);
+      state = AsyncData(await _load());
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
   }
 
   Future<void> updateClass(String id, {String? name, String? sectionId}) async {
-    final data = <String, dynamic>{};
-    if (name != null) data['name'] = name;
-    if (sectionId != null) data['section_id'] = sectionId;
+    final previous = state.value;
+    final trimmedName = name?.trim();
+    state.whenData((s) {
+      final updatedGrades = s.gradeLevels.map((g) {
+        final updatedClasses = g.classes.map((c) {
+          if (c.id != id) return c;
+          return ClassSummary(
+            id: c.id,
+            name: trimmedName ?? c.name,
+            sectionId: sectionId ?? c.sectionId,
+            sectionName: c.sectionName,
+            studentCount: c.studentCount,
+          );
+        }).toList();
+        return g.copyWith(classes: updatedClasses);
+      }).toList();
+      state = AsyncData(s.copyWith(gradeLevels: updatedGrades));
+    });
+    try {
+      final admin = SupabaseConfig.adminClient;
+      final data = <String, dynamic>{};
+      if (trimmedName != null) {
+        final schoolId = await _getSchoolId(admin);
+        if (schoolId != null && trimmedName.isNotEmpty) {
+          await ClassNameHelper.ensureUniqueInSchool(
+            admin,
+            schoolId: schoolId,
+            name: trimmedName,
+            excludeClassId: id,
+          );
+        }
+        data['name'] = trimmedName;
+      }
+      if (sectionId != null) data['section_id'] = sectionId;
 
-    await SupabaseConfig.adminClient.from('classes').update(data).eq('id', id);
-    ref.invalidateSelf();
+      await admin.from('classes').update(data).eq('id', id);
+      state = AsyncData(await _load());
+    } catch (e) {
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
   }
 
   Future<void> deleteClass(String id) async {
@@ -445,6 +786,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
 
     try {
       await SupabaseConfig.adminClient.from('classes').delete().eq('id', id);
+      ref.invalidate(curriculumProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

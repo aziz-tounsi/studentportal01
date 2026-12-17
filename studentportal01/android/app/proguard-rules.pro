@@ -5,7 +5,7 @@
 -keep class io.flutter.view.** { *; }
 -keep class io.flutter.** { *; }
 -keep class io.flutter.plugins.** { *; }
--keep class com.studentportal.student_portal.** { *; }
+-keep class com.talim.education.** { *; }
 
 # Keep Gson models used by flutter_local_notifications scheduled payload serialization
 -keep class com.dexterous.** { *; }

@@ -854,7 +854,7 @@ class _StudentProfileScreenState extends ConsumerState<StudentProfileScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Mot de passe initial',
+                                          'Mot de passe',
                                           style: TextStyle(
                                             color: AppColors.textOnPrimary.withOpacity(
                                               0.7,

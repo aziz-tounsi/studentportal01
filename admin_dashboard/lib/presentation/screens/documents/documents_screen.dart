@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:html' as html;
 import 'dart:typed_data';
+import 'dart:ui';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../../data/models/class_model.dart';
 import '../../../data/models/academic_models.dart';
 import '../../../data/models/user_model.dart';
@@ -333,8 +335,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   void _confirmDeleteSingle(Document d) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -440,6 +444,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -447,8 +452,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     if (_selectedIds.isEmpty) return;
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -502,35 +509,28 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   height: 40,
                   child: ElevatedButton.icon(
                     onPressed: () async {
+                      final ids = _selectedIds.toList();
+                      final count = ids.length;
+                      setState(() => _selectedIds.clear());
                       Navigator.pop(ctx);
-                      final count = _selectedIds.length;
                       try {
                         await ref
                             .read(documentsProvider.notifier)
-                            .bulkDelete(_selectedIds.toList());
-                        setState(() => _selectedIds.clear());
+                            .bulkDelete(ids);
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                '$count documents supprimés avec succès',
-                              ),
-                              backgroundColor: AppColors.success,
-                            ),
+                          FeedbackPill.showSuccess(
+                            context,
+                            '$count documents supprimés avec succès',
                           );
                         }
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                UserFriendlyError.format(
-                                  e,
-                                  fallback:
-                                      'Unable to delete the selected documents right now. Please try again.',
-                                ),
-                              ),
-                              backgroundColor: AppColors.error,
+                          FeedbackPill.showError(
+                            context,
+                            UserFriendlyError.format(
+                              e,
+                              fallback:
+                                  'Unable to delete the selected documents right now. Please try again.',
                             ),
                           );
                         }
@@ -556,6 +556,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -569,7 +570,9 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       context: context,
       barrierColor: Colors.black.withOpacity(0.42),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
+        builder: (ctx, setModalState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          child: AlertDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -719,6 +722,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               ),
             ],
           ),
+        ),
       ),
     );
   }
@@ -726,8 +730,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   void _showAddOrEditModal({Document? editDoc}) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => _DocumentFormDialog(editDoc: editDoc),
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: _DocumentFormDialog(editDoc: editDoc),
+      ),
     );
   }
 
@@ -1287,17 +1294,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
 
     // Pagination slice supporting _rowsPerPage == -1 ("All")
     final totalFiltered = filtered.length;
-    final totalPages =
-        _rowsPerPage == -1 ? 1 : (totalFiltered / _rowsPerPage).ceil();
-    if (_currentPage > totalPages && totalPages > 0) _currentPage = totalPages;
-    final startIndex =
-        _rowsPerPage == -1 ? 0 : (_currentPage - 1) * _rowsPerPage;
-    final endIndex = _rowsPerPage == -1
-        ? totalFiltered
-        : (startIndex + _rowsPerPage).clamp(0, totalFiltered);
-    final paginatedDocs = (startIndex < totalFiltered)
-        ? filtered.sublist(startIndex, endIndex)
-        : <Document>[];
+    final paginatedDocs = paginateItems(
+      filtered,
+      page: _currentPage,
+      perPage: _rowsPerPage,
+    ).items;
 
     return Column(
       children: [
@@ -2334,135 +2335,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   // PAGINATION FOOTER (EXACT CLONE OF USER PAGE)
   // ─────────────────────────────────────────────────────────────
   Widget _buildPaginationFooter(int totalItems) {
-    final totalPages =
-        _rowsPerPage == -1 ? 1 : (totalItems / _rowsPerPage).ceil();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFB),
-        border: Border(
-          top: BorderSide(color: AppColors.border.withOpacity(0.3)),
-        ),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(8),
-          bottomRight: Radius.circular(8),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Items per page
-          const Text(
-            'Afficher par ',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _rowsPerPage,
-                isDense: true,
-                borderRadius: BorderRadius.circular(10),
-                dropdownColor: Colors.white,
-                elevation: 4,
-                menuMaxHeight: 200,
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 14,
-                  color: AppColors.textTertiary,
-                ),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-                items: const [10, 20, 50, -1]
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text(
-                          v == -1 ? 'All' : '$v',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      _rowsPerPage = v;
-                      _currentPage = 1;
-                    });
-                  }
-                },
-              ),
-            ),
-          ),
-          const Spacer(),
-          // Page info
-          Text(
-            'Page $_currentPage sur ${totalPages == 0 ? 1 : totalPages}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
-          ),
-          const SizedBox(width: 12),
-          // Prev/Next
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: _currentPage > 1
-                      ? () => setState(() => _currentPage--)
-                      : null,
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.chevron_left,
-                      size: 18,
-                      color: _currentPage > 1
-                          ? AppColors.textSecondary
-                          : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-                Container(width: 1, height: 24, color: AppColors.border),
-                InkWell(
-                  onTap: _currentPage < totalPages
-                      ? () => setState(() => _currentPage++)
-                      : null,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: _currentPage < totalPages
-                          ? AppColors.textSecondary
-                          : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final slice = paginateCount(totalItems, page: _currentPage, perPage: _rowsPerPage);
+    return AdminPaginationBar(
+      slice: slice,
+      itemsPerPage: _rowsPerPage,
+      perPageOptions: const [10, 20, 50, -1],
+      onItemsPerPageChanged: (v) => setState(() {
+        _rowsPerPage = v;
+        _currentPage = 1;
+      }),
+      onPageChanged: (p) => setState(() => _currentPage = p),
     );
   }
 
@@ -2509,7 +2391,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Blurred Backdrop
           GestureDetector(
             onTap: () => setState(() => _showFilterDrawer = false),
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+              child: Container(color: Colors.black.withOpacity(0.2)),
+            ),
           ),
 
           // Slide-over Drawer Panel
@@ -3005,7 +2890,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           // Blurred Backdrop
           GestureDetector(
             onTap: () => setState(() => _selectedDocForDetail = null),
-            child: Container(color: Colors.black.withOpacity(0.40)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+              child: Container(color: Colors.black.withOpacity(0.2)),
+            ),
           ),
 
           // Drawer Panel

@@ -220,9 +220,16 @@ class _AnnouncementComposerDialogState
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
     if (_scope == AnnouncementScope.classScope && _selectedClassId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez sélectionner une classe')),
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Veuillez sélectionner une classe'),
+          backgroundColor: AppColors.warning,
+        ),
       );
       return;
     }
@@ -343,22 +350,24 @@ class _AnnouncementComposerDialogState
       }
 
       if (mounted) {
-        Navigator.of(context).pop();
+        navigator.pop();
         widget.onSaved(savedAnnouncement);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              UserFriendlyError.format(
-                e,
-                fallback: 'Unable to save this announcement right now. Please try again.',
-              ),
+      if (mounted && navigator.canPop()) {
+        navigator.pop();
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            UserFriendlyError.format(
+              e,
+              fallback: 'Unable to save this announcement right now. Please try again.',
             ),
           ),
-        );
-      }
+          backgroundColor: AppColors.error,
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);

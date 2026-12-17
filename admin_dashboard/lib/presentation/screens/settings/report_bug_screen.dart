@@ -21,18 +21,82 @@ final adminMyBugReportsProvider =
   if (userId == null || userId.isEmpty) return [];
 
   final supabase = Supabase.instance.client;
+  final List<Map<String, dynamic>> combined = [];
+  final Set<String> migratedSuggestionIds = {};
+
   try {
     final resp = await supabase
         .from('bug_reports')
-        .select('id, title, description, category, attachment_urls, status, created_at')
+        .select(
+          'id, title, description, category, attachment_urls, status, created_at, source_suggestion_id',
+        )
         .eq('user_id', userId)
         .order('created_at', ascending: false)
-        .limit(10);
-    return List<Map<String, dynamic>>.from(resp as List);
+        .limit(15);
+    for (final row in (resp as List)) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final srcId = map['source_suggestion_id']?.toString();
+      if (srcId != null && srcId.isNotEmpty) {
+        migratedSuggestionIds.add(srcId);
+      }
+      combined.add(map);
+    }
   } catch (e) {
-    debugPrint('adminMyBugReportsProvider fallback note: $e');
-    return [];
+    debugPrint('adminMyBugReportsProvider bug_reports note: $e');
   }
+
+  try {
+    final suggResp = await supabase
+        .from('suggestions')
+        .select(
+          'id, subject, title, message, body, status, attachment_url, created_at',
+        )
+        .eq('student_id', userId)
+        .or('suggestion_type.eq.bug_report,suggestion_type.eq.bug')
+        .order('created_at', ascending: false)
+        .limit(15);
+    for (final row in (suggResp as List)) {
+      final s = Map<String, dynamic>.from(row as Map);
+      final sid = s['id']?.toString() ?? '';
+      if (sid.isEmpty || migratedSuggestionIds.contains(sid)) continue;
+      final singleUrl = s['attachment_url']?.toString().trim() ?? '';
+      final rawStatus = (s['status'] ?? 'sent').toString().toLowerCase();
+      final mappedStatus = switch (rawStatus) {
+        'replied' => 'resolved',
+        'read' => 'in_progress',
+        'sent' => 'open',
+        _ => rawStatus,
+      };
+      final rawDesc = (s['body']?.toString().trim().isNotEmpty == true)
+          ? s['body'].toString()
+          : (s['message']?.toString() ?? '');
+      combined.add({
+        'id': sid,
+        'title': (s['title']?.toString().trim().isNotEmpty == true)
+            ? s['title'].toString()
+            : (s['subject']?.toString() ?? 'Signalement'),
+        'description': rawDesc,
+        'category': rawDesc.toLowerCase().contains('visuel')
+            ? 'visual'
+            : rawDesc.toLowerCase().contains('crash')
+                ? 'crash'
+                : 'functional',
+        'attachment_urls':
+            singleUrl.isNotEmpty ? <String>[singleUrl] : <String>[],
+        'status': mappedStatus,
+        'created_at': s['created_at'],
+      });
+    }
+  } catch (e) {
+    debugPrint('adminMyBugReportsProvider suggestions note: $e');
+  }
+
+  combined.sort((a, b) {
+    final da = (a['created_at'] ?? '').toString();
+    final db = (b['created_at'] ?? '').toString();
+    return db.compareTo(da);
+  });
+  return combined.take(15).toList();
 });
 
 class ReportBugScreen extends ConsumerStatefulWidget {
@@ -308,7 +372,7 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
 
       if (!savedToBugReports) {
         final fullDesc = '[BUG REPORT ADMIN - ${catObj.label}]\n$desc';
-        await supabase.from('suggestions').insert({
+        final suggPayload = {
           'student_id': user?.id,
           'school_id': user?.schoolId,
           'subject': title,
@@ -318,10 +382,35 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
           'suggestion_type': 'bug_report',
           'status': 'sent',
           'has_attachment': uploadedUrls.isNotEmpty,
+          if (uploadedUrls.isNotEmpty) 'attachment_url': uploadedUrls.first,
           'student_name': user?.fullName ?? 'Administrateur',
           'student_code': 'ADMIN • $roleLabel',
           'created_at': DateTime.now().toIso8601String(),
-        });
+        };
+        if (uploadedUrls.isEmpty) {
+          await supabase.from('suggestions').insert(suggPayload);
+        } else {
+          final inserted = await supabase
+              .from('suggestions')
+              .insert(suggPayload)
+              .select('id')
+              .maybeSingle();
+          final suggestionId = inserted?['id']?.toString();
+          if (suggestionId != null) {
+            for (int i = 0; i < uploadedUrls.length; i++) {
+              final file = _attachments.length > i ? _attachments[i] : null;
+              try {
+                await supabase.from('suggestion_attachments').insert({
+                  'suggestion_id': suggestionId,
+                  'file_url': uploadedUrls[i],
+                  'file_name': file?.name ?? 'fichier_${i + 1}',
+                  'file_type': _mimeTypeForExt(file?.extension),
+                  'file_size': file?.size ?? 0,
+                });
+              } catch (_) {}
+            }
+          }
+        }
       }
 
       if (!mounted) return;

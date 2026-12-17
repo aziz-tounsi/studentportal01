@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "admin_dashboard" "\0"
+            VALUE "CompanyName", "Talim" "\0"
+            VALUE "FileDescription", "Talim - Administration Dashboard" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "admin_dashboard" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "admin_dashboard.exe" "\0"
-            VALUE "ProductName", "admin_dashboard" "\0"
+            VALUE "InternalName", "Talim" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Talim. All rights reserved." "\0"
+            VALUE "OriginalFilename", "TalimAdmin.exe" "\0"
+            VALUE "ProductName", "Talim" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

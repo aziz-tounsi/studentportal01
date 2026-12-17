@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Conditions d'utilisation / Terms of Use — Talim</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1d1d1f;
+      --secondary: #424245;
+      --muted: #6e6e73;
+      --border: #d2d2d7;
+      --surface: #f5f5f7;
+      --link: #0066cc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.62;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .nav-inner {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    .nav-divider { color: var(--border); }
+    .nav-sub {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+    }
+    .nav-sub:hover { color: var(--text); }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .lang-switch svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .lang-btn {
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 1.5px solid transparent;
+    }
+    .lang-btn[aria-pressed="true"] {
+      color: var(--text);
+      font-weight: 600;
+      border-bottom-color: var(--text);
+    }
+    .lang-sep { color: var(--border); user-select: none; }
+    main {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    .doc-kicker {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 36px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.14;
+    }
+    .doc-meta { margin: 0 0 28px; font-size: 14px; color: var(--muted); }
+    .intro {
+      font-size: 17px;
+      color: var(--secondary);
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      margin: 0 0 28px;
+    }
+    section.policy-section {
+      padding: 22px 0;
+      border-top: 1px solid var(--border);
+    }
+    section.policy-section:first-of-type { border-top: none; padding-top: 0; }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    p, li { font-size: 15.5px; color: var(--secondary); }
+    ul { margin: 8px 0 12px; padding-left: 20px; }
+    [dir="rtl"] ul { padding-left: 0; padding-right: 20px; }
+    li { margin-bottom: 8px; }
+    strong { color: var(--text); font-weight: 600; }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 22px 24px 44px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
+    @media (max-width: 600px) { h1 { font-size: 29px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="brand" href="/">Talim</a>
+        <span class="nav-divider">/</span>
+        <a class="nav-sub" href="/privacy">Privacy Policy</a>
+        <span class="nav-divider">/</span>
+        <a class="nav-sub" href="/account-deletion">Account Deletion</a>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language selector">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+        <button type="button" class="lang-btn" data-lang="fr" aria-pressed="true">Français</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+        <span class="lang-sep">|</span>
+        <button type="button" class="lang-btn" data-lang="ar" aria-pressed="false">العربية</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <article data-lang-block="fr">
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Conditions d'utilisation de Talim</h1>
+      <p class="doc-meta">Mise à jour le 16 décembre 2026</p>
+      <p class="intro">
+        Les présentes conditions d'utilisation régissent l'accès et l'usage de l'application mobile Talim (<code>com.talim.education</code>), éditée par Aziz Tounsi pour le suivi de la vie scolaire auprès des établissements partenaires.
+      </p>
+
+      <section class="policy-section">
+        <h2>1. Accès et comptes utilisateurs</h2>
+        <p>L'accès à Talim est réservé aux élèves, parents et utilisateurs disposant d'un compte actif délivré par leur établissement scolaire. Chaque utilisateur s'engage à préserver la confidentialité de ses identifiants de connexion.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>2. Usage autorisé</h2>
+        <ul>
+          <li>L'application doit être utilisée uniquement à des fins scolaires légitimes : consultation des notes, emplois du temps, absences, paiements, annonces, documents et échanges avec l'administration.</li>
+          <li>Il est interdit de tenter de contourner les mécanismes de sécurité, d'accéder aux données d'un autre élève ou d'un autre établissement, ou d'envoyer des contenus illicites, diffamatoires ou malveillants via les formulaires et pièces jointes.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section">
+        <h2>3. Exactitude des dossiers scolaires et assistant Timo</h2>
+        <p>Les résultats, absences, emplois du temps et situations financières affichés dans Talim sont fournis directement par votre établissement scolaire, qui demeure seul responsable de leur exactitude officielle.</p>
+        <p>L'assistant pédagogique <strong>Timo</strong> propose des réponses générées par intelligence artificielle à titre d'aide à l'étude ; les utilisateurs doivent toujours vérifier les dates, règlements ou informations officielles auprès de l'administration ou des enseignants.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>4. Propriété intellectuelle et disponibilité</h2>
+        <p>L'interface, le code et les marques associées à Talim demeurent la propriété de l'éditeur. Le service peut être temporairement suspendu pour maintenance ou mis à jour afin d'en améliorer la sécurité et la fiabilité. L'accès d'un utilisateur ou d'un établissement peut être restreint en cas d'abus ou d'expiration de l'abonnement de l'école.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>5. Données personnelles et contact</h2>
+        <p>Le traitement de vos données personnelles est décrit dans notre <a href="/privacy">Politique de confidentialité</a>. Pour toute question relative aux présentes conditions, contactez <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.</p>
+      </section>
+    </article>
+
+    <article data-lang-block="en" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>Talim Terms of Use</h1>
+      <p class="doc-meta">Updated December 16, 2026</p>
+      <p class="intro">
+        These Terms of Use govern your access to and use of the Talim mobile application (<code>com.talim.education</code>), operated by Aziz Tounsi to provide school portal services for authorized institutions.
+      </p>
+
+      <section class="policy-section">
+        <h2>1. Eligibility &amp; Accounts</h2>
+        <p>Access to Talim is restricted to students and authorized users whose accounts have been provisioned by a participating educational institution. You are responsible for keeping your login credentials confidential.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>2. Acceptable Use</h2>
+        <ul>
+          <li>You agree to use Talim solely for lawful educational and administrative purposes provided by your school.</li>
+          <li>You must not attempt to bypass security controls, access data belonging to other users or institutions, or upload unlawful, abusive, or harmful files through suggestions or bug reports.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section">
+        <h2>3. School Records &amp; Timo AI Assistant</h2>
+        <p>Grades, attendance, timetables, billing records, and documents are supplied directly by your educational institution, which remains solely responsible for official academic accuracy.</p>
+        <p>The <strong>Timo</strong> assistant provides AI-generated study guidance only; official school schedules, regulations, and grades should always be confirmed directly with your school.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>4. Intellectual Property &amp; Service Availability</h2>
+        <p>The Talim application design, software, and branding remain the property of the developer. Features may be updated or suspended for maintenance, security enforcement, or if a school subscription expires.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>5. Privacy &amp; Contact</h2>
+        <p>Data handling practices are governed by our <a href="/privacy?lang=en">Privacy Policy</a>. Questions may be sent to <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.</p>
+      </section>
+    </article>
+
+    <article data-lang-block="ar" dir="rtl" hidden>
+      <div class="doc-kicker">Talim • com.talim.education</div>
+      <h1>شروط استخدام تطبيق Talim</h1>
+      <p class="doc-meta">تاريخ التحديث: 16 ديسمبر 2026</p>
+      <p class="intro">
+        تحدد هذه الشروط قواعد استخدام تطبيق Talim (<code>com.talim.education</code>) المقدم من Aziz Tounsi لمتابعة الحياة المدرسية بالمؤسسات التعليمية المعتمدة.
+      </p>
+
+      <section class="policy-section">
+        <h2>1. الحسابات والوصول</h2>
+        <p>يقتصر الدخول إلى التطبيق على التلاميذ والمستخدمين المصرح لهم بحسابات صادرة عن مؤسستهم التعليمية، ويلتزم المستخدم بالحفاظ على سرية بيانات الدخول.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>2. الاستخدام المقبول</h2>
+        <p>يُستخدم التطبيق للأغراض الدراسية والإدارية المشروعة فقط، ويُمنع أي استغلال أو محاولة اختراق أو رفع محتوى غير لائق أو ضار.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>3. السجلات المدرسية والمساعد Timo</h2>
+        <p>البيانات الأكاديمية والمالية المعروضة صادرة عن المؤسسة التعليمية وتخضع لمراجعتها الرسمية. كما يقدم المساعد الدراسي <strong>Timo</strong> إرشادات مساعدة بالذكاء الاصطناعي ولا يغني عن المصادر الرسمية للمدرسة.</p>
+      </section>
+
+      <section class="policy-section">
+        <h2>4. الخصوصية والتواصل</h2>
+        <p>يخضع استخدام البيانات لـ <a href="/privacy?lang=ar">سياسة الخصوصية</a>. للتواصل: <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>.</p>
+      </section>
+    </article>
+  </main>
+
+  <footer>
+    <span>Talim (com.talim.education) · Aziz Tounsi</span>
+    <div class="footer-links">
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/account-deletion">Account Deletion</a>
+      <a href="mailto:tonsiaziz9@gmail.com">tonsiaziz9@gmail.com</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('.lang-btn');
+      var blocks = document.querySelectorAll('[data-lang-block]');
+      function applyLang(lang) {
+        if (!['fr', 'en', 'ar'].includes(lang)) lang = 'fr';
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        blocks.forEach(function (el) {
+          el.hidden = el.getAttribute('data-lang-block') !== lang;
+        });
+        btns.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === lang ? 'true' : 'false');
+        });
+      }
+      var params = new URLSearchParams(window.location.search);
+      var initial = params.get('lang') || 'fr';
+      applyLang(initial);
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var l = btn.getAttribute('data-lang');
+          applyLang(l);
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('lang', l);
+            window.history.replaceState({}, '', u.toString());
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

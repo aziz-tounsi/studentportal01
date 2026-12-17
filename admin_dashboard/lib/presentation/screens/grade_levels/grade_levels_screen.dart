@@ -5,7 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/config/supabase_config.dart';
+import '../../../core/utils/class_name_helper.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/classes_provider.dart';
+import '../../providers/curriculum_provider.dart';
 import '../../providers/grade_levels_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -31,6 +36,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   final _searchController = TextEditingController();
   final Set<String> _collapsedCycles = {};
   bool _showFilterPanel = false;
+  String? _filterLevelType;
   String? _filterGradeId;
   String? _filterSectionId;
   String? _filterExamTypeId;
@@ -147,7 +153,10 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             Positioned.fill(
               child: GestureDetector(
                 onTap: () => setState(() => _showFilterPanel = false),
-                child: Container(color: Colors.black.withOpacity(0.40)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
               ),
             ),
             AnimatedPositioned(
@@ -179,29 +188,33 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Title
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Niveaux & Filières',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF111827),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Niveaux & Filières',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111827),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Gérer les niveaux scolaires, les filières académiques et les types d\'examens associés.',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  'Gérer les niveaux scolaires, les filières académiques et les types d\'examens associés.',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           // Search bar
           SizedBox(
-            width: 320,
+            width: 240,
             height: 40,
             child: TextField(
               controller: _searchController,
@@ -270,7 +283,8 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   }
 
   Widget _buildFilterButton() {
-    final hasFilters = _filterGradeId != null ||
+    final hasFilters = _filterLevelType != null ||
+        _filterGradeId != null ||
         _filterSectionId != null ||
         _filterExamTypeId != null;
     // Same height & matching the others
@@ -335,7 +349,13 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
         children: [
           Icon(icon, color: const Color(0xFF655DD5), size: 18),
           const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );
@@ -460,50 +480,69 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
     );
   }
 
+  List<GradeLevelModel> _applyGradeFilters(List<GradeLevelModel> source) {
+    var result = source;
+    if (_filterGradeId != null) {
+      result = result.where((g) => g.id == _filterGradeId).toList();
+    }
+    if (_filterSectionId != null) {
+      result = result
+          .where((g) => g.sections.any((s) => s.id == _filterSectionId))
+          .toList();
+    }
+    return result;
+  }
+
   // ==================== GRADES TAB ====================
   Widget _buildGradesTab(BuildContext context, GradeLevelsState state) {
-    // Apply local filters on top of provider data
-    var college = state.collegeGrades;
-    var secondaire = state.secondaireGrades;
+    final visiblePrimaire =
+        (_filterLevelType == null || _filterLevelType == 'primaire')
+            ? _applyGradeFilters(state.primaireGrades)
+            : const <GradeLevelModel>[];
+    final visibleCollege =
+        (_filterLevelType == null || _filterLevelType == 'college')
+            ? _applyGradeFilters(state.collegeGrades)
+            : const <GradeLevelModel>[];
+    final visibleSecondaire =
+        (_filterLevelType == null || _filterLevelType == 'secondaire')
+            ? _applyGradeFilters(state.secondaireGrades)
+            : const <GradeLevelModel>[];
 
-    // Filter by specific grade
-    if (_filterGradeId != null) {
-      college = college.where((g) => g.id == _filterGradeId).toList();
-      secondaire = secondaire.where((g) => g.id == _filterGradeId).toList();
-    }
-
-    // Filter by section
-    if (_filterSectionId != null) {
-      college = college.where((g) => g.sections.any((s) => s.id == _filterSectionId)).toList();
-      secondaire = secondaire.where((g) => g.sections.any((s) => s.id == _filterSectionId)).toList();
-    }
-
-    final visibleCollege = college;
-    final visibleSecondaire = secondaire;
+    final cycleCards = <Widget>[
+      if (visiblePrimaire.isNotEmpty)
+        _buildCycleCard(
+          title: 'École Primaire',
+          icon: Icons.child_care_rounded,
+          grades: visiblePrimaire,
+          cycleKey: 'primaire',
+          state: state,
+        ),
+      if (visibleCollege.isNotEmpty)
+        _buildCycleCard(
+          title: 'Collège',
+          icon: Icons.domain,
+          grades: visibleCollege,
+          cycleKey: 'college',
+          state: state,
+        ),
+      if (visibleSecondaire.isNotEmpty)
+        _buildCycleCard(
+          title: 'Lycée (Secondaire)',
+          icon: Icons.account_balance,
+          grades: visibleSecondaire,
+          cycleKey: 'secondaire',
+          state: state,
+        ),
+    ];
 
     return SingleChildScrollView(
       child: Column(
         children: [
-          if (visibleCollege.isNotEmpty)
-            _buildCycleCard(
-              title: 'Collège',
-              icon: Icons.domain,
-              grades: visibleCollege,
-              cycleKey: 'college',
-              state: state,
-            ),
-          if (visibleCollege.isNotEmpty && visibleSecondaire.isNotEmpty)
-            const SizedBox(height: 24),
-          if (visibleSecondaire.isNotEmpty)
-            _buildCycleCard(
-              title: 'Secondaire',
-              icon: Icons.account_balance,
-              grades: visibleSecondaire,
-              cycleKey: 'secondaire',
-              state: state,
-            ),
-          if (visibleCollege.isEmpty && visibleSecondaire.isEmpty)
-            _buildEmptyGrades(),
+          for (int i = 0; i < cycleCards.length; i++) ...[
+            if (i > 0) const SizedBox(height: 24),
+            cycleCards[i],
+          ],
+          if (cycleCards.isEmpty) _buildEmptyGrades(),
           const SizedBox(height: 16),
           _buildFooter(state),
         ],
@@ -608,7 +647,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 ),
                 const Spacer(),
                 InkWell(
-                  onTap: () => _showGradeDialog(),
+                  onTap: () => _showGradeDialog(null, cycleKey),
                   borderRadius: BorderRadius.circular(6),
                   child: Padding(
                     padding: const EdgeInsets.all(4),
@@ -1075,8 +1114,22 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(examType.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                if (examType.description != null)
-                  Text(examType.description!, style: TextStyle(fontSize: 12, color: AppColors.slate400), maxLines: 1, overflow: TextOverflow.ellipsis),
+                if ((examType.nameAr != null && examType.nameAr!.isNotEmpty) ||
+                    (examType.nameEn != null && examType.nameEn!.isNotEmpty))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      [
+                        if (examType.nameAr != null && examType.nameAr!.isNotEmpty) examType.nameAr!,
+                        if (examType.nameEn != null && examType.nameEn!.isNotEmpty) examType.nameEn!,
+                      ].join(' • '),
+                      style: TextStyle(fontSize: 11.5, color: AppColors.slate500),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                if (examType.description != null && examType.description!.isNotEmpty)
+                  Text(examType.description!, style: TextStyle(fontSize: 11.5, color: AppColors.slate400), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
@@ -1134,7 +1187,10 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       String suffix = '';
       for (final word in words) {
         final upper = word.toUpperCase();
-        if (upper.startsWith('SEC') || upper.startsWith('LYC')) {
+        if (upper.startsWith('PRI')) {
+          suffix = 'P'; // Primaire
+          break;
+        } else if (upper.startsWith('SEC') || upper.startsWith('LYC')) {
           suffix = 'S'; // Secondaire
           break;
         } else if (upper.startsWith('BAS') ||
@@ -1290,6 +1346,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
           ),
           child: DropdownButtonFormField<T>(
             value: value,
+            isExpanded: true,
             decoration: InputDecoration(
               hintText: hint ?? 'Choisir un type...',
               hintStyle: TextStyle(color: AppColors.slate400, fontSize: 13),
@@ -1320,9 +1377,9 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
     return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 120, vertical: 40),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 80, vertical: 32),
       child: Container(
-        width: 520,
+        width: 580,
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1360,39 +1417,43 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             // Fields
             ...children,
 
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
             // Footer
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SizedBox(
-                  height: 40,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF6B7280),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    height: 40,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF6B7280),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                      ),
+                      child: const Text('Annuler', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                     ),
-                    child: const Text('Annuler', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    onPressed: onSubmit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6D4CF6),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 2,
-                      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                  SizedBox(
+                    height: 40,
+                    child: ElevatedButton(
+                      onPressed: onSubmit,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6D4CF6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        elevation: 2,
+                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
+                      child: Text(submitLabel),
                     ),
-                    child: Text(submitLabel),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -1415,76 +1476,428 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
     }
   }
 
-  void _showGradeDialog([GradeLevelModel? grade]) {
-    final nameCtrl = TextEditingController(text: grade?.name);
-    final descCtrl = TextEditingController(text: grade?.description);
-    String levelType = grade?.levelType ?? 'college';
-    
+  void _showGradeDialog([GradeLevelModel? grade, String? initialLevelType]) {
+    final currentState = ref.read(gradeLevelsProvider).value;
+    final allSections = currentState?.sections ?? const <SectionModel>[];
+    final existingGrades =
+        currentState?.gradeLevels ?? const <GradeLevelModel>[];
+    final existingCodesUpper =
+        existingGrades.map((g) => g.code.toUpperCase()).toSet();
+
+    final nameCtrl = TextEditingController(text: grade?.name ?? '');
+    final descCtrl = TextEditingController(text: grade?.description ?? '');
+
+    String levelType = grade?.levelType ??
+        initialLevelType ??
+        _filterLevelType ??
+        'primaire';
+    bool hasSections = grade?.hasSections ?? false;
+    String? selectedPresetCode = grade?.code;
+    int? presetOrder = grade?.orderIndex;
+    Set<String> selectedSectionIds = grade != null
+        ? grade.sections.map((s) => s.id).toSet()
+        : <String>{};
+    bool isSaving = false;
+
+    void applyPreset(CycleNiveauPreset preset) {
+      selectedPresetCode = preset.code;
+      nameCtrl.text = preset.name;
+      hasSections = preset.hasSections;
+      presetOrder = preset.orderIndex;
+      selectedSectionIds = preset.hasSections
+          ? allSections.map((s) => s.id).toSet()
+          : <String>{};
+    }
+
+    void selectDefaultPresetForCycle(String cycle) {
+      final presets = EducationCyclePresets.forLevelType(cycle);
+      if (presets.isEmpty) return;
+      final preferred = presets.firstWhere(
+        (p) => !existingCodesUpper.contains(p.code.toUpperCase()),
+        orElse: () => presets.first,
+      );
+      applyPreset(preferred);
+    }
+
+    if (grade == null) {
+      selectDefaultPresetForCycle(levelType);
+    }
+
     final existingCodes = _getExistingGradeCodes(excludeId: grade?.id);
 
     _showBlurDialog(
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => _dialogShell(
-          ctx: ctx,
-          title: grade == null ? 'Ajouter un Niveau' : 'Modifier le Niveau',
-          subtitle: grade == null
-              ? 'Configurez un nouveau cycle d\'enseignement pour votre établissement.'
-              : 'Modifiez les informations du niveau scolaire.',
-          isEdit: grade != null,
-          submitLabel: grade == null ? 'Ajouter le niveau' : 'Enregistrer',
-          onSubmit: () async {
-            if (nameCtrl.text.trim().isEmpty) return;
-            final code = (grade != null && grade.code.isNotEmpty)
-                ? grade.code
-                : _generateUniqueCode(_generateCode(nameCtrl.text.trim()), existingCodes);
-            final order = grade?.orderIndex ?? ((ref.read(gradeLevelsProvider).value?.gradeLevels.length ?? 0) + 1);
-            final newGrade = GradeLevelModel(
-              id: grade?.id ?? '',
-              name: nameCtrl.text.trim(),
-              code: code.isEmpty ? 'NIV' : code,
-              levelType: levelType,
-              orderIndex: order,
-              description: descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
-            );
-            try {
-              if (grade == null) {
-                await ref.read(gradeLevelsProvider.notifier).addGradeLevel(newGrade);
+        builder: (ctx, setDialogState) {
+          final cyclePresets = EducationCyclePresets.forLevelType(levelType);
+          final selectedPresetMatchesName = selectedPresetCode != null &&
+              cyclePresets.any(
+                (p) =>
+                    p.code == selectedPresetCode &&
+                    p.name.trim().toLowerCase() ==
+                        nameCtrl.text.trim().toLowerCase(),
+              );
+          final allSectionsSelected = allSections.isNotEmpty &&
+              allSections.every((s) => selectedSectionIds.contains(s.id));
+
+          return _dialogShell(
+            ctx: ctx,
+            title: grade == null ? 'Ajouter un Niveau' : 'Modifier le Niveau',
+            subtitle: grade == null
+                ? 'Choisissez le type d\'établissement et les niveaux correspondants.'
+                : 'Modifiez les informations du niveau scolaire.',
+            isEdit: grade != null,
+            submitLabel:
+                grade == null ? 'Enregistrer le niveau' : 'Enregistrer',
+            onSubmit: () async {
+              if (isSaving || nameCtrl.text.trim().isEmpty) return;
+              isSaving = true;
+
+              final trimmedName = nameCtrl.text.trim();
+              final String resolvedCode;
+              if (grade != null && grade.code.isNotEmpty) {
+                resolvedCode = grade.code;
+              } else if (selectedPresetMatchesName) {
+                resolvedCode = selectedPresetCode!;
               } else {
-                await ref.read(gradeLevelsProvider.notifier).updateGradeLevel(grade.id, newGrade);
+                resolvedCode = _generateUniqueCode(
+                  _generateCode(trimmedName),
+                  existingCodes,
+                );
               }
-              if (ctx.mounted) Navigator.pop(ctx);
-              _showSuccess(grade == null ? 'Niveau ajouté' : 'Niveau modifié');
-            } catch (e) {
-              _showError(UserFriendlyError.format(e));
-            }
-          },
-          children: [
-            _styledField(
-              controller: nameCtrl,
-              label: 'Nom',
-              hint: 'Ex: Collège Enseignement de Base',
-              required: false,
-            ),
-            const SizedBox(height: 18),
-            _styledDropdown<String>(
-              label: 'Type d\'enseignement',
-              value: levelType,
-              hint: 'Choisir un type...',
-              items: const [
-                DropdownMenuItem(value: 'college', child: Text('Collège (Enseignement de Base)')),
-                DropdownMenuItem(value: 'secondaire', child: Text('Lycée (Secondaire)')),
-              ],
-              onChanged: (v) => setDialogState(() => levelType = v!),
-            ),
-            const SizedBox(height: 18),
-            _styledField(
-              controller: descCtrl,
-              label: 'Description',
-              hint: 'Informations complémentaires sur ce niveau...',
-              maxLines: 3,
-            ),
-          ],
-        ),
+
+              final effectiveHasSections =
+                  levelType == 'secondaire' && hasSections;
+              final order = presetOrder ??
+                  grade?.orderIndex ??
+                  (existingGrades.length + 1);
+              final newGrade = GradeLevelModel(
+                id: grade?.id ?? '',
+                name: trimmedName,
+                code: resolvedCode.isEmpty ? 'NIV' : resolvedCode,
+                levelType: levelType,
+                hasSections: effectiveHasSections,
+                orderIndex: order,
+                description: descCtrl.text.trim().isEmpty
+                    ? null
+                    : descCtrl.text.trim(),
+              );
+
+              try {
+                final notifier = ref.read(gradeLevelsProvider.notifier);
+                final sectionPayload = effectiveHasSections
+                    ? selectedSectionIds.toList()
+                    : const <String>[];
+                if (grade == null) {
+                  await notifier.addGradeLevel(
+                    newGrade,
+                    sectionIds: sectionPayload,
+                  );
+                } else {
+                  await notifier.updateGradeLevel(
+                    grade.id,
+                    newGrade,
+                    sectionIds: sectionPayload,
+                  );
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                _showSuccess(
+                  grade == null ? 'Niveau ajouté' : 'Niveau modifié',
+                );
+              } catch (e) {
+                isSaving = false;
+                _showError(UserFriendlyError.format(e));
+              }
+            },
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 480),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _styledDropdown<String>(
+                        label: 'Type d\'enseignement',
+                        value: levelType,
+                        hint: 'Choisir un type...',
+                        items: EducationCyclePresets.cycleTypes
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.value,
+                                child: Text(c.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setDialogState(() {
+                            levelType = v;
+                            if (grade == null) {
+                              selectDefaultPresetForCycle(v);
+                            } else if (v != 'secondaire') {
+                              hasSections = false;
+                              selectedSectionIds = {};
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      // Cascading preset selector matching chosen cycle
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.slate50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.slate200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    EducationCyclePresets.cycleTypes
+                                        .firstWhere(
+                                          (c) => c.value == levelType,
+                                          orElse: () =>
+                                              EducationCyclePresets
+                                                  .cycleTypes.first,
+                                        )
+                                        .subtitle,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.slate600,
+                                    ),
+                                  ),
+                                ),
+                                if (grade == null)
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      try {
+                                        await ref
+                                            .read(gradeLevelsProvider.notifier)
+                                            .ensureCyclePresets(
+                                              levelType,
+                                              allSectionIds: allSections
+                                                  .map((s) => s.id)
+                                                  .toList(),
+                                            );
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        _showSuccess(
+                                          'Tous les niveaux du cycle ont été configurés',
+                                        );
+                                      } catch (e) {
+                                        _showError(UserFriendlyError.format(e));
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.playlist_add_check_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      'Tout configurer (${cyclePresets.length})',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFF655DD5),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: cyclePresets.map((preset) {
+                                final isSelected =
+                                    selectedPresetCode == preset.code;
+                                final exists = existingCodesUpper.contains(
+                                  preset.code.toUpperCase(),
+                                );
+                                return ChoiceChip(
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(preset.shortLabel),
+                                      if (exists) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.check_circle,
+                                          size: 13,
+                                          color: isSelected
+                                              ? const Color(0xFF655DD5)
+                                              : AppColors.success,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  selected: isSelected,
+                                  onSelected: (_) {
+                                    setDialogState(() {
+                                      applyPreset(preset);
+                                    });
+                                  },
+                                  selectedColor:
+                                      const Color(0xFF655DD5).withOpacity(0.14),
+                                  backgroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: isSelected
+                                        ? const Color(0xFF655DD5)
+                                        : AppColors.slate200,
+                                  ),
+                                  labelStyle: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: isSelected
+                                        ? const Color(0xFF655DD5)
+                                        : AppColors.slate600,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _styledField(
+                        controller: nameCtrl,
+                        label: 'Nom',
+                        hint: 'Ex: 1ère année primaire',
+                        required: true,
+                      ),
+                      if (levelType == 'secondaire') ...[
+                        const SizedBox(height: 12),
+                        CheckboxListTile(
+                          value: hasSections,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text(
+                            'Comporte des filières (2ème, 3ème, Bac)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          activeColor: const Color(0xFF655DD5),
+                          onChanged: (v) {
+                            setDialogState(() {
+                              hasSections = v ?? false;
+                              if (hasSections && selectedSectionIds.isEmpty) {
+                                selectedSectionIds =
+                                    allSections.map((s) => s.id).toSet();
+                              }
+                            });
+                          },
+                        ),
+                        if (hasSections && allSections.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              Text(
+                                'Filières (${selectedSectionIds.length}/${allSections.length})',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.slate600,
+                                ),
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: () {
+                                  setDialogState(() {
+                                    if (allSectionsSelected) {
+                                      selectedSectionIds.clear();
+                                    } else {
+                                      selectedSectionIds =
+                                          allSections.map((s) => s.id).toSet();
+                                    }
+                                  });
+                                },
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFF655DD5),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                child: Text(
+                                  allSectionsSelected
+                                      ? 'Tout désélectionner'
+                                      : 'Toutes les filières',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: allSections.map((sec) {
+                              final checked =
+                                  selectedSectionIds.contains(sec.id);
+                              return FilterChip(
+                                label: Text(
+                                  sec.name,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: checked
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: checked
+                                        ? const Color(0xFF655DD5)
+                                        : AppColors.slate600,
+                                  ),
+                                ),
+                                selected: checked,
+                                onSelected: (val) {
+                                  setDialogState(() {
+                                    if (val) {
+                                      selectedSectionIds.add(sec.id);
+                                    } else {
+                                      selectedSectionIds.remove(sec.id);
+                                    }
+                                  });
+                                },
+                                selectedColor:
+                                    const Color(0xFF655DD5).withOpacity(0.12),
+                                checkmarkColor: const Color(0xFF655DD5),
+                                backgroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: checked
+                                      ? const Color(0xFF655DD5)
+                                      : AppColors.slate200,
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 16),
+                      _styledField(
+                        controller: descCtrl,
+                        label: 'Description',
+                        hint: 'Informations complémentaires sur ce niveau...',
+                        maxLines: 2,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1579,6 +1992,8 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
 
   void _showExamTypeDialog([ExamTypeModel? examType]) {
     final nameCtrl = TextEditingController(text: examType?.name);
+    final nameArCtrl = TextEditingController(text: examType?.nameAr);
+    final nameEnCtrl = TextEditingController(text: examType?.nameEn);
     final codeCtrl = TextEditingController(text: examType?.code);
     final descCtrl = TextEditingController(text: examType?.description);
     String? codeError;
@@ -1613,9 +2028,12 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             if (codeError != null) return;
             final newExamType = ExamTypeModel(
               id: examType?.id ?? '',
-              name: nameCtrl.text,
-              code: codeCtrl.text,
-              description: descCtrl.text.isEmpty ? null : descCtrl.text,
+              schoolId: examType?.schoolId,
+              name: nameCtrl.text.trim(),
+              nameAr: nameArCtrl.text.trim().isEmpty ? null : nameArCtrl.text.trim(),
+              nameEn: nameEnCtrl.text.trim().isEmpty ? null : nameEnCtrl.text.trim(),
+              code: codeCtrl.text.trim().toUpperCase(),
+              description: descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
             );
             try {
               if (examType == null) {
@@ -1632,11 +2050,23 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
           children: [
             _styledField(
               controller: nameCtrl,
-              label: 'Nom',
-              hint: 'Ex: Devoir, Composition',
+              label: 'Nom (Français)',
+              hint: 'Ex: Devoir, Composition, Lecture',
               required: true,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            _styledField(
+              controller: nameArCtrl,
+              label: 'Nom (Arabe)',
+              hint: 'Ex: القراءة، التواصل الشفوي والمحفوظات',
+            ),
+            const SizedBox(height: 14),
+            _styledField(
+              controller: nameEnCtrl,
+              label: 'Nom (Anglais)',
+              hint: 'Ex: Reading, Oral Communication',
+            ),
+            const SizedBox(height: 14),
             _styledField(
               controller: codeCtrl,
               label: 'Code',
@@ -1652,7 +2082,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 }
               },
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             _styledField(
               controller: descCtrl,
               label: 'Description',
@@ -1825,8 +2255,10 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1895,6 +2327,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1906,8 +2339,10 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   }) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -1976,6 +2411,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -1994,10 +2430,13 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression niveau',
               description: 'Suppression du niveau "${grade.name}"',
               undo: (r) async {
-                await SupabaseConfig.adminClient
-                    .from('niveaux')
-                    .update({'is_active': true})
-                    .eq('id', grade.id);
+                final schoolId = r.read(authTenantProvider).schoolId;
+                await SchoolNiveauxScope.recordAddedNiveau(
+                  schoolId,
+                  id: grade.id,
+                  code: grade.code,
+                );
+                r.invalidate(curriculumProvider);
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
@@ -2100,11 +2539,9 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'filière(s)',
       count: count,
       onConfirm: () async {
+        setState(() => _selectedSectionIds.clear());
         try {
-          for (final id in idsToDelete) {
-            await ref.read(gradeLevelsProvider.notifier).deleteSection(id);
-          }
-          setState(() => _selectedSectionIds.clear());
+          await ref.read(gradeLevelsProvider.notifier).deleteSections(idsToDelete);
           _showSuccess('Filière${count > 1 ? 's' : ''} $namesStr supprimée${count > 1 ? 's' : ''}');
           ref.read(undoRedoProvider.notifier).recordAction(
             AppAction(
@@ -2112,18 +2549,14 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression en masse filières',
               description: 'Suppression de $namesStr',
               undo: (r) async {
-                for (final id in idsToDelete) {
-                  await SupabaseConfig.adminClient
-                      .from('sections')
-                      .update({'is_active': true})
-                      .eq('id', id);
-                }
+                await SupabaseConfig.adminClient
+                    .from('sections')
+                    .update({'is_active': true})
+                    .inFilter('id', idsToDelete);
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
-                for (final id in idsToDelete) {
-                  await r.read(gradeLevelsProvider.notifier).deleteSection(id);
-                }
+                await r.read(gradeLevelsProvider.notifier).deleteSections(idsToDelete);
               },
             ),
           );
@@ -2156,11 +2589,9 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'type(s) d\'examen',
       count: count,
       onConfirm: () async {
+        setState(() => _selectedExamTypeIds.clear());
         try {
-          for (final id in idsToDelete) {
-            await ref.read(gradeLevelsProvider.notifier).deleteExamType(id);
-          }
-          setState(() => _selectedExamTypeIds.clear());
+          await ref.read(gradeLevelsProvider.notifier).deleteExamTypes(idsToDelete);
           _showSuccess('Type${count > 1 ? 's' : ''} d\'examen $namesStr supprimé${count > 1 ? 's' : ''}');
           ref.read(undoRedoProvider.notifier).recordAction(
             AppAction(
@@ -2168,18 +2599,14 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression en masse types d\'examen',
               description: 'Suppression de $namesStr',
               undo: (r) async {
-                for (final id in idsToDelete) {
-                  await SupabaseConfig.adminClient
-                      .from('exam_types')
-                      .update({'is_active': true})
-                      .eq('id', id);
-                }
+                await SupabaseConfig.adminClient
+                    .from('exam_types')
+                    .update({'is_active': true})
+                    .inFilter('id', idsToDelete);
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
-                for (final id in idsToDelete) {
-                  await r.read(gradeLevelsProvider.notifier).deleteExamType(id);
-                }
+                await r.read(gradeLevelsProvider.notifier).deleteExamTypes(idsToDelete);
               },
             ),
           );
@@ -2279,8 +2706,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
   Future<T?> _showBlurDialog<T>({required Widget Function(BuildContext) builder}) {
     return showDialog<T>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => builder(ctx),
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: builder(ctx),
+      ),
     );
   }
 
@@ -2356,23 +2786,71 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // NIVEAU dropdown
-                    _filterLabel('Niveau'),
+                    // TYPE D'ENSEIGNEMENT dropdown
+                    _filterLabel('Type d\'enseignement'),
                     const SizedBox(height: 8),
                     _filterDropdown<String?>(
-                      value: _filterGradeId,
-                      hint: 'Tous les niveaux',
+                      value: _filterLevelType,
+                      hint: 'Tous les types',
                       items: [
-                        const DropdownMenuItem(value: null, child: Text('Tous les niveaux')),
-                        ...allGrades.map((g) => DropdownMenuItem(
-                          value: g.id,
-                          child: Text(g.name),
-                        )),
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('Tous les types'),
+                        ),
+                        ...EducationCyclePresets.cycleTypes.map(
+                          (c) => DropdownMenuItem(
+                            value: c.value,
+                            child: Text(c.label),
+                          ),
+                        ),
                       ],
                       onChanged: (v) => setState(() {
-                        _filterGradeId = v;
-                        _filterSectionId = null;
+                        _filterLevelType = v;
+                        _filterGradeId = null;
+                        if (v != null && v != 'secondaire') {
+                          _filterSectionId = null;
+                        }
                       }),
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // NIVEAU dropdown (cascaded by selected Type d'enseignement)
+                    _filterLabel('Niveau'),
+                    const SizedBox(height: 8),
+                    Builder(
+                      builder: (_) {
+                        final cycleGrades = _filterLevelType == null
+                            ? allGrades
+                            : allGrades
+                                .where((g) => g.levelType == _filterLevelType)
+                                .toList();
+                        final effectiveGradeId = cycleGrades.any(
+                                (g) => g.id == _filterGradeId,
+                              )
+                            ? _filterGradeId
+                            : null;
+                        return _filterDropdown<String?>(
+                          value: effectiveGradeId,
+                          hint: 'Tous les niveaux',
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('Tous les niveaux'),
+                            ),
+                            ...cycleGrades.map(
+                              (g) => DropdownMenuItem(
+                                value: g.id,
+                                child: Text(g.name),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() {
+                            _filterGradeId = v;
+                            _filterSectionId = null;
+                          }),
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 20),
@@ -2429,6 +2907,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                       height: 48,
                       child: OutlinedButton(
                         onPressed: () => setState(() {
+                          _filterLevelType = null;
                           _filterGradeId = null;
                           _filterSectionId = null;
                           _filterExamTypeId = null;
@@ -2530,14 +3009,42 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
 
   // ==================== CLASS MANAGEMENT ====================
   void _showClassDialog(GradeLevelModel grade, GradeLevelsState state) {
-    final nameCtrl = TextEditingController();
-    String? selectedSectionId;
-    String? nameError;
+    final existingClassNames = <String>{
+      for (final g in state.gradeLevels)
+        for (final c in g.classes) c.name,
+      for (final c
+          in ref.read(classesProvider).asData?.value.classes ?? const [])
+        c.name,
+    };
 
-    // For secondaire, sections are required
+    // For secondaire levels with sections (2S, 3S, 4S), sections are required
     final availableSections = grade.levelType == 'secondaire'
         ? grade.sections
         : <SectionModel>[];
+
+    String? selectedSectionId;
+    bool autoGenerateName = true;
+    String? nameError;
+
+    String computeAutoName(String? sectionId) {
+      String? sectionCode;
+      if (sectionId != null) {
+        final section = availableSections.firstWhere(
+          (s) => s.id == sectionId,
+          orElse: () => SectionModel(id: '', name: '', code: ''),
+        );
+        if (section.id.isNotEmpty) sectionCode = section.code;
+      }
+      return ClassNameHelper.generateNextClassName(
+        gradeCode: grade.code,
+        sectionCode: sectionCode,
+        existingNames: existingClassNames,
+      );
+    }
+
+    final nameCtrl = TextEditingController(
+      text: computeAutoName(selectedSectionId),
+    );
 
     _showBlurDialog(
       builder: (ctx) => StatefulBuilder(
@@ -2547,26 +3054,33 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
           subtitle: 'Ajouter une nouvelle classe pour ${grade.name}.',
           submitLabel: 'Créer la classe',
           onSubmit: () async {
-            if (nameCtrl.text.trim().isEmpty) {
+            final trimmedName = nameCtrl.text.trim();
+            if (trimmedName.isEmpty) {
               setDialogState(() => nameError = 'Le nom est requis');
               return;
             }
+            if (ClassNameHelper.isDuplicateName(trimmedName, existingClassNames)) {
+              setDialogState(() => nameError = 'Ce nom de classe existe déjà');
+              return;
+            }
             if (grade.levelType == 'secondaire' &&
+                grade.hasSections &&
                 availableSections.isNotEmpty &&
                 selectedSectionId == null) {
-              _showError('La filière est requise pour le secondaire');
+              _showError('La filière est requise pour ce niveau');
               return;
             }
             try {
               await ref
                   .read(gradeLevelsProvider.notifier)
                   .addClass(
-                    name: nameCtrl.text.trim(),
+                    name: trimmedName,
                     gradeLevelId: grade.id,
                     sectionId: selectedSectionId,
                   );
+              ref.invalidate(classesProvider);
               if (ctx.mounted) Navigator.pop(ctx);
-              _showSuccess('Classe "${nameCtrl.text.trim()}" créée');
+              _showSuccess('Classe "$trimmedName" créée');
             } catch (e) {
               _showError(UserFriendlyError.format(e));
             }
@@ -2575,11 +3089,43 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
             _styledField(
               controller: nameCtrl,
               label: 'Nom de la classe',
-              hint: 'Ex: ${grade.code}-A ou 7B1',
+              hint: 'Ex: ${grade.code}-1',
               required: true,
               errorText: nameError,
-              onChanged: (_) {
-                if (nameError != null) setDialogState(() => nameError = null);
+              suffixIcon: Tooltip(
+                message: autoGenerateName
+                    ? 'Nom auto-généré (modifiable)'
+                    : 'Revenir au nom auto-généré',
+                child: IconButton(
+                  icon: Icon(
+                    autoGenerateName ? Icons.auto_awesome : Icons.edit,
+                    color: autoGenerateName
+                        ? const Color(0xFF655DD5)
+                        : AppColors.slate300,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    setDialogState(() {
+                      autoGenerateName = !autoGenerateName;
+                      if (autoGenerateName) {
+                        nameCtrl.text = computeAutoName(selectedSectionId);
+                        nameError = null;
+                      }
+                    });
+                  },
+                ),
+              ),
+              onChanged: (v) {
+                setDialogState(() {
+                  if (v.isNotEmpty && autoGenerateName) {
+                    autoGenerateName = false;
+                  }
+                  if (ClassNameHelper.isDuplicateName(v, existingClassNames)) {
+                    nameError = 'Ce nom de classe existe déjà';
+                  } else if (nameError != null) {
+                    nameError = null;
+                  }
+                });
               },
             ),
             if (availableSections.isNotEmpty) ...[
@@ -2591,9 +3137,15 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 items: availableSections
                     .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))
                     .toList(),
-                onChanged: (v) => setDialogState(() => selectedSectionId = v),
+                onChanged: (v) => setDialogState(() {
+                  selectedSectionId = v;
+                  if (autoGenerateName) {
+                    nameCtrl.text = computeAutoName(v);
+                    nameError = null;
+                  }
+                }),
               ),
-            ] else if (grade.levelType == 'secondaire') ...[
+            ] else if (grade.levelType == 'secondaire' && grade.hasSections) ...[
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -2704,8 +3256,9 @@ class _HoverableGradeRowState extends State<_HoverableGradeRow> {
               ),
             ],
           ),
-          // Filières (for secondaire)
-          if (grade.levelType == 'secondaire') ...[
+          // Filières (for secondaire levels with sections: 2ème, 3ème, Bac)
+          if (grade.levelType == 'secondaire' &&
+              (grade.hasSections || grade.sections.isNotEmpty)) ...[
             const SizedBox(height: 8),
             Row(
               children: [

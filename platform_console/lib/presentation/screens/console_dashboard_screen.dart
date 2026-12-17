@@ -106,6 +106,13 @@ class _ConsoleDashboardScreenState
     if (oldWidget.currentRoute != widget.currentRoute) {
       _searchController.clear();
       _searchQuery = '';
+      if (widget.currentRoute == '/bugs') {
+        Future.microtask(() {
+          if (mounted) {
+            ref.read(platformProvider.notifier).refreshBugReports();
+          }
+        });
+      }
     }
   }
 
@@ -409,6 +416,26 @@ class _ConsoleDashboardScreenState
               ),
             ),
           ],
+          if (widget.currentRoute == '/bugs') ...[
+            const SizedBox(width: 10),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    ref.read(platformProvider.notifier).refreshBugReports(),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: Text(tr.refreshTooltip),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ConsoleColors.brand,
+                  side: const BorderSide(color: ConsoleColors.cardBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -473,10 +500,12 @@ class _ConsoleDashboardScreenState
       final name = (s['name'] ?? '').toString().toLowerCase();
       final code = (s['code'] ?? '').toString().toLowerCase();
       final email = (s['email'] ?? '').toString().toLowerCase();
+      final directorEmail = (s['director_email'] ?? '').toString().toLowerCase();
       final phone = (s['phone'] ?? '').toString().toLowerCase();
       return name.contains(_searchQuery) ||
           code.contains(_searchQuery) ||
           email.contains(_searchQuery) ||
+          directorEmail.contains(_searchQuery) ||
           phone.contains(_searchQuery);
     }).toList();
 
@@ -834,7 +863,12 @@ class _ConsoleDashboardScreenState
                 final isQuotaExceeded = quota?['is_quota_exceeded'] == true || spent >= budget;
 
                 final directorPhone = s['phone'] as String?;
-                final email = s['email'] as String? ?? '—';
+                final schoolEmail = (s['email'] as String?)?.trim() ?? '';
+                final rawDirectorEmail =
+                    (s['director_email'] as String?)?.trim() ?? '';
+                final email = rawDirectorEmail.isNotEmpty
+                    ? rawDirectorEmail
+                    : (schoolEmail.isNotEmpty ? schoolEmail : '—');
 
                 // Code shortcut
                 final rawCode = (s['code'] ?? '—').toString().trim().toUpperCase();
@@ -4343,8 +4377,7 @@ class _ConsoleDashboardScreenState
     String selectedPlanId = plans.isNotEmpty ? plans[0]['id'] as String : '';
     String? selectedLogoUrl;
     bool uploadingLogo = false;
-    bool creating = false;
-    bool showPassword = false;
+    bool showPassword = true;
 
     void generatePassword(StateSetter setSbState) {
       final now = DateTime.now().millisecondsSinceEpoch.toString();
@@ -4553,12 +4586,15 @@ class _ConsoleDashboardScreenState
                             const SizedBox(height: 14),
 
                             // School Contact Email
-                            const Text('Email officiel de contact de l\'école *',
+                            const Text('Email de contact de l\'école (affichage uniquement) *',
                                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
                             const SizedBox(height: 6),
                             TextField(
                               controller: emailCtrl,
                               keyboardType: TextInputType.emailAddress,
+                              autofillHints: const <String>[],
+                              enableSuggestions: false,
+                              autocorrect: false,
                               inputFormatters: [
                                 FilteringTextInputFormatter.deny(RegExp(r'\s')),
                               ],
@@ -4638,12 +4674,15 @@ class _ConsoleDashboardScreenState
                             const SizedBox(height: 14),
 
                             // Director Login Email
-                            const Text('Email connexion Directeur *',
+                            const Text('Email connexion Directeur (identifiant Admin) *',
                                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
                             const SizedBox(height: 6),
                             TextField(
                               controller: directorEmailCtrl,
                               keyboardType: TextInputType.emailAddress,
+                              autofillHints: const <String>[],
+                              enableSuggestions: false,
+                              autocorrect: false,
                               inputFormatters: [
                                 FilteringTextInputFormatter.deny(RegExp(r'\s')),
                               ],
@@ -4673,6 +4712,9 @@ class _ConsoleDashboardScreenState
                                     child: TextField(
                                       controller: directorPassCtrl,
                                       obscureText: !showPassword,
+                                      autofillHints: const <String>[],
+                                      enableSuggestions: false,
+                                      autocorrect: false,
                                       inputFormatters: [
                                         FilteringTextInputFormatter.deny(RegExp(r'\s')),
                                       ],
@@ -4846,7 +4888,7 @@ class _ConsoleDashboardScreenState
                           SizedBox(
                             height: 40,
                             child: TextButton(
-                              onPressed: creating ? null : () => Navigator.pop(ctx),
+                              onPressed: () => Navigator.pop(ctx),
                               style: TextButton.styleFrom(
                                 foregroundColor: const Color(0xFF6B7280),
                                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -4858,77 +4900,97 @@ class _ConsoleDashboardScreenState
                           SizedBox(
                             height: 40,
                             child: ElevatedButton.icon(
-                              onPressed: creating || uploadingLogo
+                              onPressed: uploadingLogo
                                   ? null
                                   : () async {
                                       final name = nameCtrl.text.trim();
-                                      final email = emailCtrl.text.trim();
+                                      final email = emailCtrl.text.trim().toLowerCase();
                                       final dName = directorNameCtrl.text.trim();
                                       final dPhone = directorPhoneCtrl.text.trim();
-                                      final dEmail = directorEmailCtrl.text.trim();
+                                      final dEmail = directorEmailCtrl.text.trim().toLowerCase();
                                       final dPass = directorPassCtrl.text.trim();
                                       final budget = double.tryParse(aiBudgetCtrl.text.trim()) ?? 25.0;
                                       final maxStudents = int.tryParse(maxStudentsCtrl.text.trim()) ?? 500;
 
-                                      if (name.isEmpty || email.isEmpty || dEmail.isEmpty || dPass.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Veuillez remplir tous les champs obligatoires (*).'),
+                                      final messenger = ScaffoldMessenger.of(context);
+                                      void closeWithError(String msg) {
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(msg),
                                             backgroundColor: ConsoleColors.error,
                                           ),
                                         );
+                                      }
+
+                                      if (name.isEmpty || email.isEmpty || dEmail.isEmpty || dPass.isEmpty) {
+                                        closeWithError('Veuillez remplir tous les champs obligatoires (*).');
                                         return;
                                       }
 
-                                      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+                                      final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
                                       if (!emailRegex.hasMatch(email)) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Format de l\'email de l\'école invalide (ex: contact@ecole.tn).'),
-                                            backgroundColor: ConsoleColors.error,
-                                          ),
-                                        );
+                                        closeWithError('Format de l\'email de l\'école invalide (ex: contact@ecole.tn).');
                                         return;
                                       }
                                       if (!emailRegex.hasMatch(dEmail)) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Format de l\'email du directeur invalide (ex: directeur@ecole.tn).'),
+                                        closeWithError('Format de l\'email du directeur invalide (ex: directeur@ecole.tn).');
+                                        return;
+                                      }
+                                      if (dPass.length < 8) {
+                                        closeWithError('Le mot de passe temporaire doit comporter au moins 8 caractères.');
+                                        return;
+                                      }
+
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Création de l\'établissement en cours...'),
+                                          duration: Duration(seconds: 4),
+                                        ),
+                                      );
+
+                                      final created = await ref
+                                          .read(platformProvider.notifier)
+                                          .createSchoolWithResult(
+                                            name: name,
+                                            email: email,
+                                            directorPhone: dPhone,
+                                            logoUrl: selectedLogoUrl,
+                                            directorName: dName.isNotEmpty ? dName : 'Directeur $name',
+                                            directorEmail: dEmail,
+                                            directorPassword: dPass,
+                                            planId: selectedPlanId,
+                                            initialAiBudgetUsd: budget,
+                                            maxStudents: maxStudents,
+                                          );
+
+                                      messenger.hideCurrentSnackBar();
+                                      if (created == null) {
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              ref.read(platformProvider).errorMessage ??
+                                                  'Erreur lors de la création.',
+                                            ),
                                             backgroundColor: ConsoleColors.error,
+                                            duration: const Duration(seconds: 5),
                                           ),
                                         );
                                         return;
                                       }
 
-                                      final messenger = ScaffoldMessenger.of(context);
-                                      setSbState(() => creating = true);
-                                      final ok = await ref.read(platformProvider.notifier).createSchool(
-                                        name: name,
-                                        email: email,
-                                        directorPhone: dPhone,
-                                        logoUrl: selectedLogoUrl,
-                                        directorName: dName.isNotEmpty ? dName : 'Directeur $name',
-                                        directorEmail: dEmail,
-                                        directorPassword: dPass,
-                                        planId: selectedPlanId,
-                                        initialAiBudgetUsd: budget,
-                                        maxStudents: maxStudents,
-                                      );
-
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                      if (!mounted) return;
                                       messenger.showSnackBar(
                                         SnackBar(
-                                          content: Text(ok
-                                              ? 'Établissement "$name" créé avec succès !'
-                                              : (ref.read(platformProvider).errorMessage ?? 'Erreur lors de la création.')),
-                                          backgroundColor: ok ? ConsoleColors.success : ConsoleColors.error,
+                                          content: Text(
+                                            'Établissement "${created['schoolName']}" créé ! Accès Directeur : ${created['directorEmail']}',
+                                          ),
+                                          backgroundColor: ConsoleColors.success,
+                                          duration: const Duration(seconds: 5),
                                         ),
                                       );
                                     },
-                              icon: creating
-                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : const Icon(Icons.check_rounded, size: 17),
+                              icon: const Icon(Icons.check_rounded, size: 17),
                               label: const Text('Créer l\'Établissement', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF6D4CF6),

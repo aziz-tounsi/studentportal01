@@ -1,4 +1,5 @@
 
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -924,7 +925,9 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => Dialog(
+        builder: (ctx, setDialogState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1020,19 +1023,34 @@ class _BuildingStructureScreenState
                           height: 40,
                           child: ElevatedButton.icon(
                             onPressed: () async {
-                              if (nameController.text.isEmpty) return;
+                              if (nameController.text.trim().isEmpty) {
+                                FeedbackPill.showError(context, 'Le nom du bâtiment est requis');
+                                return;
+                              }
                               final autoCode = (building?.code != null && building!.code!.isNotEmpty)
                                   ? building.code
                                   : nameController.text.trim().replaceAll(' ', '-').toUpperCase();
-                              if (isNew) {
-                                await ref.read(buildingProvider.notifier).addBuilding(
-                                  BuildingModel(id: '', schoolId: '', name: nameController.text, code: autoCode),
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bâtiment ajouté avec succès'), backgroundColor: AppColors.success));
-                              } else {
-                                await ref.read(buildingProvider.notifier).updateBuilding(building.id, building.copyWith(name: nameController.text, code: autoCode));
+                              final navigator = Navigator.of(ctx);
+                              try {
+                                if (isNew) {
+                                  await ref.read(buildingProvider.notifier).addBuilding(
+                                    BuildingModel(id: '', schoolId: '', name: nameController.text.trim(), code: autoCode),
+                                  );
+                                } else {
+                                  await ref.read(buildingProvider.notifier).updateBuilding(building.id, building.copyWith(name: nameController.text.trim(), code: autoCode));
+                                }
+                                if (ctx.mounted && navigator.canPop()) navigator.pop();
+                                if (mounted) {
+                                  FeedbackPill.showSuccess(
+                                    context,
+                                    isNew ? 'Bâtiment ajouté avec succès' : 'Bâtiment modifié avec succès',
+                                  );
+                                }
+                              } catch (e) {
+                                if (mounted) {
+                                  FeedbackPill.showError(context, UserFriendlyError.format(e));
+                                }
                               }
-                              Navigator.pop(ctx);
                             },
                             icon: const Icon(Icons.check_rounded, size: 18),
                             label: Text(isNew ? 'Créer le bâtiment' : 'Enregistrer', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
@@ -1052,6 +1070,7 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
+        ),
       ),
     );
   }
@@ -1140,7 +1159,9 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => Dialog(
+        builder: (ctx, setDialogState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1295,20 +1316,21 @@ class _BuildingStructureScreenState
                           child: ElevatedButton.icon(
                             onPressed: () async {
                               if (selectedBuilding == null) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veuillez sélectionner un bâtiment'), backgroundColor: AppColors.error));
+                                FeedbackPill.showError(context, 'Veuillez sélectionner un bâtiment');
                                 return;
                               }
                               if (nameController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Le nom est requis'), backgroundColor: AppColors.error));
+                                FeedbackPill.showError(context, 'Le nom est requis');
                                 return;
                               }
+                              final navigator = Navigator.of(ctx);
                               try {
                                 final bState = ref.read(buildingProvider).value;
                                 if (bState != null) {
                                   final bldg = bState.buildings.firstWhere((b) => b.id == selectedBuilding!.id, orElse: () => BuildingModel(id: '', schoolId: '', name: ''));
                                   final duplicateName = bldg.floors.where((f) => f.id != floor?.id).any((f) => f.name.trim().toLowerCase() == nameController.text.trim().toLowerCase());
                                   if (duplicateName) {
-                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Un étage avec ce nom existe déjà'), backgroundColor: AppColors.error));
+                                    FeedbackPill.showError(context, 'Un étage avec ce nom existe déjà');
                                     return;
                                   }
                                 }
@@ -1317,9 +1339,17 @@ class _BuildingStructureScreenState
                                 } else {
                                   await ref.read(buildingProvider.notifier).updateFloor(floor!.id, FloorModel(id: floor.id, buildingId: selectedBuilding!.id, name: nameController.text.trim(), floorNumber: int.tryParse(numberController.text) ?? 0));
                                 }
-                                Navigator.pop(ctx);
+                                if (ctx.mounted && navigator.canPop()) navigator.pop();
+                                if (mounted) {
+                                  FeedbackPill.showSuccess(
+                                    context,
+                                    isNew ? 'Étage ajouté avec succès' : 'Étage modifié avec succès',
+                                  );
+                                }
                               } catch (e) {
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e'), backgroundColor: AppColors.error));
+                                if (mounted) {
+                                  FeedbackPill.showError(context, UserFriendlyError.format(e));
+                                }
                               }
                             },
                             icon: const Icon(Icons.check_rounded, size: 18),
@@ -1340,6 +1370,7 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
+        ),
       ),
     );
   }
@@ -1510,7 +1541,9 @@ class _BuildingStructureScreenState
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => Dialog(
+        builder: (ctx, setDialogState) => BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Dialog(
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.all(20),
             child: Container(
@@ -1718,19 +1751,35 @@ class _BuildingStructureScreenState
                             onPressed: () async {
                               final targetFloorId = selectedFloor?.id ?? floorId;
                               if (targetFloorId == null) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veuillez sélectionner un étage'), backgroundColor: AppColors.error));
+                                FeedbackPill.showError(context, 'Veuillez sélectionner un étage');
                                 return;
                               }
                               final roomName = nameController.text.trim().isEmpty && selectedFloor != null
                                   ? _generateRoomName(roomType, selectedFloor!, selectedFloor!.rooms)
                                   : nameController.text.trim();
-                              if (roomName.isEmpty) return;
-                              if (isNew) {
-                                await ref.read(buildingProvider.notifier).addRoom(RoomModel(id: '', floorId: targetFloorId, name: roomName, roomType: roomType, capacity: int.tryParse(capacityController.text) ?? 30));
-                              } else if (!isNew) {
-                                await ref.read(buildingProvider.notifier).updateRoom(room!.id, RoomModel(id: room.id, floorId: targetFloorId, name: roomName, roomType: roomType, capacity: int.tryParse(capacityController.text) ?? 30));
+                              if (roomName.isEmpty) {
+                                FeedbackPill.showError(context, 'Le nom de la salle est requis');
+                                return;
                               }
-                              Navigator.pop(ctx);
+                              final navigator = Navigator.of(ctx);
+                              try {
+                                if (isNew) {
+                                  await ref.read(buildingProvider.notifier).addRoom(RoomModel(id: '', floorId: targetFloorId, name: roomName, roomType: roomType, capacity: int.tryParse(capacityController.text) ?? 30));
+                                } else {
+                                  await ref.read(buildingProvider.notifier).updateRoom(room!.id, RoomModel(id: room.id, floorId: targetFloorId, name: roomName, roomType: roomType, capacity: int.tryParse(capacityController.text) ?? 30));
+                                }
+                                if (ctx.mounted && navigator.canPop()) navigator.pop();
+                                if (mounted) {
+                                  FeedbackPill.showSuccess(
+                                    context,
+                                    isNew ? 'Salle créée avec succès' : 'Salle modifiée avec succès',
+                                  );
+                                }
+                              } catch (e) {
+                                if (mounted) {
+                                  FeedbackPill.showError(context, UserFriendlyError.format(e));
+                                }
+                              }
                             },
                             icon: const Icon(Icons.check_rounded, size: 18),
                             label: Text(isNew ? 'Créer la salle' : 'Enregistrer', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
@@ -1750,6 +1799,7 @@ class _BuildingStructureScreenState
               ),
             ),
           ),
+        ),
       ),
     );
   }
@@ -1764,7 +1814,9 @@ class _BuildingStructureScreenState
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.35),
-      builder: (ctx) => Dialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.all(20),
           child: Container(
@@ -1887,6 +1939,7 @@ class _BuildingStructureScreenState
             ),
           ),
         ),
+      ),
     );
   }
 }

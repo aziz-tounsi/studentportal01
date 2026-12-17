@@ -7,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/config/supabase_config.dart';
 import 'core/network/security_trace_http_client.dart';
 import 'core/router/app_router.dart';
+import 'core/services/admin_session_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/widgets/pwa_controls.dart';
@@ -101,17 +102,29 @@ class AdminApp extends ConsumerWidget {
         final awaitingStartupVerification =
             !authState.accessVerified && (hasSession || authState.isAuthenticated);
 
-        return Stack(
-          children: [
-            Column(
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => AdminSessionService.instance.recordUserActivity(),
+          onPointerSignal: (_) => AdminSessionService.instance.recordUserActivity(),
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, _) {
+              AdminSessionService.instance.recordUserActivity();
+              return KeyEventResult.ignored;
+            },
+            child: Stack(
               children: [
-                const PwaUpdateBanner(),
-                Expanded(child: _buildGuardedBody(content, authState)),
+                Column(
+                  children: [
+                    const PwaUpdateBanner(),
+                    Expanded(child: _buildGuardedBody(content, authState)),
+                  ],
+                ),
+                if (awaitingStartupVerification)
+                  const Positioned.fill(child: _AdminStartupGuardScreen()),
               ],
             ),
-            if (awaitingStartupVerification)
-              const Positioned.fill(child: _AdminStartupGuardScreen()),
-          ],
+          ),
         );
       },
     );
@@ -363,25 +376,13 @@ class _AdminStartupGuardScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFDB0081).withValues(alpha: 0.22),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  width: 96,
-                  height: 96,
-                  fit: BoxFit.cover,
-                ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Image.asset(
+                'assets/images/app_logo.png',
+                width: 96,
+                height: 96,
+                fit: BoxFit.cover,
               ),
             ),
             const SizedBox(height: 18),

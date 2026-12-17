@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,20 @@ bool isSessionRevocationError(Object error) {
       lower.contains('school subscription is inactive') ||
       lower.contains('code: pt401') ||
       lower.contains('status: 401');
+}
+
+class StudentLoginAccount {
+  final String id;
+  final String fullName;
+  final String? niveauCode;
+  final String? studentCode;
+
+  const StudentLoginAccount({
+    required this.id,
+    required this.fullName,
+    this.niveauCode,
+    this.studentCode,
+  });
 }
 
 class AuthState {
@@ -84,11 +99,18 @@ class AuthState {
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
-  AuthNotifier() : super(AuthState(isLoading: true)) {
+  AuthNotifier()
+      : _supabase = Supabase.instance.client,
+        super(AuthState(isLoading: true)) {
     _init();
   }
 
-  final _supabase = Supabase.instance.client;
+  @visibleForTesting
+  AuthNotifier.testing({SupabaseClient? supabaseClient})
+      : _supabase = supabaseClient ?? Supabase.instance.client,
+        super(AuthState(isLoading: false, accessVerified: true));
+
+  final SupabaseClient _supabase;
   RealtimeChannel? _userChannel;
   RealtimeChannel? _schoolChannel;
   RealtimeChannel? _schoolSubChannel;
@@ -977,7 +999,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await _loadUserData(silent: true);
   }
 
-  Future<bool> signIn(String email, String password) async {
+  Future<bool> signIn(String identifier, String password) async {
+    final accounts = await signInWithIdentifier(identifier, password);
+    if (accounts != null && accounts.isNotEmpty) {
+      return false;
+    }
+    return !state.accessDenied && state.isAuthenticated;
+  }
+
+  /// Signs in with email, phone number, or student code.
+  /// Returns a list of candidate sibling profiles if multiple students share the same
+  /// phone and password; returns null on direct success or failure.
+  Future<List<StudentLoginAccount>?> signInWithIdentifier(
+    String identifier,
+    String password, {
+    String? selectedUserId,
+  }) async {
+    final cleaned = identifier.trim();
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
@@ -986,8 +1024,70 @@ class AuthNotifier extends StateNotifier<AuthState> {
     );
 
     try {
+      String loginEmail = cleaned;
+      if (!cleaned.contains('@') || selectedUserId != null) {
+        final response = await _supabase.functions.invoke(
+          'student-login',
+          body: {
+            'identifier': cleaned,
+            'password': password,
+            if (selectedUserId != null) 'selected_user_id': selectedUserId,
+          },
+        );
+
+        dynamic raw = response.data;
+        if (raw is String) {
+          try {
+            raw = jsonDecode(raw);
+          } catch (_) {}
+        }
+
+        if (response.status != 200 || raw is! Map) {
+          final err = (raw is Map ? raw['error']?.toString() : null) ??
+              'Invalid login credentials';
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: err,
+            accessVerified: true,
+          );
+          return null;
+        }
+
+        if (raw['multiple_accounts'] == true) {
+          final rawAccounts = raw['accounts'] as List? ?? [];
+          final accounts = rawAccounts
+              .whereType<Map>()
+              .map(
+                (a) => StudentLoginAccount(
+                  id: a['id']?.toString() ?? '',
+                  fullName: a['full_name']?.toString() ?? '',
+                  niveauCode: a['niveau_code']?.toString(),
+                  studentCode: a['student_code']?.toString(),
+                ),
+              )
+              .where((a) => a.id.isNotEmpty)
+              .toList();
+          state = state.copyWith(
+            isLoading: false,
+            accessVerified: true,
+          );
+          return accounts;
+        }
+
+        final resolvedEmail = raw['email']?.toString().trim() ?? '';
+        if (resolvedEmail.isEmpty) {
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: 'Invalid login credentials',
+            accessVerified: true,
+          );
+          return null;
+        }
+        loginEmail = resolvedEmail;
+      }
+
       await _supabase.auth.signInWithPassword(
-        email: email,
+        email: loginEmail,
         password: password,
       );
       if (_activeLoadFuture != null) {
@@ -996,21 +1096,40 @@ class AuthNotifier extends StateNotifier<AuthState> {
         await _loadUserData();
       }
       _subscribeToUserChanges();
-      return !state.accessDenied && state.isAuthenticated;
+      return null;
+    } on FunctionException catch (e) {
+      dynamic details = e.details;
+      String msg = 'Invalid login credentials';
+      if (details is Map && details['error'] != null) {
+        msg = details['error'].toString();
+      } else if (details is String && details.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(details);
+          if (decoded is Map && decoded['error'] != null) {
+            msg = decoded['error'].toString();
+          }
+        } catch (_) {}
+      }
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: msg,
+        accessVerified: true,
+      );
+      return null;
     } on AuthException catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.message,
         accessVerified: true,
       );
-      return false;
+      return null;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
         accessVerified: true,
       );
-      return false;
+      return null;
     }
   }
 
@@ -1071,12 +1190,124 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Request password reset - sends request to admin
   /// Works for any email - admin will verify
+  static const _pendingResetIdKey = 'pending_password_reset_id';
+  static const _pendingResetTokenKey = 'pending_password_reset_token';
+  static const _pendingResetEmailKey = 'pending_password_reset_email';
+
+  Future<void> _savePendingResetMetadata(dynamic rpcResult, String fallbackIdentifier) async {
+    if (rpcResult is! Map) return;
+    final reqId = rpcResult['request_id']?.toString();
+    final token = rpcResult['reset_token']?.toString();
+    final resolvedEmail = rpcResult['email']?.toString() ?? fallbackIdentifier.trim().toLowerCase();
+    if (reqId == null || reqId.isEmpty || token == null || token.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_pendingResetIdKey, reqId);
+    await prefs.setString(_pendingResetTokenKey, token);
+    await prefs.setString(_pendingResetEmailKey, resolvedEmail);
+  }
+
+  Future<bool> hasPendingPasswordReset() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(_pendingResetIdKey);
+    final token = prefs.getString(_pendingResetTokenKey);
+    return id != null && id.isNotEmpty && token != null && token.isNotEmpty;
+  }
+
+  Future<void> clearPendingPasswordReset({bool acknowledgeServer = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(_pendingResetIdKey);
+    final token = prefs.getString(_pendingResetTokenKey);
+    if (acknowledgeServer && id != null && id.isNotEmpty && token != null && token.isNotEmpty) {
+      try {
+        await _supabase.rpc('acknowledge_password_reset_notification', params: {
+          'p_request_id': id,
+          'p_reset_token': token,
+        });
+      } catch (_) {}
+    }
+    await prefs.remove(_pendingResetIdKey);
+    await prefs.remove(_pendingResetTokenKey);
+    await prefs.remove(_pendingResetEmailKey);
+  }
+
+  Future<Map<String, dynamic>?> checkPendingPasswordResetStatus() async {
+    final prefs = await SharedPreferences.getInstance();
+    final reqId = prefs.getString(_pendingResetIdKey);
+    final token = prefs.getString(_pendingResetTokenKey);
+    final email = prefs.getString(_pendingResetEmailKey);
+    if (reqId == null || reqId.isEmpty || token == null || token.isEmpty) {
+      return null;
+    }
+
+    try {
+      final res = await _supabase.rpc('check_password_reset_status', params: {
+        'p_request_id': reqId,
+        'p_reset_token': token,
+        if (email != null && email.isNotEmpty) 'p_email': email,
+      });
+      if (res is! Map) return null;
+      final map = Map<String, dynamic>.from(res);
+      if (map['found'] != true) {
+        await clearPendingPasswordReset();
+        return null;
+      }
+      final status = (map['status']?.toString() ?? '').toLowerCase();
+      if (status == 'completed') {
+        await clearPendingPasswordReset();
+        return null;
+      }
+      if (status == 'rejected' && map['student_notified'] == true) {
+        await clearPendingPasswordReset();
+        return null;
+      }
+      map['reset_token'] = token;
+      return map;
+    } catch (e) {
+      debugPrint('checkPendingPasswordResetStatus error: $e');
+      return null;
+    }
+  }
+
+  Future<String?> completeApprovedPasswordReset({
+    required String requestId,
+    required String resetToken,
+    required String newPassword,
+  }) async {
+    final response = await _supabase.functions.invoke(
+      'student-password-reset',
+      body: {
+        'action': 'complete_reset',
+        'request_id': requestId,
+        'reset_token': resetToken,
+        'new_password': newPassword,
+      },
+    );
+
+    dynamic raw = response.data;
+    if (raw is String) {
+      try {
+        raw = jsonDecode(raw);
+      } catch (_) {}
+    }
+
+    if (response.status != 200 || raw is! Map || raw['success'] != true) {
+      final err = (raw is Map ? raw['error']?.toString() : null) ??
+          'Impossible de mettre à jour le mot de passe.';
+      throw Exception(err);
+    }
+
+    await clearPendingPasswordReset();
+    return raw['email']?.toString();
+  }
+
   Future<void> requestPasswordReset(String email) async {
     try {
       // Use RPC function to bypass schema cache issues
-      await _supabase.rpc('create_password_reset_request', params: {
+      final rpcResult = await _supabase.rpc('create_password_reset_request', params: {
         'p_email': email.trim().toLowerCase(),
       });
+      await _savePendingResetMetadata(rpcResult, email);
+      return;
     } catch (e) {
       // If RPC doesn't exist, fall back to direct insert
       if (e.toString().contains('function') || e.toString().contains('rpc')) {

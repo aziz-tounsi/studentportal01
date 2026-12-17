@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
@@ -286,8 +287,12 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
   }
 
   Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
     if (!_isValid) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      navigator.pop();
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             _totalWeight != 100
@@ -381,11 +386,11 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
       }
 
       if (mounted) {
-        Navigator.of(context).pop();
+        navigator.pop();
         final message = _applyToAllClasses && subjectOfferingIds.length > 1
             ? 'Configuration appliquée à ${subjectOfferingIds.length} classes pour ${widget.subjectName}'
             : 'Configuration enregistrée pour ${widget.subjectName}';
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(content: Text(message), backgroundColor: AppColors.success),
         );
       }
@@ -395,28 +400,31 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
     } catch (e, stackTrace) {
       debugPrint('SubjectExamConfig: Error saving - $e');
       debugPrint('Stack trace: $stackTrace');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              UserFriendlyError.format(
-                e,
-                fallback: 'Unable to save exam configuration right now. Please try again.',
-              ),
-            ),
-            backgroundColor: AppColors.error,
-            duration: const Duration(seconds: 8),
-          ),
-        );
+      if (mounted && navigator.canPop()) {
+        navigator.pop();
       }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            UserFriendlyError.format(
+              e,
+              fallback: 'Unable to save exam configuration right now. Please try again.',
+            ),
+          ),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 8),
+        ),
+      );
     } finally {
-      setState(() => _isSaving = false);
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      child: Dialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         elevation: 12,
@@ -556,6 +564,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 

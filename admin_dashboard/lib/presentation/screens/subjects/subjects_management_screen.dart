@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/config/supabase_config.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/pagination_helper.dart';
 import '../../providers/subjects_management_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -276,7 +277,10 @@ class _SubjectsManagementScreenState
             // Blur overlay — full-app
             GestureDetector(
               onTap: () => setState(() => _showFilterDrawer = false),
-              child: Container(color: Colors.black.withOpacity(0.40)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                child: Container(color: Colors.black.withOpacity(0.28)),
+              ),
             ),
             // Drawer
             Positioned(
@@ -409,8 +413,10 @@ class _SubjectsManagementScreenState
               () async {
                 final confirm = await showDialog<bool>(
                   context: context,
-                  barrierColor: Colors.black.withOpacity(0.42),
-                  builder: (dCtx) => AlertDialog(
+                  barrierColor: Colors.black.withOpacity(0.08),
+                  builder: (dCtx) => BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                    child: AlertDialog(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       title: Row(
                         children: [
@@ -465,6 +471,7 @@ class _SubjectsManagementScreenState
                         ),
                       ],
                     ),
+                  ),
                 );
                 if (confirm == true) {
                   final ids = _selectedSubjectIds.toList();
@@ -704,11 +711,14 @@ class _SubjectsManagementScreenState
   // ════════════════════════════════════════════════════════════
   Widget _buildFilterDrawer(SubjectsManagementState state) {
     // Group niveaux by cycle
+    final primaireNiveaux =
+        state.gradeLevels.where((g) => g.levelType == 'primaire').toList()
+          ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
     final collegeNiveaux =
         state.gradeLevels.where((g) => g.levelType == 'college').toList()
           ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
     final lyceeNiveaux =
-        state.gradeLevels.where((g) => g.levelType != 'college').toList()
+        state.gradeLevels.where((g) => g.levelType == 'secondaire').toList()
           ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
     // Sections: only from selected niveaux that have hasSections
@@ -946,16 +956,26 @@ class _SubjectsManagementScreenState
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       children: [
+                        // Primaire group
+                        if (primaireNiveaux.isNotEmpty)
+                          _buildNiveauGroup(
+                            'Primaire (1-6)',
+                            primaireNiveaux,
+                            primaireNiveaux.length,
+                          ),
                         // Collège group
-                        if (collegeNiveaux.isNotEmpty)
+                        if (collegeNiveaux.isNotEmpty) ...[
+                          if (primaireNiveaux.isNotEmpty)
+                            const Divider(height: 1, color: Color(0xFFE5E7EB)),
                           _buildNiveauGroup(
                             'Collège (7-9)',
                             collegeNiveaux,
                             collegeNiveaux.length,
                           ),
+                        ],
                         // Lycée group
                         if (lyceeNiveaux.isNotEmpty) ...[
-                          if (collegeNiveaux.isNotEmpty)
+                          if (primaireNiveaux.isNotEmpty || collegeNiveaux.isNotEmpty)
                             const Divider(height: 1, color: Color(0xFFE5E7EB)),
                           _buildNiveauGroup(
                             'Lycée (1-4)',
@@ -1490,6 +1510,28 @@ class _SubjectsManagementScreenState
     );
   }
 
+  List<ExamTypeModel> _examTypesForSubject(
+    SubjectModel subject,
+    SubjectsManagementState state,
+  ) {
+    final subjectAssignments = state.assignments
+        .where((a) => a.subjectId == subject.id)
+        .toList();
+    if (subjectAssignments.isEmpty) {
+      return state.examTypes;
+    }
+    final codes = <String>{};
+    for (final a in subjectAssignments) {
+      for (final code in a.examTypes) {
+        codes.add(code.toUpperCase());
+      }
+    }
+    if (codes.isEmpty) return const [];
+    return state.examTypes
+        .where((et) => codes.contains(et.code.toUpperCase()))
+        .toList();
+  }
+
   Widget _buildSubjectCard(
     SubjectModel subject,
     SubjectsManagementState state,
@@ -1518,8 +1560,8 @@ class _SubjectsManagementScreenState
         .toSet()
         .length;
     final color = _getSubjectColor(subject.code);
-    // Get exam types for this school
-    final examTypes = state.examTypes;
+    // Get exam types linked to this subject via curriculum (fallback to school exam types)
+    final examTypes = _examTypesForSubject(subject, state);
 
     String _shortenNiveau(String name) {
       final lower = name.toLowerCase();
@@ -1607,7 +1649,7 @@ class _SubjectsManagementScreenState
                 ],
               ),
               const SizedBox(height: 10),
-              // ── Subject name ──
+              // ── Subject name (FR + AR/EN subtitle) ──
               Text(
                 subject.name,
                 style: const TextStyle(
@@ -1618,6 +1660,25 @@ class _SubjectsManagementScreenState
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
+              if ((subject.nameAr != null && subject.nameAr!.isNotEmpty) ||
+                  (subject.nameEn != null && subject.nameEn!.isNotEmpty))
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    [
+                      if (subject.nameAr != null && subject.nameAr!.isNotEmpty)
+                        subject.nameAr!,
+                      if (subject.nameEn != null && subject.nameEn!.isNotEmpty)
+                        subject.nameEn!,
+                    ].join(' • '),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF6B7280),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               const SizedBox(height: 5),
               // ── Coef chip + category ──
               Row(
@@ -2206,13 +2267,15 @@ class _SubjectsManagementScreenState
 
     // Cycle label
     String cycleLabel = niveau.levelTypeLabel;
-    final codeUp = niveau.code.toUpperCase();
-    if (codeUp.contains('3')) {
-      cycleLabel = "Cycle d'orientation";
-    } else if (codeUp.contains('4') || codeUp.contains('5')) {
-      cycleLabel = 'Cycle central';
-    } else if (codeUp.contains('6')) {
-      cycleLabel = "Cycle d'adaptation";
+    if (niveau.levelType != 'primaire') {
+      final codeUp = niveau.code.toUpperCase();
+      if (codeUp.contains('3')) {
+        cycleLabel = "Cycle d'orientation";
+      } else if (codeUp.contains('4') || codeUp.contains('5')) {
+        cycleLabel = 'Cycle central';
+      } else if (codeUp.contains('6')) {
+        cycleLabel = "Cycle d'adaptation";
+      }
     }
 
     final hasSections = niveau.sections.isNotEmpty;
@@ -2667,7 +2730,7 @@ class _SubjectsManagementScreenState
       ),
       child: Row(
         children: [
-          // ── Subject badge + name ──
+          // ── Subject badge + name + exam types ──
           Expanded(
             flex: 4,
             child: Row(
@@ -2692,14 +2755,68 @@ class _SubjectsManagementScreenState
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    assignment.subjectName ?? '',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                      color: Color(0xFF374151),
-                    ),
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        assignment.subjectName ?? '',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF374151),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (assignment.subjectNameAr != null &&
+                          assignment.subjectNameAr!.isNotEmpty)
+                        Text(
+                          [
+                            assignment.subjectNameAr!,
+                            if (assignment.subjectNameEn != null &&
+                                assignment.subjectNameEn!.isNotEmpty)
+                              assignment.subjectNameEn!,
+                          ].join(' • '),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF9CA3AF),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      if (assignment.examTypes.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: assignment.examTypes.map((code) {
+                            final matched = state.examTypes
+                                .where((e) =>
+                                    e.code.toUpperCase() == code.toUpperCase())
+                                .firstOrNull;
+                            final label = matched != null
+                                ? matched.name
+                                : code;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0ECFE),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                label,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF5B21B6),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -2914,7 +3031,7 @@ class _SubjectsManagementScreenState
       0,
       (sum, a) => sum + a.weeklyHours,
     );
-    final examTypes = state.examTypes;
+    final examTypes = _examTypesForSubject(subject, state);
 
     final filterController = TextEditingController();
     showGeneralDialog(
@@ -2925,13 +3042,16 @@ class _SubjectsManagementScreenState
       transitionDuration: const Duration(milliseconds: 110),
       transitionBuilder: (ctx, a1, a2, child) {
         final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return FadeTransition(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6 * a1.value, sigmaY: 6 * a1.value),
+          child: FadeTransition(
             opacity: curve,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
               child: child,
             ),
-          );
+          ),
+        );
       },
       pageBuilder: (ctx, _, __) {
         final Set<String> selectedDetailIds = {};
@@ -2953,13 +3073,12 @@ class _SubjectsManagementScreenState
                       )
                       .toList();
             final totalFilteredItems = filtered.length;
-            final totalPages = detailItemsPerPage == -1
-                ? 1
-                : (totalFilteredItems / detailItemsPerPage).ceil().clamp(1, 99999);
-            if (detailCurrentPage > totalPages) detailCurrentPage = totalPages;
-            final pagedAssignments = detailItemsPerPage == -1
-                ? filtered
-                : filtered.skip((detailCurrentPage - 1) * detailItemsPerPage).take(detailItemsPerPage).toList();
+            final detailSlice = paginateItems(
+              filtered,
+              page: detailCurrentPage,
+              perPage: detailItemsPerPage,
+            );
+            final pagedAssignments = detailSlice.items;
             return Center(
               child: Material(
                 color: Colors.transparent,
@@ -3044,6 +3163,29 @@ class _SubjectsManagementScreenState
                                         height: 1.2,
                                       ),
                                     ),
+                                    if ((subject.nameAr != null &&
+                                            subject.nameAr!.trim().isNotEmpty) ||
+                                        (subject.nameEn != null &&
+                                            subject.nameEn!
+                                                .trim()
+                                                .isNotEmpty)) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        [
+                                          if (subject.nameAr != null &&
+                                              subject.nameAr!.trim().isNotEmpty)
+                                            subject.nameAr!.trim(),
+                                          if (subject.nameEn != null &&
+                                              subject.nameEn!.trim().isNotEmpty)
+                                            subject.nameEn!.trim(),
+                                        ].join(' • '),
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: Color(0xFF6B7280),
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 6),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
@@ -3667,78 +3809,16 @@ class _SubjectsManagementScreenState
                                                 },
                                               ),
                                               // ── Users table style bottom pagination footer ──
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                                                decoration: const BoxDecoration(
-                                                  color: Color(0xFFFAFAFB),
-                                                  border: Border(top: BorderSide(color: Color(0xFFE5E7EB))),
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    const Text('Afficher par ', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.white,
-                                                        borderRadius: BorderRadius.circular(8),
-                                                        border: Border.all(color: const Color(0xFFE5E7EB)),
-                                                      ),
-                                                      child: DropdownButtonHideUnderline(
-                                                        child: DropdownButton<int>(
-                                                          value: detailItemsPerPage,
-                                                          isDense: true,
-                                                          borderRadius: BorderRadius.circular(10),
-                                                          dropdownColor: Colors.white,
-                                                          elevation: 4,
-                                                          menuMaxHeight: 200,
-                                                          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: Color(0xFF6B7280)),
-                                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF374151)),
-                                                          items: detailPerPageOptions.map((v) => DropdownMenuItem(
-                                                            value: v,
-                                                            child: Text(v == -1 ? 'Tous' : '$v', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
-                                                          )).toList(),
-                                                          onChanged: (v) => setDetailState(() {
-                                                            detailItemsPerPage = v!;
-                                                            detailCurrentPage = 1;
-                                                         }),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const Spacer(),
-                                                    Text(
-                                                      'Page $detailCurrentPage sur ${totalPages == 0 ? 1 : totalPages}',
-                                                      style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
-                                                    ),
-                                                    const SizedBox(width: 12),
-                                                    Container(
-                                                      decoration: BoxDecoration(
-                                                        borderRadius: BorderRadius.circular(6),
-                                                        border: Border.all(color: const Color(0xFFE5E7EB)),
-                                                      ),
-                                                      child: Row(
-                                                        children: [
-                                                          InkWell(
-                                                            onTap: detailCurrentPage > 1 ? () => setDetailState(() => detailCurrentPage--) : null,
-                                                            borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
-                                                            child: Padding(
-                                                              padding: const EdgeInsets.all(4),
-                                                              child: Icon(Icons.chevron_left, size: 18, color: detailCurrentPage > 1 ? const Color(0xFF374151) : const Color(0xFF9CA3AF)),
-                                                            ),
-                                                          ),
-                                                          Container(width: 1, height: 24, color: const Color(0xFFE5E7EB)),
-                                                          InkWell(
-                                                            onTap: detailCurrentPage < totalPages ? () => setDetailState(() => detailCurrentPage++) : null,
-                                                            borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
-                                                            child: Padding(
-                                                              padding: const EdgeInsets.all(4),
-                                                              child: Icon(Icons.chevron_right, size: 18, color: detailCurrentPage < totalPages ? const Color(0xFF374151) : const Color(0xFF9CA3AF)),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
+                                              AdminPaginationBar(
+                                                slice: detailSlice,
+                                                itemsPerPage: detailItemsPerPage,
+                                                perPageOptions: detailPerPageOptions,
+                                                borderRadius: BorderRadius.zero,
+                                                onItemsPerPageChanged: (v) => setDetailState(() {
+                                                  detailItemsPerPage = v;
+                                                  detailCurrentPage = 1;
+                                                }),
+                                                onPageChanged: (p) => setDetailState(() => detailCurrentPage = p),
                                               ),
                                             ],
                                           ),
@@ -3817,7 +3897,9 @@ class _SubjectsManagementScreenState
                                     () async {
                                       final confirm = await showDialog<bool>(
                                         context: ctx,
-                                        builder: (dCtx) => AlertDialog(
+                                        builder: (dCtx) => BackdropFilter(
+                                          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                                          child: AlertDialog(
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                             title: Row(
                                               children: [
@@ -3874,6 +3956,7 @@ class _SubjectsManagementScreenState
                                               ),
                                             ],
                                           ),
+                                        ),
                                       );
                                       if (confirm == true) {
                                         for (final aid in selectedDetailIds.toList()) {
@@ -4063,27 +4146,41 @@ class _SubjectsManagementScreenState
 
   void _showSubjectDialog([SubjectModel? subject]) {
     final nameCtrl = TextEditingController(text: subject?.name);
+    final nameArCtrl = TextEditingController(text: subject?.nameAr);
+    final nameEnCtrl = TextEditingController(text: subject?.nameEn);
     final codeCtrl = TextEditingController(text: subject?.code);
     final descCtrl = TextEditingController(text: subject?.description);
     String selectedCategory = subject?.category ?? 'Fondamental';
     double coefficient = subject?.defaultCoefficient ?? 1.0;
+    bool coefficientEdited = false;
+    bool isSaving = false;
     final Set<String> selectedNiveauIds = {};
     final Map<String, Set<String>> selectedSectionIdsByNiveau = {};
     final Set<String> selectedTeacherIds = {};
     final Set<String> selectedExamTypeIds = {};
 
-    // Pre-select niveaux from existing assignments
+    // Pre-select niveaux, exam types, coefficient, and teachers from existing assignments
     if (subject != null) {
       final stateAsync = ref.read(subjectsManagementProvider);
       stateAsync.whenData((state) {
         final subjectAssignments = state.assignments.where(
           (a) => a.subjectId == subject.id,
-        );
+        ).toList();
+        if (subject.defaultCoefficient == null && subjectAssignments.isNotEmpty) {
+          coefficient = subjectAssignments.first.coefficient;
+        }
+        final usedExamCodes = <String>{};
         for (final a in subjectAssignments) {
           selectedNiveauIds.add(a.gradeLevelId);
+          usedExamCodes.addAll(a.examTypes.map((e) => e.toUpperCase()));
           if (a.sectionId != null) {
             selectedSectionIdsByNiveau.putIfAbsent(a.gradeLevelId, () => {});
             selectedSectionIdsByNiveau[a.gradeLevelId]!.add(a.sectionId!);
+          }
+        }
+        for (final et in state.examTypes) {
+          if (usedExamCodes.contains(et.code.toUpperCase())) {
+            selectedExamTypeIds.add(et.id);
           }
         }
         // Pre-select teachers
@@ -4129,7 +4226,9 @@ class _SubjectsManagementScreenState
       context: context,
       barrierColor: Colors.transparent,
       builder: (ctx) {
-        return StatefulBuilder(
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          child: StatefulBuilder(
           builder: (ctx, setDialogState) {
             // Fetch data from provider
             final stateAsync = ref.read(subjectsManagementProvider);
@@ -4267,11 +4366,45 @@ class _SubjectsManagementScreenState
                                   const SizedBox(height: 16),
 
                                   // Nom
-                                  _buildFieldLabel('Nom de la matière'),
+                                  _buildFieldLabel('Nom de la matière (Français)'),
                                   const SizedBox(height: 8),
                                   _buildTextField(
                                     nameCtrl,
                                     'Ex: Mathématiques Avancées',
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _buildFieldLabel('Nom (Arabe)'),
+                                            const SizedBox(height: 8),
+                                            _buildTextField(
+                                              nameArCtrl,
+                                              'مثال: مجال العلوم والتكنولوجيا',
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _buildFieldLabel('Nom (Anglais)'),
+                                            const SizedBox(height: 8),
+                                            _buildTextField(
+                                              nameEnCtrl,
+                                              'Ex: Science & Technology',
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 20),
 
@@ -4482,11 +4615,13 @@ class _SubjectsManagementScreenState
                                             children: [
                                               InkWell(
                                                 onTap: () => setDialogState(() {
-                                                  if (coefficient > 0.5)
+                                                  if (coefficient > 0.5) {
                                                     coefficient =
                                                         (coefficient * 2 - 1)
                                                             .round() /
                                                         2;
+                                                    coefficientEdited = true;
+                                                  }
                                                 }),
                                                 borderRadius:
                                                     const BorderRadius.horizontal(
@@ -4537,11 +4672,13 @@ class _SubjectsManagementScreenState
                                               ),
                                               InkWell(
                                                 onTap: () => setDialogState(() {
-                                                  if (coefficient < 6)
+                                                  if (coefficient < 6) {
                                                     coefficient =
                                                         (coefficient * 2 + 1)
                                                             .round() /
                                                         2;
+                                                    coefficientEdited = true;
+                                                  }
                                                 }),
                                                 borderRadius:
                                                     const BorderRadius.horizontal(
@@ -4616,6 +4753,11 @@ class _SubjectsManagementScreenState
                                   // ── Niveaux grouped by cycle ──
                                   Builder(
                                     builder: (_) {
+                                      final primaireNiveaux = gradeLevels
+                                          .where(
+                                            (l) => l.levelType == 'primaire',
+                                          )
+                                          .toList();
                                       final collegeNiveaux = gradeLevels
                                           .where(
                                             (l) => l.levelType == 'college',
@@ -4623,16 +4765,22 @@ class _SubjectsManagementScreenState
                                           .toList();
                                       final lyceeNiveaux = gradeLevels
                                           .where(
-                                            (l) => l.levelType != 'college',
+                                            (l) =>
+                                                l.levelType != 'primaire' &&
+                                                l.levelType != 'college',
                                           )
                                           .toList();
                                       final allSections =
                                           stateAsync.value?.sections ?? [];
 
-                                      // ── Build COLLÈGE box ──
-                                      Widget buildCollegeBox() {
-                                        if (collegeNiveaux.isEmpty)
+                                      // ── Build ÉCOLE PRIMAIRE / COLLÈGE box ──
+                                      Widget buildSimpleCycleBox(
+                                        String title,
+                                        List<GradeLevelModel> levels,
+                                      ) {
+                                        if (levels.isEmpty) {
                                           return const SizedBox.shrink();
+                                        }
                                         return Container(
                                           width: double.infinity,
                                           padding: const EdgeInsets.all(14),
@@ -4650,7 +4798,7 @@ class _SubjectsManagementScreenState
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                'COLLÈGE',
+                                                title,
                                                 style: TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.w700,
@@ -4662,7 +4810,7 @@ class _SubjectsManagementScreenState
                                               Wrap(
                                                 spacing: 8,
                                                 runSpacing: 8,
-                                                children: collegeNiveaux.map((
+                                                children: levels.map((
                                                   level,
                                                 ) {
                                                   final isSel =
@@ -5083,7 +5231,18 @@ class _SubjectsManagementScreenState
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          buildCollegeBox(),
+                                          buildSimpleCycleBox(
+                                            'ÉCOLE PRIMAIRE',
+                                            primaireNiveaux,
+                                          ),
+                                          if (primaireNiveaux.isNotEmpty &&
+                                              (collegeNiveaux.isNotEmpty ||
+                                                  lyceeNiveaux.isNotEmpty))
+                                            const SizedBox(height: 12),
+                                          buildSimpleCycleBox(
+                                            'COLLÈGE',
+                                            collegeNiveaux,
+                                          ),
                                           if (collegeNiveaux.isNotEmpty &&
                                               lyceeNiveaux.isNotEmpty)
                                             const SizedBox(height: 12),
@@ -5383,7 +5542,9 @@ class _SubjectsManagementScreenState
                                 SizedBox(
                                   height: 40,
                                   child: TextButton(
-                                    onPressed: () => Navigator.pop(ctx),
+                                    onPressed: isSaving
+                                        ? null
+                                        : () => Navigator.pop(ctx),
                                     style: TextButton.styleFrom(
                                       foregroundColor: const Color(0xFF6B7280),
                                       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -5401,73 +5562,152 @@ class _SubjectsManagementScreenState
                                 SizedBox(
                                   height: 40,
                                   child: ElevatedButton.icon(
-                                    icon: const Icon(Icons.check_rounded, size: 18),
-                                  label: Text(
-                                    subject == null
-                                        ? 'Enregistrer la matière'
-                                        : 'Enregistrer',
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
+                                    icon: isSaving
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(Icons.check_rounded, size: 18),
+                                    label: Text(
+                                      subject == null
+                                          ? 'Enregistrer la matière'
+                                          : 'Enregistrer',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ),
-                                  onPressed: () async {
-                                    if (nameCtrl.text.trim().isEmpty ||
-                                        codeCtrl.text.trim().isEmpty) {
-                                      _showError(
-                                        'Le nom et le code sont obligatoires',
-                                      );
-                                      return;
-                                    }
-                                    final newSubject = SubjectModel(
-                                      id: subject?.id ?? '',
-                                      schoolId: subject?.schoolId ?? '',
-                                      name: nameCtrl.text.trim(),
-                                      code: codeCtrl.text.trim().toUpperCase(),
-                                      description: descCtrl.text.trim().isEmpty
-                                          ? null
-                                          : descCtrl.text.trim(),
-                                      category: selectedCategory,
-                                      defaultCoefficient: coefficient,
-                                    );
-                                    try {
-                                      if (subject == null) {
-                                        await ref
-                                            .read(
-                                              subjectsManagementProvider
-                                                  .notifier,
-                                            )
-                                            .addSubject(newSubject);
-                                      } else {
-                                        await ref
-                                            .read(
-                                              subjectsManagementProvider
-                                                  .notifier,
-                                            )
-                                            .updateSubject(
-                                              subject.id,
-                                              newSubject,
+                                    onPressed: isSaving
+                                        ? null
+                                        : () async {
+                                            if (nameCtrl.text.trim().isEmpty ||
+                                                codeCtrl.text.trim().isEmpty) {
+                                              _showError(
+                                                'Le nom et le code sont obligatoires',
+                                              );
+                                              return;
+                                            }
+                                            for (final nId in selectedNiveauIds) {
+                                              final level = gradeLevels
+                                                  .where((g) => g.id == nId)
+                                                  .firstOrNull;
+                                              if (level != null &&
+                                                  level.hasSections &&
+                                                  (selectedSectionIdsByNiveau[nId]
+                                                          ?.isEmpty ??
+                                                      true)) {
+                                                _showError(
+                                                  'Sélectionnez au moins une filière pour ${level.name}',
+                                                );
+                                                return;
+                                              }
+                                            }
+                                            if (selectedExamTypeIds.isNotEmpty &&
+                                                selectedNiveauIds.isEmpty) {
+                                              _showError(
+                                                'Sélectionnez au moins un niveau pour associer les types d\'examen',
+                                              );
+                                              return;
+                                            }
+
+                                            final selectedExamCodes = allExamTypes
+                                                .where(
+                                                  (et) => selectedExamTypeIds
+                                                      .contains(et.id),
+                                                )
+                                                .map((et) => et.code)
+                                                .toList();
+
+                                            final newSubject = SubjectModel(
+                                              id: subject?.id ?? '',
+                                              schoolId: subject?.schoolId ?? '',
+                                              name: nameCtrl.text.trim(),
+                                              nameAr: nameArCtrl.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? ''
+                                                  : nameArCtrl.text.trim(),
+                                              nameEn: nameEnCtrl.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? null
+                                                  : nameEnCtrl.text.trim(),
+                                              code: codeCtrl.text
+                                                  .trim()
+                                                  .toUpperCase(),
+                                              description: descCtrl.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? null
+                                                  : descCtrl.text.trim(),
+                                              category: selectedCategory,
+                                              color: subject?.color,
+                                              defaultCoefficient: coefficient,
+                                              displayOrder:
+                                                  subject?.displayOrder,
+                                              isActive:
+                                                  subject?.isActive ?? true,
                                             );
-                                      }
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                      _showSuccess(
-                                        subject == null
-                                            ? 'Matière ajoutée'
-                                            : 'Matière modifiée',
-                                      );
-                                    } catch (e) {
-                                      _showError(UserFriendlyError.format(e));
-                                    }
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: _brand,
-                                    foregroundColor: Colors.white,
-                                    elevation: 2,
-                                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+
+                                            final navigator = Navigator.of(ctx);
+                                            setDialogState(() => isSaving = true);
+                                            try {
+                                              await ref
+                                                  .read(
+                                                    subjectsManagementProvider
+                                                        .notifier,
+                                                  )
+                                                  .saveSubjectWithRelations(
+                                                    existingSubjectId:
+                                                        subject?.id,
+                                                    subject: newSubject,
+                                                    selectedNiveauIds:
+                                                        selectedNiveauIds,
+                                                    selectedSectionIdsByNiveau:
+                                                        selectedSectionIdsByNiveau,
+                                                    selectedExamCodes:
+                                                        selectedExamCodes,
+                                                    selectedTeacherIds:
+                                                        selectedTeacherIds,
+                                                    coefficient: coefficient,
+                                                    coefficientModified:
+                                                        coefficientEdited,
+                                                  );
+                                              if (ctx.mounted &&
+                                                  navigator.canPop()) {
+                                                navigator.pop();
+                                              }
+                                              _showSuccess(
+                                                subject == null
+                                                    ? 'Matière ajoutée'
+                                                    : 'Matière modifiée',
+                                              );
+                                            } catch (e) {
+                                              if (ctx.mounted) {
+                                                setDialogState(
+                                                  () => isSaving = false,
+                                                );
+                                              }
+                                              _showError(
+                                                UserFriendlyError.format(e),
+                                              );
+                                            }
+                                          },
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: _brand,
+                                      foregroundColor: Colors.white,
+                                      elevation: 2,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
-                                  ),
                                   ),
                                 ),
                               ],
@@ -5479,6 +5719,7 @@ class _SubjectsManagementScreenState
                   ),
                 );
           },
+        ),
         );
       },
     );
@@ -5850,6 +6091,10 @@ class _SubjectsManagementScreenState
     final coefCtrl = TextEditingController(text: coefficient.toInt().toString());
     double weeklyHours = assignment?.weeklyHours ?? 0;
     bool isMainSubject = assignment?.isMainSubject ?? false;
+    final Set<String> selectedExamCodes = {
+      ...?assignment?.examTypes.map((e) => e.toUpperCase()),
+    };
+    bool isSaving = false;
 
     final isEditing = assignment != null;
 
@@ -5860,7 +6105,10 @@ class _SubjectsManagementScreenState
         builder: (ctx, setState) => Stack(
           children: [
             Positioned.fill(
-              child: Container(color: Colors.black.withOpacity(0.40)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                child: Container(color: Colors.black.withOpacity(0.28)),
+              ),
             ),
             Center(
               child: Material(
@@ -6352,6 +6600,68 @@ class _SubjectsManagementScreenState
                                   ),
                                 ),
 
+                                const SizedBox(height: 20),
+                                _buildSectionTitle('Types d\'Examen'),
+                                const SizedBox(height: 8),
+                                if (state.examTypes.isEmpty)
+                                  Text(
+                                    'Aucun type d\'examen configuré.',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                                  )
+                                else
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: state.examTypes.map((et) {
+                                      final codeUpper = et.code.toUpperCase();
+                                      final isSelected = selectedExamCodes.contains(codeUpper);
+                                      return InkWell(
+                                        onTap: () => setState(() {
+                                          if (isSelected) {
+                                            selectedExamCodes.remove(codeUpper);
+                                          } else {
+                                            selectedExamCodes.add(codeUpper);
+                                          }
+                                        }),
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                          decoration: BoxDecoration(
+                                            color: isSelected ? _brand : Colors.white,
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: isSelected ? _brand : const Color(0xFFD1D5DB),
+                                              width: isSelected ? 1.5 : 1,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                et.code,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isSelected ? Colors.white : const Color(0xFF374151),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Text(
+                                                et.name,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: isSelected
+                                                      ? Colors.white.withValues(alpha: 0.85)
+                                                      : Colors.grey.shade500,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+
                                 // Suggested subjects button
                                 if (gradeId != null && assignment == null) ...[
                                   const SizedBox(height: 14),
@@ -6370,7 +6680,7 @@ class _SubjectsManagementScreenState
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 12),
                               ],
                             ),
                           ),
@@ -6389,7 +6699,7 @@ class _SubjectsManagementScreenState
                               SizedBox(
                                 height: 40,
                                 child: TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
+                                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
                                   style: TextButton.styleFrom(
                                     foregroundColor: const Color(0xFF6B7280),
                                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -6401,32 +6711,67 @@ class _SubjectsManagementScreenState
                               SizedBox(
                                 height: 40,
                                 child: ElevatedButton(
-                                  onPressed: () async {
-                                    if (subjectId == null || gradeId == null) {
-                                      _showError('Veuillez sélectionner une matière et un niveau');
-                                      return;
-                                    }
-                                    final newAssignment = SubjectAssignmentModel(
-                                      id: assignment?.id ?? '',
-                                      subjectId: subjectId!,
-                                      gradeLevelId: gradeId!,
-                                      sectionId: sectionId,
-                                      coefficient: coefficient,
-                                      weeklyHours: weeklyHours,
-                                      isMainSubject: isMainSubject,
-                                    );
-                                    try {
-                                      if (assignment == null) {
-                                        await ref.read(subjectsManagementProvider.notifier).addAssignment(newAssignment);
-                                      } else {
-                                        await ref.read(subjectsManagementProvider.notifier).updateAssignment(assignment.id, newAssignment);
-                                      }
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                      _showSuccess(assignment == null ? 'Affectation ajoutée' : 'Affectation modifiée');
-                                    } catch (e) {
-                                      _showError(UserFriendlyError.format(e));
-                                    }
-                                  },
+                                  onPressed: isSaving
+                                      ? null
+                                      : () async {
+                                          if (subjectId == null || gradeId == null) {
+                                            _showError('Veuillez sélectionner une matière et un niveau');
+                                            return;
+                                          }
+                                          final selectedGrade = state.gradeLevels
+                                              .where((g) => g.id == gradeId)
+                                              .firstOrNull;
+                                          if (selectedGrade != null &&
+                                              selectedGrade.hasSections &&
+                                              (sectionId == null || sectionId!.isEmpty)) {
+                                            _showError('Veuillez sélectionner une filière pour ${selectedGrade.name}');
+                                            return;
+                                          }
+                                          final effectiveSectionId =
+                                              (selectedGrade != null && !selectedGrade.hasSections)
+                                                  ? null
+                                                  : sectionId;
+                                          final orderedExamCodes = state.examTypes
+                                              .where((et) => selectedExamCodes.contains(et.code.toUpperCase()))
+                                              .map((et) => et.code)
+                                              .toList();
+                                          final newAssignment = SubjectAssignmentModel(
+                                            id: assignment?.id ?? '',
+                                            subjectId: subjectId!,
+                                            gradeLevelId: gradeId!,
+                                            sectionId: effectiveSectionId,
+                                            coefficient: coefficient,
+                                            weeklyHours: weeklyHours,
+                                            isMainSubject: isMainSubject,
+                                            examTypes: orderedExamCodes,
+                                          );
+                                          final navigator = Navigator.of(ctx);
+                                          setState(() => isSaving = true);
+                                          try {
+                                            if (assignment == null) {
+                                              await ref
+                                                  .read(subjectsManagementProvider.notifier)
+                                                  .addAssignment(newAssignment);
+                                            } else {
+                                              await ref
+                                                  .read(subjectsManagementProvider.notifier)
+                                                  .updateAssignment(
+                                                    assignment.id,
+                                                    newAssignment,
+                                                    includeEmptyExamTypes: true,
+                                                  );
+                                            }
+                                            if (ctx.mounted && navigator.canPop()) {
+                                              navigator.pop();
+                                            }
+                                            _showSuccess(
+                                              assignment == null ? 'Affectation ajoutée' : 'Affectation modifiée',
+                                            );
+                                          } catch (e) {
+                                            if (ctx.mounted) setState(() => isSaving = false);
+                                            _showError(UserFriendlyError.format(e));
+                                          }
+                                        },
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: _brand,
                                     foregroundColor: Colors.white,
@@ -6434,10 +6779,19 @@ class _SubjectsManagementScreenState
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                     padding: const EdgeInsets.symmetric(horizontal: 20),
                                   ),
-                                  child: Text(
-                                    assignment == null ? 'Ajouter' : 'Enregistrer',
-                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                  ),
+                                  child: isSaving
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          assignment == null ? 'Ajouter' : 'Enregistrer',
+                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                        ),
                                 ),
                               ),
                             ],
@@ -6459,7 +6813,9 @@ class _SubjectsManagementScreenState
   void _confirmDeleteSubject(SubjectModel subject) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6535,13 +6891,16 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
+      ),
     );
   }
 
   void _confirmDeleteAssignment(SubjectAssignmentModel assignment) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6602,6 +6961,7 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -6609,7 +6969,9 @@ class _SubjectsManagementScreenState
     final count = _selectedAssignmentIds.length;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
@@ -6649,13 +7011,13 @@ class _SubjectsManagementScreenState
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed: () async {
+                    final ids = _selectedAssignmentIds.toList();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _clearSelection();
                     try {
-                      final notifier = ref.read(subjectsManagementProvider.notifier);
-                      for (final id in _selectedAssignmentIds) {
-                        await notifier.deleteAssignment(id);
-                      }
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      _clearSelection();
+                      await ref
+                          .read(subjectsManagementProvider.notifier)
+                          .bulkDeleteAssignments(ids);
                       _showSuccess(
                         '$count affectation${count > 1 ? 's' : ''} supprimée${count > 1 ? 's' : ''}',
                       );
@@ -6680,6 +7042,7 @@ class _SubjectsManagementScreenState
             ),
           ],
         ),
+      ),
     );
   }
 
@@ -6839,9 +7202,9 @@ class _SubjectsManagementScreenState
                   final notifier = ref.read(
                     subjectsManagementProvider.notifier,
                   );
-                  final stateValue = ref.read(subjectsManagementProvider);
+                  final currentState = ref.read(subjectsManagementProvider).value;
 
-                  await stateValue.whenData((currentState) async {
+                  if (currentState != null) {
                     for (final id in _selectedAssignmentIds) {
                       final assignment = currentState.assignments.firstWhere(
                         (a) => a.id == id,
@@ -6867,12 +7230,13 @@ class _SubjectsManagementScreenState
                         gradeLevelName: assignment.gradeLevelName,
                         sectionName: assignment.sectionName,
                         semesterName: assignment.semesterName,
+                        examTypes: assignment.examTypes,
                         examConfigs: assignment.examConfigs,
                       );
 
                       await notifier.updateAssignment(id, updated);
                     }
-                  });
+                  }
 
                   if (ctx.mounted) Navigator.pop(ctx);
                   _clearSelection();
@@ -7014,20 +7378,18 @@ class _SubjectsManagementScreenState
     String? editTeacherId,
   }) {
     String? selectedTeacherId = editTeacherId;
-    String? selectedSubjectId;
+    final Set<String> selectedSubjectIds = {};
     final Set<String> selectedNiveauIds = {};
     final Set<String> selectedSectionIds = {};
     final Set<String> selectedClassIds = {};
 
-    // If editing, pre-populate selections
+    // If editing, pre-populate ALL existing subject, niveau, section, class selections
     if (editTeacherId != null) {
       final existingAssignments = state.teacherAssignments
           .where((a) => a.teacherId == editTeacherId)
           .toList();
-      if (existingAssignments.isNotEmpty) {
-        selectedSubjectId = existingAssignments.first.subjectId;
-      }
       for (final a in existingAssignments) {
+        if (a.subjectId.isNotEmpty) selectedSubjectIds.add(a.subjectId);
         if (a.niveauId != null) selectedNiveauIds.add(a.niveauId!);
         if (a.classId != null) selectedClassIds.add(a.classId!);
       }
@@ -7052,8 +7414,10 @@ class _SubjectsManagementScreenState
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => StatefulBuilder(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: StatefulBuilder(
           builder: (ctx, setDialogState) {
             // Niveaux that require section selection
             final niveauxWithSectionsIds = state.gradeLevels
@@ -7187,35 +7551,68 @@ class _SubjectsManagementScreenState
                             ],
                             const SizedBox(height: 20),
 
-                            // 2. Matière
-                            _dialogFieldLabel('Matière', required: true),
-                            DropdownButtonFormField<String>(
-                              value: selectedSubjectId,
-                              decoration: dialogInputDeco(hintText: 'Sélectionner une matière'),
-                              borderRadius: BorderRadius.circular(12),
-                              dropdownColor: Colors.white,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: Color(0xFF1A1A2E)),
-                              items: state.subjects
-                                  .map(
-                                    (s) => DropdownMenuItem(
-                                      value: s.id,
-                                      child: Text(s.name),
+                            // 2. Matières (multi-select)
+                            _dialogFieldLabel(
+                              'Matières enseignées (${selectedSubjectIds.length} sélectionnée(s))',
+                              required: true,
+                            ),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8F9FA),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: const Color(0xFFE5E7EB)),
+                              ),
+                              child: state.subjects.isEmpty
+                                  ? const Text(
+                                      'Aucune matière disponible',
+                                      style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
+                                    )
+                                  : Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: state.subjects.map((subject) {
+                                        final isSelected = selectedSubjectIds.contains(subject.id);
+                                        return FilterChip(
+                                          label: Text(subject.name),
+                                          selected: isSelected,
+                                          onSelected: (v) {
+                                            setDialogState(() {
+                                              if (v) {
+                                                selectedSubjectIds.add(subject.id);
+                                              } else {
+                                                selectedSubjectIds.remove(subject.id);
+                                              }
+                                            });
+                                          },
+                                          backgroundColor: Colors.white,
+                                          selectedColor: AppColors.primary.withOpacity(0.12),
+                                          checkmarkColor: AppColors.primary,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(8),
+                                            side: BorderSide(
+                                              color: isSelected
+                                                  ? AppColors.primary
+                                                  : const Color(0xFFE5E7EB),
+                                            ),
+                                          ),
+                                          labelStyle: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight:
+                                                isSelected ? FontWeight.w600 : FontWeight.w500,
+                                            color: isSelected
+                                                ? AppColors.primary
+                                                : const Color(0xFF374151),
+                                          ),
+                                        );
+                                      }).toList(),
                                     ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                setDialogState(() {
-                                  selectedSubjectId = v;
-                                  selectedNiveauIds.clear();
-                                  selectedSectionIds.clear();
-                                  selectedClassIds.clear();
-                                });
-                              },
                             ),
                             const SizedBox(height: 20),
 
                             // 3. Niveaux (chips)
-                            if (selectedSubjectId != null) ...[
+                            if (selectedSubjectIds.isNotEmpty) ...[
                               _dialogFieldLabel('Niveaux'),
                               Wrap(
                                 spacing: 8,
@@ -7420,8 +7817,8 @@ class _SubjectsManagementScreenState
                               _showError('Veuillez sélectionner un professeur');
                               return;
                             }
-                            if (selectedSubjectId == null) {
-                              _showError('Veuillez sélectionner une matière');
+                            if (selectedSubjectIds.isEmpty) {
+                              _showError('Veuillez sélectionner au moins une matière');
                               return;
                             }
                             try {
@@ -7429,9 +7826,9 @@ class _SubjectsManagementScreenState
                               if (editTeacherId != null) {
                                 await notifier.deleteAllTeacherAssignments(editTeacherId);
                               }
-                              await notifier.addTeacherAssignmentsBulk(
+                              await notifier.addTeacherAssignmentsMultiSubjectBulk(
                                 teacherId: selectedTeacherId!,
-                                subjectId: selectedSubjectId!,
+                                subjectIds: selectedSubjectIds.toList(),
                                 niveauIds: selectedNiveauIds.toList(),
                                 classIds: selectedClassIds.toList(),
                               );
@@ -7464,6 +7861,7 @@ class _SubjectsManagementScreenState
             );
           },
         ),
+      ),
     );
   }
 
@@ -7472,6 +7870,7 @@ class _SubjectsManagementScreenState
     final fullNameController = TextEditingController();
     final emailController = TextEditingController();
     final phoneController = TextEditingController(text: '+216 ');
+    final Set<String> selectedSubjectIds = {};
     bool isCreating = false;
 
     // ── Compact field helpers (class_detail style) ──
@@ -7497,148 +7896,200 @@ class _SubjectsManagementScreenState
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.42),
-      builder: (ctx) => StatefulBuilder(
+      barrierColor: Colors.black.withOpacity(0.08),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: StatefulBuilder(
           builder: (ctx, setDialogState) {
             return Center(
               child: Material(
                 color: Colors.transparent,
                 child: Container(
-                  width: 440,
+                  width: 480,
+                  constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.9),
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 24)],
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // ── Header ──
-                      Row(children: [
-                        Container(
-                          width: 36, height: 36,
-                          decoration: BoxDecoration(color: _brandLight, borderRadius: BorderRadius.circular(10)),
-                          child: const Icon(Icons.person_add_rounded, color: _brand, size: 18),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // ── Header ──
+                        Row(children: [
+                          Container(
+                            width: 36, height: 36,
+                            decoration: BoxDecoration(color: _brandLight, borderRadius: BorderRadius.circular(10)),
+                            child: const Icon(Icons.person_add_rounded, color: _brand, size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('Nouveau professeur', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                            Text('Créer et assigner une ou plusieurs matières', style: TextStyle(fontSize: 11, color: AppColors.textTertiary)),
+                          ])),
+                          IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded, size: 20)),
+                        ]),
+                        const SizedBox(height: 20),
+                        const Divider(height: 1, color: Color(0xFFF1F1F5)),
+                        const SizedBox(height: 20),
+
+                        // ── Full name ──
+                        cLabel('NOM COMPLET *'),
+                        TextField(
+                          controller: fullNameController,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: cInput(hint: 'Ex: Ahmed Ben Salah', icon: Icons.person_outline_rounded),
                         ),
-                        const SizedBox(width: 12),
-                        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('Nouveau professeur', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                          Text('Créer et assigner à une classe', style: TextStyle(fontSize: 11, color: AppColors.textTertiary)),
-                        ])),
-                        IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded, size: 20)),
-                      ]),
-                      const SizedBox(height: 20),
-                      const Divider(height: 1, color: Color(0xFFF1F1F5)),
-                      const SizedBox(height: 20),
+                        const SizedBox(height: 14),
 
-                      // ── Full name ──
-                      cLabel('NOM COMPLET *'),
-                      TextField(
-                        controller: fullNameController,
-                        style: const TextStyle(fontSize: 13),
-                        decoration: cInput(hint: 'Ex: Ahmed Ben Salah', icon: Icons.person_outline_rounded),
-                      ),
-                      const SizedBox(height: 14),
+                        // ── Email ──
+                        cLabel('EMAIL'),
+                        TextField(
+                          controller: emailController,
+                          style: const TextStyle(fontSize: 13),
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: cInput(hint: 'prof@ecole.tn', icon: Icons.email_outlined),
+                        ),
+                        const SizedBox(height: 14),
 
-                      // ── Email ──
-                      cLabel('EMAIL'),
-                      TextField(
-                        controller: emailController,
-                        style: const TextStyle(fontSize: 13),
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: cInput(hint: 'prof@ecole.tn', icon: Icons.email_outlined),
-                      ),
-                      const SizedBox(height: 14),
+                        // ── Phone ──
+                        cLabel('TÉLÉPHONE (OPTIONNEL)'),
+                        TextField(
+                          controller: phoneController,
+                          style: const TextStyle(fontSize: 13),
+                          keyboardType: TextInputType.phone,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[+\d ]')),
+                            _PhoneFormatter216(),
+                          ],
+                          decoration: cInput(hint: '+216 XX XXX XXX', icon: Icons.phone_outlined),
+                        ),
+                        const SizedBox(height: 14),
 
-                      // ── Phone ──
-                      cLabel('TÉLÉPHONE (OPTIONNEL)'),
-                      TextField(
-                        controller: phoneController,
-                        style: const TextStyle(fontSize: 13),
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[+\d ]')),
-                          _PhoneFormatter216(),
-                        ],
-                        decoration: cInput(hint: '+216 XX XXX XXX', icon: Icons.phone_outlined),
-                      ),
-                      const SizedBox(height: 24),
+                        // ── Matières (multi-select) ──
+                        cLabel('MATIÈRES / SPÉCIALITÉS (OPTIONNEL)'),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E4EA)),
+                          ),
+                          child: state.subjects.isEmpty
+                              ? const Text('Aucune matière active', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))
+                              : Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: state.subjects.map((subject) {
+                                    final isSelected = selectedSubjectIds.contains(subject.id);
+                                    return FilterChip(
+                                      label: Text(subject.name, style: const TextStyle(fontSize: 12)),
+                                      selected: isSelected,
+                                      onSelected: (v) {
+                                        setDialogState(() {
+                                          if (v) {
+                                            selectedSubjectIds.add(subject.id);
+                                          } else {
+                                            selectedSubjectIds.remove(subject.id);
+                                          }
+                                        });
+                                      },
+                                      backgroundColor: Colors.white,
+                                      selectedColor: _brand.withOpacity(0.12),
+                                      checkmarkColor: _brand,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                        side: BorderSide(color: isSelected ? _brand : const Color(0xFFE2E4EA)),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                        ),
+                        const SizedBox(height: 24),
 
-                      // ── Create button ──
-                      SizedBox(
-                        width: double.infinity,
-                        height: 44,
-                        child: ElevatedButton(
-                          onPressed: isCreating
-                              ? null
-                              : () async {
-                                  final fullName = fullNameController.text.trim();
-                                  final email = emailController.text.trim();
-                                  final phone = phoneController.text.trim();
-                                  final phoneToStore = (phone.isEmpty || phone == '+216') ? null : phone;
+                        // ── Create button ──
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton(
+                            onPressed: isCreating
+                                ? null
+                                : () async {
+                                    final fullName = fullNameController.text.trim();
+                                    final email = emailController.text.trim();
+                                    final phone = phoneController.text.trim();
+                                    final phoneToStore = (phone.isEmpty || phone == '+216') ? null : phone;
 
-                                  if (fullName.isEmpty) {
-                                    _showError('Le nom est obligatoire');
-                                    return;
-                                  }
-                                  if (email.isNotEmpty && !email.contains('@')) {
-                                    _showError('Email invalide');
-                                    return;
-                                  }
-                                  // Phone validation: +216 + 8 digits
-                                  if (phoneToStore != null) {
-                                    final digits = phoneToStore.replaceAll(RegExp(r'[^\d]'), '');
-                                    if (!phoneToStore.startsWith('+216') || (digits.length - 3) != 8) {
-                                      _showError('Numéro tunisien = +216 suivi de 8 chiffres');
+                                    if (fullName.isEmpty) {
+                                      _showError('Le nom est obligatoire');
                                       return;
                                     }
-                                  }
-
-                                  setDialogState(() => isCreating = true);
-                                  try {
-                                    await ref
-                                        .read(subjectsManagementProvider.notifier)
-                                        .createTeacher(
-                                          fullName: fullName,
-                                          email: email.isEmpty ? null : email,
-                                          phone: phoneToStore,
-                                        );
-
-                                    if (ctx.mounted) Navigator.pop(ctx);
-                                    _showSuccess('Professeur "$fullName" créé avec succès');
-
-                                    Future.delayed(const Duration(milliseconds: 500), () {
-                                      final newState = ref.read(subjectsManagementProvider).value;
-                                      if (newState != null) {
-                                        _showTeacherAssignmentDialog(newState);
+                                    if (email.isNotEmpty && !email.contains('@')) {
+                                      _showError('Email invalide');
+                                      return;
+                                    }
+                                    // Phone validation: +216 + 8 digits
+                                    if (phoneToStore != null) {
+                                      final digits = phoneToStore.replaceAll(RegExp(r'[^\d]'), '');
+                                      if (!phoneToStore.startsWith('+216') || (digits.length - 3) != 8) {
+                                        _showError('Numéro tunisien = +216 suivi de 8 chiffres');
+                                        return;
                                       }
-                                    });
-                                  } catch (e) {
-                                    setDialogState(() => isCreating = false);
-                                    _showError(UserFriendlyError.format(e));
-                                  }
-                                },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _brand,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                    }
+
+                                    setDialogState(() => isCreating = true);
+                                    try {
+                                      final createdId = await ref
+                                          .read(subjectsManagementProvider.notifier)
+                                          .createTeacher(
+                                            fullName: fullName,
+                                            email: email.isEmpty ? null : email,
+                                            phone: phoneToStore,
+                                            subjectIds: selectedSubjectIds.toList(),
+                                          );
+
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                      _showSuccess('Professeur "$fullName" créé avec succès');
+
+                                      Future.delayed(const Duration(milliseconds: 350), () {
+                                        final newState = ref.read(subjectsManagementProvider).value;
+                                        if (newState != null && mounted) {
+                                          _showTeacherAssignmentDialog(
+                                            newState,
+                                            editTeacherId: createdId,
+                                          );
+                                        }
+                                      });
+                                    } catch (e) {
+                                      setDialogState(() => isCreating = false);
+                                      _showError(UserFriendlyError.format(e));
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _brand,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                            ),
+                            child: isCreating
+                                ? const IosLoader.small(color: Colors.white)
+                                : const Text('Créer le professeur'),
                           ),
-                          child: isCreating
-                              ? const IosLoader.small(color: Colors.white)
-                              : const Text('Créer le professeur'),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             );
           },
         ),
+      ),
     );
   }
 

@@ -79,6 +79,7 @@ class SubjectModel {
   final String? code;
   final String? description;
   final String? nameAr;
+  final String? nameEn;
   final String? category;
   final String? color;
   final double? defaultCoefficient;
@@ -93,6 +94,7 @@ class SubjectModel {
     this.code,
     this.description,
     this.nameAr,
+    this.nameEn,
     this.category,
     this.color,
     this.defaultCoefficient,
@@ -108,6 +110,7 @@ class SubjectModel {
     code: json['code'],
     description: json['description'],
     nameAr: json['name_ar'],
+    nameEn: json['name_en'],
     category: json['category'],
     color: json['color'],
     defaultCoefficient: json['default_coefficient'] != null
@@ -124,11 +127,10 @@ class SubjectModel {
     'school_id': schoolId,
     'name': name,
     'code': code,
-    'description': description,
-    'name_ar': nameAr,
+    'name_ar': nameAr ?? '',
+    'name_en': nameEn,
     'category': category,
     'color': color,
-    'default_coefficient': defaultCoefficient,
     'display_order': displayOrder,
     'is_active': isActive,
   };
@@ -140,6 +142,7 @@ class SubjectModel {
     String? code,
     String? description,
     String? nameAr,
+    String? nameEn,
     String? category,
     String? color,
     double? defaultCoefficient,
@@ -153,6 +156,7 @@ class SubjectModel {
     code: code ?? this.code,
     description: description ?? this.description,
     nameAr: nameAr ?? this.nameAr,
+    nameEn: nameEn ?? this.nameEn,
     category: category ?? this.category,
     color: color ?? this.color,
     defaultCoefficient: defaultCoefficient ?? this.defaultCoefficient,

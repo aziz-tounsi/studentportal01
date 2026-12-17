@@ -177,23 +177,43 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
 
       // 2. Fallback if bug_reports table is not yet created: store tagged as bug_report
       if (!savedToBugReports) {
-        try {
-          await supabase.from('suggestions').insert({
-            'student_id': user?.id,
-            'school_id': user?.schoolId,
-            'subject': title,
-            'title': title,
-            'message': fullDesc,
-            'body': fullDesc,
-            'suggestion_type': 'bug_report', // Isolated type: filtered out from student app & school admin
-            'status': 'sent',
-            'has_attachment': uploadedUrls.isNotEmpty,
-            'student_name': user?.fullName,
-            'student_code': user?.studentCode,
-            'created_at': DateTime.now().toIso8601String(),
-          });
-        } catch (e) {
-          debugPrint('Fallback suggestion bug report insert error: $e');
+        final inserted = await supabase
+            .from('suggestions')
+            .insert({
+              'student_id': user?.id,
+              'school_id': user?.schoolId,
+              'subject': title,
+              'title': title,
+              'message': fullDesc,
+              'body': fullDesc,
+              'suggestion_type': 'bug_report', // Isolated type: filtered out from student app & school admin
+              'status': 'sent',
+              'has_attachment': uploadedUrls.isNotEmpty,
+              if (uploadedUrls.isNotEmpty) 'attachment_url': uploadedUrls.first,
+              'student_name': user?.fullName,
+              'student_code': user?.studentCode,
+              'created_at': DateTime.now().toIso8601String(),
+            })
+            .select('id')
+            .maybeSingle();
+
+        final suggestionId = inserted?['id']?.toString();
+        if (suggestionId != null && uploadedUrls.isNotEmpty) {
+          for (int idx = 0; idx < uploadedUrls.length; idx++) {
+            final url = uploadedUrls[idx];
+            final name = _attachments.length > idx
+                ? _attachments[idx].name
+                : 'capture_${idx + 1}.jpg';
+            try {
+              await supabase.from('suggestion_attachments').insert({
+                'suggestion_id': suggestionId,
+                'file_url': url,
+                'file_name': name,
+                'file_type': 'image/jpeg',
+                'file_size': _attachments.length > idx ? _attachments[idx].size : 0,
+              });
+            } catch (_) {}
+          }
         }
       }
 

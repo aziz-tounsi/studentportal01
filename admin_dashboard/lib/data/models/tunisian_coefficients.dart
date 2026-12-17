@@ -5,6 +5,27 @@ library;
 import 'grading_config_model.dart';
 
 class TunisianCoefficientTables {
+  /// Primary school coefficients (1ère .. 6ème Primaire)
+  static const primaireSubjects = [
+    SubjectCoefficient(subjectName: 'Arabe', subjectCode: 'AR', coefficient: 2),
+    SubjectCoefficient(subjectName: 'Français', subjectCode: 'FR', coefficient: 2),
+    SubjectCoefficient(subjectName: 'Anglais', subjectCode: 'ANG', coefficient: 1),
+    SubjectCoefficient(subjectName: 'Mathématiques', subjectCode: 'MATH', coefficient: 2),
+    SubjectCoefficient(subjectName: 'Éveil Scientifique', subjectCode: 'EVEIL', coefficient: 1),
+    SubjectCoefficient(subjectName: 'Éducation Islamique', subjectCode: 'ISLAM', coefficient: 1),
+    SubjectCoefficient(subjectName: 'Éducation Civique', subjectCode: 'CIVIC', coefficient: 1),
+    SubjectCoefficient(subjectName: 'Histoire & Géographie', subjectCode: 'HG', coefficient: 1),
+    SubjectCoefficient(subjectName: 'Éducation Musicale', subjectCode: 'MUS', coefficient: 1, hasPractical: true),
+    SubjectCoefficient(subjectName: 'Éducation Artistique', subjectCode: 'ART', coefficient: 1, hasPractical: true),
+    SubjectCoefficient(
+      subjectName: 'Éducation Physique',
+      subjectCode: 'EPS',
+      coefficient: 1,
+      components: [GradeComponentType.oral, GradeComponentType.practical],
+      hasPractical: true,
+    ),
+  ];
+
   /// College coefficients (7ème - 8ème - 9ème)
   static const collegeSubjects = [
     SubjectCoefficient(subjectName: 'Arabe', subjectCode: 'AR', coefficient: 4),
@@ -275,6 +296,14 @@ class TunisianCoefficientTables {
     List<SubjectCoefficient> subjects;
     
     switch (level) {
+      case EducationLevel.primaire1:
+      case EducationLevel.primaire2:
+      case EducationLevel.primaire3:
+      case EducationLevel.primaire4:
+      case EducationLevel.primaire5:
+      case EducationLevel.primaire6:
+        subjects = primaireSubjects;
+        break;
       case EducationLevel.college7:
       case EducationLevel.college8:
       case EducationLevel.college9:
@@ -351,6 +380,12 @@ class TunisianCoefficientTables {
   /// Get all available sections for a level
   static List<AcademicSection> getSectionsForLevel(EducationLevel level) {
     switch (level) {
+      case EducationLevel.primaire1:
+      case EducationLevel.primaire2:
+      case EducationLevel.primaire3:
+      case EducationLevel.primaire4:
+      case EducationLevel.primaire5:
+      case EducationLevel.primaire6:
       case EducationLevel.college7:
       case EducationLevel.college8:
       case EducationLevel.college9:

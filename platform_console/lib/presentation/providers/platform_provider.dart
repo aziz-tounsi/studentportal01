@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,14 +87,71 @@ Map<String, dynamic>? _extractMap(dynamic value) {
 }
 
 class PlatformNotifier extends Notifier<PlatformState> {
-  SupabaseClient get _supabase => Supabase.instance.client;
+  @visibleForTesting
+  SupabaseClient? testSupabaseClient;
+
+  SupabaseClient get _supabase => testSupabaseClient ?? Supabase.instance.client;
   PlatformState _currentState = PlatformState();
+  RealtimeChannel? _bugReportsChannel;
+  Timer? _bugRefreshDebounce;
+  bool _isRefreshingBugs = false;
+
+  PlatformState get _safeState {
+    try {
+      return state;
+    } catch (_) {
+      return _currentState;
+    }
+  }
 
   @override
   PlatformState build() {
     _currentState = PlatformState(isLoading: true);
-    Future.microtask(() => loadAll());
+    ref.onDispose(() {
+      _bugRefreshDebounce?.cancel();
+      final channel = _bugReportsChannel;
+      if (channel != null) {
+        try {
+          _supabase.removeChannel(channel);
+        } catch (_) {}
+      }
+    });
+    Future.microtask(() {
+      loadAll();
+      _subscribeToBugReportsRealtime();
+    });
     return _currentState;
+  }
+
+  void _subscribeToBugReportsRealtime() {
+    if (_bugReportsChannel != null) return;
+    try {
+      final channel = _supabase.channel('platform_console_bugs_realtime');
+      channel
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'bug_reports',
+            callback: (_) => _scheduleBugReportsRefresh(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'suggestions',
+            callback: (_) => _scheduleBugReportsRefresh(),
+          )
+          .subscribe();
+      _bugReportsChannel = channel;
+    } catch (e) {
+      debugPrint('PlatformNotifier realtime setup note: $e');
+    }
+  }
+
+  void _scheduleBugReportsRefresh() {
+    _bugRefreshDebounce?.cancel();
+    _bugRefreshDebounce = Timer(const Duration(milliseconds: 350), () {
+      refreshBugReports();
+    });
   }
 
   void clearError() {
@@ -193,6 +251,54 @@ class PlatformNotifier extends Notifier<PlatformState> {
         }
       }
 
+      // Attach each school's real director/owner login email so table displays do
+      // not fall back to the school's generic contact email when a director exists.
+      if (schools.isNotEmpty) {
+        try {
+          final schoolIds = schools
+              .map((s) => s['id']?.toString())
+              .whereType<String>()
+              .where((id) => id.isNotEmpty)
+              .toList();
+          if (schoolIds.isNotEmpty) {
+            final dirRows = await _supabase
+                .from('users')
+                .select('id, school_id, full_name, email, role, created_at')
+                .inFilter('school_id', schoolIds)
+                .inFilter('role', ['owner', 'admin', 'staff'])
+                .order('created_at', ascending: true);
+            final bySchool = <String, List<Map<String, dynamic>>>{};
+            for (final row in dirRows) {
+              final sid = row['school_id']?.toString();
+              if (sid != null && sid.isNotEmpty) {
+                bySchool
+                    .putIfAbsent(sid, () => [])
+                    .add(Map<String, dynamic>.from(row));
+              }
+            }
+            schools = schools.map((s) {
+              final sid = s['id']?.toString();
+              final candidates = sid != null
+                  ? (bySchool[sid] ?? const <Map<String, dynamic>>[])
+                  : const <Map<String, dynamic>>[];
+              final primary =
+                  UserManagementService.pickPrimaryDirectorUser(candidates);
+              if (primary == null) return s;
+              return {
+                ...s,
+                'director_email': primary['email'],
+                'director_name': primary['full_name'],
+                'director_user_id': primary['id'],
+              };
+            }).toList();
+          }
+        } catch (dirErr) {
+          debugPrint(
+            'PlatformNotifier.loadAll: director email enrichment error: $dirErr',
+          );
+        }
+      }
+
       // 4. Invoices & Payments
       List<Map<String, dynamic>> invoices = [];
       try {
@@ -240,97 +346,8 @@ class PlatformNotifier extends Notifier<PlatformState> {
         debugPrint('PlatformNotifier.loadAll: auditLogs error: $e');
       }
 
-      // 7. Bug Reports (with rich reporter & school enrichment)
-      List<Map<String, dynamic>> bugReports = [];
-      try {
-        final brResp = await _supabase
-            .from('bug_reports')
-            .select('''
-              *,
-              schools:school_id(name, code, logo_url)
-            ''')
-            .order('created_at', ascending: false);
-        bugReports = List<Map<String, dynamic>>.from(brResp);
-      } catch (_) {
-        try {
-          final brRespSimple = await _supabase
-              .from('bug_reports')
-              .select('*')
-              .order('created_at', ascending: false);
-          bugReports = List<Map<String, dynamic>>.from(brRespSimple);
-        } catch (_) {
-          try {
-            final brFallback = await _supabase
-                .from('suggestions')
-                .select('id, student_id, subject, message, status, created_at')
-                .order('created_at', ascending: false)
-                .limit(50);
-
-            bugReports = List<Map<String, dynamic>>.from(brFallback).map((s) {
-              return {
-                'id': s['id'],
-                'user_id': s['student_id'],
-                'school_id': null,
-                'student_name': 'Élève',
-                'student_code': null,
-                'title': s['subject'] ?? 'Signalement',
-                'description': s['message'] ?? '',
-                'category': 'App',
-                'attachment_urls': <String>[],
-                'status': s['status'] ?? 'open',
-                'created_at': s['created_at'],
-                'schools': null,
-                '_source': 'suggestions',
-              };
-            }).toList();
-          } catch (_) {
-            bugReports = [];
-          }
-        }
-      }
-
-      // Enrich bug reports with reporter's phone, email, role, school, etc.
-      try {
-        final userIds = bugReports
-            .map((b) => b['user_id'])
-            .where((id) => id != null && id.toString().isNotEmpty)
-            .map((id) => id.toString())
-            .toSet()
-            .toList();
-
-        Map<String, dynamic> userMap = {};
-        if (userIds.isNotEmpty) {
-          final usersData = await _supabase
-              .from('users')
-              .select('id, full_name, phone, email, student_code, role, school_id, schools:school_id(name)')
-              .inFilter('id', userIds);
-
-          userMap = {for (final u in usersData) u['id'].toString(): u};
-        }
-
-        bugReports = bugReports.map((b) {
-          final uid = b['user_id']?.toString();
-          final u = uid != null ? userMap[uid] : null;
-          final schoolObj = _extractMap(b['schools']) ?? _extractMap(u?['schools']);
-          final deviceInfo = _extractMap(b['device_info']);
-          final role = (u?['role'] ?? deviceInfo?['role'] ?? 'student').toString();
-          final source = (deviceInfo?['source'] ??
-                  ((role == 'admin' || role == 'owner' || role == 'staff')
-                      ? 'admin_dashboard'
-                      : 'student_app'))
-              .toString();
-          return {
-            ...b,
-            'reporter_phone': u?['phone'] ?? deviceInfo?['reporter_phone'] ?? b['reporter_phone'],
-            'reporter_email': u?['email'] ?? deviceInfo?['reporter_email'] ?? b['reporter_email'],
-            'reporter_role': role,
-            'reporter_source': source,
-            'student_name': b['student_name'] ?? u?['full_name'] ?? 'Utilisateur',
-            'student_code': b['student_code'] ?? u?['student_code'],
-            'school_name': schoolObj?['name'] ?? deviceInfo?['school_name'] ?? b['school_name'] ?? 'Non spécifié',
-          };
-        }).toList();
-      } catch (_) {}
+      // 7. Bug Reports (primary bug_reports table + any fallback rows in suggestions)
+      final bugReports = await _fetchAndEnrichBugReports(schoolsHint: schools);
 
       // 8. Real AI Spend & KPIs (using safe _extractMap helper)
       double mrr = 0.0;
@@ -429,6 +446,297 @@ class PlatformNotifier extends Notifier<PlatformState> {
     }
   }
 
+  static String _normalizeBugStatus(dynamic rawStatus) {
+    final s = (rawStatus ?? 'open').toString().toLowerCase().trim();
+    switch (s) {
+      case 'replied':
+      case 'resolved':
+        return 'resolved';
+      case 'closed':
+        return 'closed';
+      case 'read':
+      case 'in_progress':
+        return 'in_progress';
+      case 'sent':
+      case 'open':
+      default:
+        return 'open';
+    }
+  }
+
+  static String _mapConsoleStatusToSuggestionEnum(String consoleStatus) {
+    switch (consoleStatus.toLowerCase().trim()) {
+      case 'in_progress':
+        return 'read';
+      case 'resolved':
+      case 'closed':
+        return 'replied';
+      case 'open':
+      default:
+        return 'sent';
+    }
+  }
+
+  static String _inferBugCategory(Map<String, dynamic> row) {
+    final rawCat = row['category']?.toString().trim() ?? '';
+    if (rawCat.isNotEmpty) return rawCat;
+    final text = '${row['body'] ?? ''} ${row['message'] ?? ''}'.toLowerCase();
+    if (text.contains('visuel') || text.contains('visual')) return 'visual';
+    if (text.contains('crash') || text.contains('blocage')) return 'crash';
+    if (text.contains('fonctionnel') || text.contains('functional')) {
+      return 'functional';
+    }
+    return 'other';
+  }
+
+  @visibleForTesting
+  Future<List<Map<String, dynamic>>> fetchBugReportsForTesting({
+    List<Map<String, dynamic>>? schoolsHint,
+  }) =>
+      _fetchAndEnrichBugReports(schoolsHint: schoolsHint);
+
+  Future<void> refreshBugReports() async {
+    if (_isRefreshingBugs) return;
+    _isRefreshingBugs = true;
+    try {
+      final user = _supabase.auth.currentUser;
+      if (user == null && testSupabaseClient == null) return;
+      final base = _safeState;
+      final bugReports = await _fetchAndEnrichBugReports(
+        schoolsHint: base.schools,
+      );
+      final updatedKpis = Map<String, dynamic>.from(base.kpis);
+      updatedKpis['bugReportsCount'] = bugReports.length;
+      updatedKpis['openBugsCount'] = bugReports
+          .where((b) => b['status'] != 'resolved' && b['status'] != 'closed')
+          .length;
+      _currentState = base.copyWith(
+        bugReports: bugReports,
+        kpis: updatedKpis,
+      );
+      try {
+        state = _currentState;
+      } catch (_) {}
+    } catch (e) {
+      debugPrint('PlatformNotifier.refreshBugReports note: $e');
+    } finally {
+      _isRefreshingBugs = false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchAndEnrichBugReports({
+    List<Map<String, dynamic>>? schoolsHint,
+  }) async {
+    final List<Map<String, dynamic>> combined = [];
+    final Set<String> migratedSuggestionIds = {};
+
+    // 1. Primary bug_reports table
+    try {
+      List<Map<String, dynamic>> primaryRows = [];
+      try {
+        final brResp = await _supabase
+            .from('bug_reports')
+            .select('''
+              *,
+              schools:school_id(name, code, logo_url)
+            ''')
+            .order('created_at', ascending: false);
+        primaryRows = List<Map<String, dynamic>>.from(brResp);
+      } catch (_) {
+        final brRespSimple = await _supabase
+            .from('bug_reports')
+            .select('*')
+            .order('created_at', ascending: false);
+        primaryRows = List<Map<String, dynamic>>.from(brRespSimple);
+      }
+      for (final row in primaryRows) {
+        final srcId = row['source_suggestion_id']?.toString();
+        if (srcId != null && srcId.isNotEmpty) {
+          migratedSuggestionIds.add(srcId);
+        }
+        combined.add({
+          ...row,
+          'status': _normalizeBugStatus(row['status']),
+        });
+      }
+    } catch (e) {
+      debugPrint('bug_reports table read note (fallback still checked): $e');
+    }
+
+    // 2. Fallback / unmigrated bug reports stored in suggestions
+    try {
+      List<dynamic> suggRows = [];
+      try {
+        suggRows = await _supabase
+            .from('suggestions')
+            .select(
+              'id, student_id, school_id, subject, title, message, body, suggestion_type, status, has_attachment, attachment_url, student_name, student_code, created_at',
+            )
+            .or('suggestion_type.eq.bug_report,suggestion_type.eq.bug')
+            .order('created_at', ascending: false);
+      } catch (_) {
+        final rawRows = await _supabase
+            .from('suggestions')
+            .select('id, student_id, school_id, subject, message, status, attachment_url, created_at')
+            .order('created_at', ascending: false)
+            .limit(100);
+        suggRows = List<Map<String, dynamic>>.from(rawRows).where((s) {
+          final msg = (s['message'] ?? '').toString().toUpperCase();
+          final subj = (s['subject'] ?? '').toString().toUpperCase();
+          return msg.contains('[BUG REPORT') || subj.contains('[BUG REPORT');
+        }).toList();
+      }
+
+      final unmigrated = List<Map<String, dynamic>>.from(suggRows).where((s) {
+        final id = s['id']?.toString() ?? '';
+        return id.isNotEmpty && !migratedSuggestionIds.contains(id);
+      }).toList();
+
+      final Map<String, List<String>> extraAttachmentsBySuggestion = {};
+      final attachIds = unmigrated
+          .where((s) => s['has_attachment'] == true)
+          .map((s) => s['id']?.toString())
+          .whereType<String>()
+          .toList();
+      if (attachIds.isNotEmpty) {
+        try {
+          final attRows = await _supabase
+              .from('suggestion_attachments')
+              .select('suggestion_id, file_url')
+              .inFilter('suggestion_id', attachIds);
+          for (final a in attRows) {
+            final sid = a['suggestion_id']?.toString();
+            final url = a['file_url']?.toString().trim();
+            if (sid != null && url != null && url.isNotEmpty) {
+              extraAttachmentsBySuggestion.putIfAbsent(sid, () => []).add(url);
+            }
+          }
+        } catch (_) {}
+      }
+
+      for (final s in unmigrated) {
+        final sid = s['id'].toString();
+        final urls = <String>[];
+        final singleUrl = s['attachment_url']?.toString().trim() ?? '';
+        if (singleUrl.isNotEmpty) urls.add(singleUrl);
+        for (final extra in (extraAttachmentsBySuggestion[sid] ?? const <String>[])) {
+          if (!urls.contains(extra)) urls.add(extra);
+        }
+        final title = (s['title']?.toString().trim().isNotEmpty == true)
+            ? s['title'].toString().trim()
+            : (s['subject']?.toString().trim() ?? 'Signalement');
+        final desc = (s['body']?.toString().trim().isNotEmpty == true)
+            ? s['body'].toString()
+            : (s['message']?.toString() ?? '');
+        combined.add({
+          'id': sid,
+          'user_id': s['student_id'],
+          'school_id': s['school_id'],
+          'student_name': s['student_name'],
+          'student_code': s['student_code'],
+          'title': title,
+          'description': desc,
+          'category': _inferBugCategory(s),
+          'attachment_urls': urls,
+          'status': _normalizeBugStatus(s['status']),
+          'created_at': s['created_at'],
+          'schools': null,
+          '_source': 'suggestions',
+        });
+      }
+    } catch (e) {
+      debugPrint('suggestions bug fallback read note: $e');
+    }
+
+    combined.sort((a, b) {
+      final da = (a['created_at'] ?? '').toString();
+      final db = (b['created_at'] ?? '').toString();
+      return db.compareTo(da);
+    });
+
+    // 3. Enrich with reporter profile and school name
+    final schoolNameById = <String, String>{};
+    for (final sch in (schoolsHint ?? const <Map<String, dynamic>>[])) {
+      final sid = sch['id']?.toString();
+      final name = sch['name']?.toString();
+      if (sid != null && sid.isNotEmpty && name != null && name.isNotEmpty) {
+        schoolNameById[sid] = name;
+      }
+    }
+
+    try {
+      final userIds = combined
+          .map((b) => b['user_id'])
+          .where((id) => id != null && id.toString().isNotEmpty)
+          .map((id) => id.toString())
+          .toSet()
+          .toList();
+
+      Map<String, dynamic> userMap = {};
+      if (userIds.isNotEmpty) {
+        final usersData = await _supabase
+            .from('users')
+            .select(
+              'id, full_name, phone, email, student_code, role, school_id, schools:school_id(name)',
+            )
+            .inFilter('id', userIds);
+
+        userMap = {for (final u in usersData) u['id'].toString(): u};
+      }
+
+      return combined.map((b) {
+        final uid = b['user_id']?.toString();
+        final u = uid != null ? userMap[uid] : null;
+        final schoolObj = _extractMap(b['schools']) ?? _extractMap(u?['schools']);
+        final deviceInfo = _extractMap(b['device_info']);
+        final role = (u?['role'] ?? deviceInfo?['role'] ?? 'student').toString();
+        final descUpper = (b['description'] ?? '').toString().toUpperCase();
+        final codeUpper = (b['student_code'] ?? u?['student_code'] ?? '')
+            .toString()
+            .toUpperCase();
+        final isAdminish = role == 'admin' ||
+            role == 'owner' ||
+            role == 'staff' ||
+            role == 'super_admin' ||
+            codeUpper.startsWith('ADMIN') ||
+            descUpper.contains('BUG REPORT ADMIN');
+        final source = (deviceInfo?['source'] ??
+                (isAdminish ? 'admin_dashboard' : 'student_app'))
+            .toString();
+        final sid = (b['school_id'] ?? u?['school_id'])?.toString();
+        final resolvedSchoolName = schoolObj?['name'] ??
+            (sid != null ? schoolNameById[sid] : null) ??
+            deviceInfo?['school_name'] ??
+            b['school_name'] ??
+            'Non spécifié';
+
+        return {
+          ...b,
+          'reporter_phone':
+              u?['phone'] ?? deviceInfo?['reporter_phone'] ?? b['reporter_phone'],
+          'reporter_email':
+              u?['email'] ?? deviceInfo?['reporter_email'] ?? b['reporter_email'],
+          'reporter_role': role,
+          'reporter_source': source,
+          'student_name':
+              b['student_name'] ?? u?['full_name'] ?? 'Utilisateur',
+          'student_code': b['student_code'] ?? u?['student_code'],
+          'school_name': resolvedSchoolName,
+        };
+      }).toList();
+    } catch (_) {
+      return combined.map((b) {
+        final sid = b['school_id']?.toString();
+        return {
+          ...b,
+          'school_name': (sid != null ? schoolNameById[sid] : null) ??
+              b['school_name'] ??
+              'Non spécifié',
+        };
+      }).toList();
+    }
+  }
+
   /// Pillar 4: 1-click action to terminate session context and lock account
   Future<bool> killSessionOrLockAccount(String userId, {String? reason}) async {
     try {
@@ -444,31 +752,56 @@ class PlatformNotifier extends Notifier<PlatformState> {
     }
   }
 
-  Future<void> updateBugReportStatus(String id, String newStatus, {bool isFallback = false}) async {
+  void _applyLocalBugReportStatus(String id, String newStatus) {
+    final base = _safeState;
+    final updated = base.bugReports.map((br) {
+      if (br['id'] == id) {
+        return {...br, 'status': newStatus};
+      }
+      return br;
+    }).toList();
+    final updatedKpis = Map<String, dynamic>.from(base.kpis);
+    updatedKpis['bugReportsCount'] = updated.length;
+    updatedKpis['openBugsCount'] = updated
+        .where((b) => b['status'] != 'resolved' && b['status'] != 'closed')
+        .length;
+    _currentState = base.copyWith(
+      bugReports: updated,
+      kpis: updatedKpis,
+    );
+    try {
+      state = _currentState;
+    } catch (_) {}
+  }
+
+  Future<void> updateBugReportStatus(
+    String id,
+    String newStatus, {
+    bool isFallback = false,
+  }) async {
     try {
       if (isFallback) {
-        await _supabase.from('suggestions').update({'status': newStatus}).eq('id', id);
+        await _supabase
+            .from('suggestions')
+            .update({'status': _mapConsoleStatusToSuggestionEnum(newStatus)})
+            .eq('id', id);
       } else {
-        await _supabase.from('bug_reports').update({'status': newStatus}).eq('id', id);
+        await _supabase
+            .from('bug_reports')
+            .update({
+              'status': newStatus,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
+            .eq('id', id);
       }
-      final updated = state.bugReports.map((br) {
-        if (br['id'] == id) {
-          return {...br, 'status': newStatus};
-        }
-        return br;
-      }).toList();
-      state = state.copyWith(bugReports: updated);
+      _applyLocalBugReportStatus(id, newStatus);
     } catch (e) {
-      // If table doesn't exist, try fallback table
       try {
-        await _supabase.from('suggestions').update({'status': newStatus}).eq('id', id);
-        final updated = state.bugReports.map((br) {
-          if (br['id'] == id) {
-            return {...br, 'status': newStatus};
-          }
-          return br;
-        }).toList();
-        state = state.copyWith(bugReports: updated);
+        await _supabase
+            .from('suggestions')
+            .update({'status': _mapConsoleStatusToSuggestionEnum(newStatus)})
+            .eq('id', id);
+        _applyLocalBugReportStatus(id, newStatus);
       } catch (_) {}
     }
   }
@@ -549,11 +882,77 @@ class PlatformNotifier extends Notifier<PlatformState> {
     int dailyAiMessages = 30,
     int? maxStudents,
   }) async {
+    final res = await createSchoolWithResult(
+      name: name,
+      code: code,
+      email: email,
+      directorPhone: directorPhone,
+      address: address,
+      logoUrl: logoUrl,
+      directorName: directorName,
+      directorEmail: directorEmail,
+      directorPassword: directorPassword,
+      planId: planId,
+      billingCycle: billingCycle,
+      initialAiBudgetUsd: initialAiBudgetUsd,
+      dailyAiMessages: dailyAiMessages,
+      maxStudents: maxStudents,
+    );
+    return res != null;
+  }
+
+  /// Creates a school and its director (`owner`) user, returning the verified
+  /// created credentials map on success or `null` on failure.
+  Future<Map<String, dynamic>?> createSchoolWithResult({
+    required String name,
+    String? code,
+    required String email,
+    String? directorPhone,
+    String? address,
+    String? logoUrl,
+    required String directorName,
+    required String directorEmail,
+    required String directorPassword,
+    required String planId,
+    String billingCycle = 'monthly',
+    double initialAiBudgetUsd = 20.00,
+    int dailyAiMessages = 30,
+    int? maxStudents,
+  }) async {
     String? createdSchoolId;
     try {
-      final effectiveCode = (code != null && code.trim().isNotEmpty ? code : name)
-          .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final cleanName = name.trim();
+      final cleanSchoolEmail = email.trim().toLowerCase();
+      final cleanDirectorEmail = directorEmail.trim().toLowerCase();
+      final cleanDirectorName = directorName.trim();
+      final cleanDirectorPassword = directorPassword.trim();
+      final cleanPhone = directorPhone?.trim();
+
+      if (cleanDirectorEmail.isEmpty) {
+        throw Exception('L\'email de connexion du directeur est obligatoire.');
+      }
+      if (cleanDirectorPassword.length < 8) {
+        throw Exception(
+          'Le mot de passe du directeur doit comporter au moins 8 caractères.',
+        );
+      }
+
+      // Pre-check director email uniqueness before creating any school row.
+      final existingUser = await _supabase
+          .from('users')
+          .select('id')
+          .ilike('email', cleanDirectorEmail)
+          .maybeSingle();
+      if (existingUser != null) {
+        throw Exception(
+          'L\'email "$cleanDirectorEmail" est déjà utilisé par un autre compte.',
+        );
+      }
+
+      final effectiveCode =
+          (code != null && code.trim().isNotEmpty ? code : cleanName)
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
       // Check if an abandoned/incomplete school exists with this code (0 users)
       // from a previous crashed creation, and clean it up before inserting.
@@ -571,7 +970,9 @@ class PlatformNotifier extends Notifier<PlatformState> {
               .select('id')
               .eq('school_id', existingId);
           if (users.isEmpty) {
-            debugPrint('[Console] Cleaning up orphan school $existingId with code $effectiveCode');
+            debugPrint(
+              '[Console] Cleaning up orphan school $existingId with code $effectiveCode',
+            );
             await _supabase.from('schools').delete().eq('id', existingId);
           }
         }
@@ -580,11 +981,11 @@ class PlatformNotifier extends Notifier<PlatformState> {
       }
 
       final school = await _supabase.from('schools').insert({
-        'name': name,
+        'name': cleanName,
         'code': effectiveCode,
-        'email': email,
-        if (directorPhone != null && directorPhone.isNotEmpty) 'phone': directorPhone,
-        if (address != null && address.isNotEmpty) 'address': address,
+        'email': cleanSchoolEmail,
+        if (cleanPhone != null && cleanPhone.isNotEmpty) 'phone': cleanPhone,
+        if (address != null && address.isNotEmpty) 'address': address.trim(),
         if (logoUrl != null && logoUrl.isNotEmpty) 'logo_url': logoUrl,
         'is_active': true,
       }).select().single();
@@ -634,10 +1035,10 @@ class PlatformNotifier extends Notifier<PlatformState> {
       }
 
       final userResult = await UserManagementService.createUser(
-        email: directorEmail,
-        password: directorPassword,
-        fullName: directorName,
-        phone: directorPhone,
+        email: cleanDirectorEmail,
+        password: cleanDirectorPassword,
+        fullName: cleanDirectorName,
+        phone: cleanPhone,
         role: 'owner',
         schoolId: schoolId,
         forcePasswordChange: true,
@@ -645,6 +1046,15 @@ class PlatformNotifier extends Notifier<PlatformState> {
 
       if (userResult['success'] != true) {
         throw Exception(userResult['error'] ?? 'Échec création directeur');
+      }
+
+      final createdUser = _extractMap(userResult['user']);
+      final returnedEmail =
+          (createdUser?['email']?.toString() ?? '').trim().toLowerCase();
+      if (returnedEmail.isNotEmpty && returnedEmail != cleanDirectorEmail) {
+        throw Exception(
+          'Email du directeur incohérent ($returnedEmail au lieu de $cleanDirectorEmail).',
+        );
       }
 
       // Pre-seed default educational data (Collège/Lycée system, without partitions, empty classes)
@@ -658,7 +1068,15 @@ class PlatformNotifier extends Notifier<PlatformState> {
       }
 
       await loadAll();
-      return true;
+      return {
+        'schoolId': schoolId,
+        'schoolName': cleanName,
+        'schoolEmail': cleanSchoolEmail,
+        'directorUserId': createdUser?['id']?.toString(),
+        'directorName': cleanDirectorName,
+        'directorEmail': returnedEmail.isNotEmpty ? returnedEmail : cleanDirectorEmail,
+        'directorPassword': cleanDirectorPassword,
+      };
     } catch (e) {
       debugPrint('[Console] createSchool failed: $e');
       if (createdSchoolId != null) {
@@ -674,7 +1092,7 @@ class PlatformNotifier extends Notifier<PlatformState> {
       }
       _currentState = _currentState.copyWith(errorMessage: 'Échec création école: $e');
       try { state = _currentState; } catch (_) {}
-      return false;
+      return null;
     }
   }
 

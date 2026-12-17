@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
 import '../../data/models/dashboard_models.dart';
+import 'auth_provider.dart';
 
 final dashboardProvider = AsyncNotifierProvider<DashboardNotifier, DashboardState>(DashboardNotifier.new);
 
@@ -74,55 +76,179 @@ class DashboardState {
 class DashboardNotifier extends AsyncNotifier<DashboardState> {
   SupabaseClient get _supabase => Supabase.instance.client;
 
+  RealtimeChannel? _realtimeChannel;
+  String? _subscribedSchoolId;
+  Timer? _realtimeDebounce;
+  bool _isSilentRefreshing = false;
+  bool _pendingSilentRefresh = false;
+  int _buildEpoch = 0;
+
+  @visibleForTesting
+  bool get enableRealtime => true;
+
   @override
   Future<DashboardState> build() async {
-    return await _loadDashboard();
+    ref.onDispose(_disposeRealtime);
+
+    // Watch tenant identity so switching accounts or schools resets immediately.
+    final tenant = ref.watch(authTenantProvider);
+    final epoch = ++_buildEpoch;
+    final schoolId = tenant.schoolId;
+
+    if (!tenant.isAuthenticated ||
+        tenant.userId == null ||
+        schoolId == null ||
+        schoolId.isEmpty) {
+      _disposeRealtime();
+      return _buildFallbackState();
+    }
+
+    if (enableRealtime) {
+      _ensureRealtimeSubscription(schoolId);
+    }
+
+    return await _loadDashboardFor(schoolId, epoch: epoch);
   }
 
-  Future<DashboardState> _loadDashboard() async {
-    try {
-      final userId = _supabase.auth.currentUser?.id;
-      if (userId == null) return _buildFallbackState();
-
-      final schoolId = await SchoolContext.resolveSchoolIdNullable(_supabase, ref);
-      if (schoolId == null) return _buildFallbackState();
-
-      // Parallel data fetching for performance
-      final results = await Future.wait([
-        _loadKpis(schoolId),
-        _loadCashflows(schoolId),
-        _loadCategoryBreakdown(schoolId),
-        _loadFiliereDistribution(schoolId),
-        _loadCalendarEvents(schoolId),
-        _loadAttendanceLevels(schoolId),
-      ]);
-
-      final kpis = results[0] as DashboardKpis;
-      final cashflows = results[1] as Map<String, CashflowIntervalData>;
-      final categories = results[2] as List<CategoryBreakdownItem>;
-      final filieres = results[3] as List<FiliereDistributionItem>;
-      final events = results[4] as List<DashboardCalendarEvent>;
-      final attendance = results[5] as List<AttendanceLevelItem>;
-
-      return DashboardState(
-        kpis: kpis,
-        weeklyCashflow: cashflows['weekly'],
-        monthlyCashflow: cashflows['monthly'],
-        annualCashflow: cashflows['annual'],
-        categories: categories,
-        filieres: filieres,
-        events: events,
-        attendanceLevels: attendance,
-        isLoading: false,
-        lastUpdated: DateTime.now(),
-      );
-    } catch (e) {
-      debugPrint('DashboardNotifier._loadDashboard error: $e');
-      return _buildFallbackState(error: UserFriendlyError.format(
-        e,
-        fallback: 'Unable to load dashboard statistics right now. Please try again.',
-      ));
+  void _disposeRealtime() {
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = null;
+    _subscribedSchoolId = null;
+    final channel = _realtimeChannel;
+    _realtimeChannel = null;
+    if (channel != null) {
+      try {
+        _supabase.removeChannel(channel);
+      } catch (_) {}
     }
+  }
+
+  void _scheduleRealtimeRefresh() {
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = Timer(const Duration(milliseconds: 400), () {
+      unawaited(silentRefresh());
+    });
+  }
+
+  void _ensureRealtimeSubscription(String schoolId) {
+    if (_subscribedSchoolId == schoolId && _realtimeChannel != null) {
+      return;
+    }
+    _disposeRealtime();
+    _subscribedSchoolId = schoolId;
+
+    try {
+      final channel = _supabase.channel(
+        'dashboard-live-$schoolId-${DateTime.now().microsecondsSinceEpoch}',
+      );
+
+      final schoolFilter = PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'school_id',
+        value: schoolId,
+      );
+
+      const schoolScopedTables = [
+        'users',
+        'classes',
+        'payments',
+        'payment_plans',
+        'enrollments',
+        'absence_records',
+        'announcements_global',
+        'password_reset_requests',
+        'school_subscriptions',
+      ];
+
+      for (final table in schoolScopedTables) {
+        channel.onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: table,
+          filter: schoolFilter,
+          callback: (_) => _scheduleRealtimeRefresh(),
+        );
+      }
+
+      channel
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'schools',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'id',
+              value: schoolId,
+            ),
+            callback: (_) => _scheduleRealtimeRefresh(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'timetable_slots',
+            callback: (_) => _scheduleRealtimeRefresh(),
+          )
+          .subscribe();
+
+      _realtimeChannel = channel;
+    } catch (e) {
+      debugPrint('DashboardNotifier Realtime subscribe skipped: $e');
+    }
+  }
+
+  Future<DashboardState> _loadDashboardFor(
+    String schoolId, {
+    required int epoch,
+  }) async {
+    try {
+      final result = await loadDashboardForSchool(schoolId);
+      if (_buildEpoch != epoch) {
+        return _buildFallbackState();
+      }
+      return result;
+    } catch (e) {
+      debugPrint('DashboardNotifier._loadDashboardFor error: $e');
+      return _buildFallbackState(
+        error: UserFriendlyError.format(
+          e,
+          fallback:
+              'Unable to load dashboard statistics right now. Please try again.',
+        ),
+      );
+    }
+  }
+
+  @protected
+  Future<DashboardState> loadDashboardForSchool(String schoolId) async {
+    // Parallel data fetching for performance
+    final results = await Future.wait([
+      _loadKpis(schoolId),
+      _loadCashflows(schoolId),
+      _loadCategoryBreakdown(schoolId),
+      _loadFiliereDistribution(schoolId),
+      _loadCalendarEvents(schoolId),
+      _loadAttendanceLevels(schoolId),
+    ]);
+
+    final kpis = results[0] as DashboardKpis;
+    final cashflows = results[1] as Map<String, CashflowIntervalData>;
+    final categories = results[2] as List<CategoryBreakdownItem>;
+    final filieres = results[3] as List<FiliereDistributionItem>;
+    final events = results[4] as List<DashboardCalendarEvent>;
+    final attendance = results[5] as List<AttendanceLevelItem>;
+
+    return DashboardState(
+      kpis: kpis,
+      weeklyCashflow: cashflows['weekly'],
+      monthlyCashflow: cashflows['monthly'],
+      annualCashflow: cashflows['annual'],
+      categories: categories,
+      filieres: filieres,
+      events: events,
+      attendanceLevels: attendance,
+      isLoading: false,
+      lastUpdated: DateTime.now(),
+    );
   }
 
   Future<DashboardKpis> _loadKpis(String schoolId) async {
@@ -934,8 +1060,65 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
     );
   }
 
+  Future<void> silentRefresh() async {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated ||
+        tenant.userId == null ||
+        schoolId == null ||
+        schoolId.isEmpty) {
+      return;
+    }
+    if (_isSilentRefreshing) {
+      _pendingSilentRefresh = true;
+      return;
+    }
+    _isSilentRefreshing = true;
+    final capturedEpoch = _buildEpoch;
+    try {
+      final fresh = await loadDashboardForSchool(schoolId);
+      final currentTenant = ref.read(authTenantProvider);
+      if (capturedEpoch == _buildEpoch &&
+          currentTenant.isAuthenticated &&
+          currentTenant.schoolId == schoolId) {
+        state = AsyncData(fresh);
+      }
+    } catch (e) {
+      debugPrint('DashboardNotifier.silentRefresh error: $e');
+    } finally {
+      _isSilentRefreshing = false;
+      if (_pendingSilentRefresh) {
+        _pendingSilentRefresh = false;
+        unawaited(silentRefresh());
+      }
+    }
+  }
+
+  Future<void> refreshIfStale({
+    Duration maxAge = const Duration(seconds: 2),
+  }) async {
+    final current = state.value;
+    if (current == null) return;
+    if (DateTime.now().difference(current.lastUpdated) >= maxAge) {
+      await silentRefresh();
+    }
+  }
+
   Future<void> refresh() async {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated ||
+        tenant.userId == null ||
+        schoolId == null ||
+        schoolId.isEmpty) {
+      state = AsyncData(_buildFallbackState());
+      return;
+    }
+    final epoch = _buildEpoch;
     state = const AsyncValue.loading();
-    state = AsyncValue.data(await _loadDashboard());
+    final fresh = await _loadDashboardFor(schoolId, epoch: epoch);
+    if (_buildEpoch == epoch) {
+      state = AsyncData(fresh);
+    }
   }
 }

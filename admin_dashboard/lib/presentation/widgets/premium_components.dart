@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../presentation/widgets/ios_loader.dart';
@@ -6,7 +7,7 @@ import '../../presentation/widgets/ios_loader.dart';
 // ░░░  AURORA GLASS — Premium UI Components  ░░░
 // ═══════════════════════════════════════════════════════════════════
 
-/// Clean frosted page header without heavy live blur readback
+/// Frosted-glass page header with blur effect
 class PremiumPageHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -25,17 +26,20 @@ class PremiumPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 80,
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.96),
-        border: Border(
-          bottom: BorderSide(color: AppColors.border.withOpacity(0.45)),
-        ),
-      ),
-      child: Row(
-        children: [
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          height: 80,
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.85),
+            border: Border(
+              bottom: BorderSide(color: AppColors.border.withOpacity(0.4)),
+            ),
+          ),
+          child: Row(
+            children: [
               Container(
                 width: 46,
                 height: 46,
@@ -96,6 +100,8 @@ class PremiumPageHeader extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
     );
   }
 }
