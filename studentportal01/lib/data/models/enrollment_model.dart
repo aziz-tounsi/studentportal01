@@ -56,6 +56,34 @@ class EnrollmentModel {
       if (academicYear != null) 'academic_years': academicYear!.toJson(),
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is EnrollmentModel &&
+        other.id == id &&
+        other.userId == userId &&
+        other.classId == classId &&
+        other.groupId == groupId &&
+        other.academicYearId == academicYearId &&
+        other.createdAt == createdAt &&
+        other.classInfo == classInfo &&
+        other.groupInfo == groupInfo &&
+        other.academicYear == academicYear;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    userId,
+    classId,
+    groupId,
+    academicYearId,
+    createdAt,
+    classInfo,
+    groupInfo,
+    academicYear,
+  );
 }
 
 class ClassModel {
@@ -115,8 +143,9 @@ class ClassModel {
       sectionName: resolvedSectionName,
       sectionCode: resolvedSectionCode,
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'] as String) ?? DateTime.now()
-          : DateTime.now(),
+          ? DateTime.tryParse(json['created_at'] as String) ??
+              DateTime.fromMillisecondsSinceEpoch(0)
+          : DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
@@ -149,6 +178,42 @@ class ClassModel {
         },
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ClassModel &&
+        other.id == id &&
+        other.schoolId == schoolId &&
+        other.name == name &&
+        other.level == level &&
+        other.year == year &&
+        other.section == section &&
+        other.niveauId == niveauId &&
+        other.sectionId == sectionId &&
+        other.niveauName == niveauName &&
+        other.niveauCode == niveauCode &&
+        other.sectionName == sectionName &&
+        other.sectionCode == sectionCode &&
+        other.createdAt == createdAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    schoolId,
+    name,
+    level,
+    year,
+    section,
+    niveauId,
+    sectionId,
+    niveauName,
+    niveauCode,
+    sectionName,
+    sectionCode,
+    createdAt,
+  );
 }
 
 class GroupModel {
@@ -181,6 +246,19 @@ class GroupModel {
       'created_at': createdAt.toIso8601String(),
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is GroupModel &&
+        other.id == id &&
+        other.classId == classId &&
+        other.name == name &&
+        other.createdAt == createdAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, classId, name, createdAt);
 }
 
 class AcademicYearModel {
@@ -225,4 +303,28 @@ class AcademicYearModel {
       'created_at': createdAt.toIso8601String(),
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AcademicYearModel &&
+        other.id == id &&
+        other.schoolId == schoolId &&
+        other.name == name &&
+        other.startDate == startDate &&
+        other.endDate == endDate &&
+        other.isCurrent == isCurrent &&
+        other.createdAt == createdAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    schoolId,
+    name,
+    startDate,
+    endDate,
+    isCurrent,
+    createdAt,
+  );
 }

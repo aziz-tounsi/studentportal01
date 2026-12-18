@@ -101,6 +101,36 @@ class AuthState {
 
   bool get isAccessLocked =>
       schoolSuspended || (user != null && user!.isSuspended);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AuthState &&
+        other.isLoading == isLoading &&
+        other.isAuthenticated == isAuthenticated &&
+        other.user == user &&
+        other.school == school &&
+        other.enrollment == enrollment &&
+        other.errorMessage == errorMessage &&
+        other.accessDenied == accessDenied &&
+        other.schoolSuspended == schoolSuspended &&
+        other.accessVerified == accessVerified &&
+        other.schoolConfigVersion == schoolConfigVersion;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    isLoading,
+    isAuthenticated,
+    user,
+    school,
+    enrollment,
+    errorMessage,
+    accessDenied,
+    schoolSuspended,
+    accessVerified,
+    schoolConfigVersion,
+  );
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
@@ -778,6 +808,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
             accessDenied: false,
             schoolSuspended: wasLocked ? cachedSchoolSuspended : false,
             accessVerified: true,
+            schoolConfigVersion: state.schoolConfigVersion,
           );
           ConnectivityService.instance.reportNetworkError('Server unreachable / offline');
           debugPrint('AuthProvider: Used offline cache for user profile (wasLocked=$wasLocked)');
@@ -1066,6 +1097,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         accessDenied: false,
         schoolSuspended: schoolSuspended,
         accessVerified: true,
+        schoolConfigVersion: state.schoolConfigVersion,
       );
 
       // Save to identity-bound persistent offline cache
@@ -1169,6 +1201,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           accessDenied: false,
           schoolSuspended: wasLocked ? cachedSchoolSuspended : false,
           accessVerified: true,
+          schoolConfigVersion: state.schoolConfigVersion,
         );
         debugPrint('AuthProvider: Preserved verified session from offline cache after error (wasLocked=$wasLocked)');
         return;
@@ -1372,11 +1405,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> refreshUserData() async {
     debugPrint('AuthProvider: Refreshing user data...');
-    final keepLockedUi = state.isAccessLocked;
-    if (!keepLockedUi) {
+    final keepVisibleUi = state.isAuthenticated || state.isAccessLocked;
+    if (!keepVisibleUi) {
       state = state.copyWith(isLoading: true);
     }
-    await _loadUserData(silent: keepLockedUi);
+    await _loadUserData(silent: keepVisibleUi);
     final isLocked = state.isAccessLocked;
     debugPrint('AuthProvider: Refresh complete. isAccessLocked=$isLocked');
     return !isLocked;

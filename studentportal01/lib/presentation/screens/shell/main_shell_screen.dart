@@ -35,6 +35,7 @@ class _RealtimeNotificationWrapperState
     extends ConsumerState<RealtimeNotificationWrapper>
     with WidgetsBindingObserver {
   DateTime? _lastResumeSync;
+  DateTime? _lastPausedAt;
   RealtimeChannel? _globalRealtimeChannel;
   String? _subscribedUserId;
   Timer? _periodicCatchUpTimer;
@@ -176,14 +177,22 @@ class _RealtimeNotificationWrapperState
         table: 'announcements_global',
         callback: (payload) {
           if (!mounted) return;
-          final record = payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
+          final recId = record['id']?.toString();
           if (mySchoolId != null &&
               recSchoolId != null &&
               recSchoolId.isNotEmpty &&
               recSchoolId != mySchoolId) {
             return;
+          }
+          if (isDelete && (recSchoolId == null || recSchoolId.isEmpty)) {
+            final known = ref.read(globalAnnouncementsProvider).valueOrNull;
+            if (known == null || recId == null || !known.any((a) => a.id == recId)) {
+              return;
+            }
           }
 
           debugPrint('Realtime Shell: announcements_global updated -> refreshing');
@@ -197,7 +206,6 @@ class _RealtimeNotificationWrapperState
             final body = record['body']?.toString().trim() ?? '';
             final message =
                 body.isNotEmpty ? body : 'Nouvelle notification disponible';
-            final recId = record['id']?.toString();
             final route = recId != null && recId.isNotEmpty
                 ? '/notifications?id=$recId'
                 : '/notifications';
@@ -226,9 +234,11 @@ class _RealtimeNotificationWrapperState
         table: 'announcements_class',
         callback: (payload) {
           if (!mounted) return;
-          final record = payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
+          final recId = record['id']?.toString();
           if (mySchoolId != null &&
               recSchoolId != null &&
               recSchoolId.isNotEmpty &&
@@ -243,6 +253,12 @@ class _RealtimeNotificationWrapperState
               recClassId.isNotEmpty &&
               recClassId != myClassId) {
             return;
+          }
+          if (isDelete && (recClassId == null || recClassId.isEmpty)) {
+            final known = ref.read(classMessagesProvider).valueOrNull;
+            if (known == null || recId == null || !known.any((m) => m.id == recId)) {
+              return;
+            }
           }
 
           final recPayload = record['payload'];
@@ -272,7 +288,6 @@ class _RealtimeNotificationWrapperState
             final message = cleanBody.isNotEmpty
                 ? cleanBody
                 : 'Nouveau message disponible';
-            final recId = record['id']?.toString();
             final route = recId != null && recId.isNotEmpty
                 ? '/messages?id=$recId'
                 : '/messages';
@@ -301,11 +316,21 @@ class _RealtimeNotificationWrapperState
         table: 'announcements_student',
         callback: (payload) {
           if (!mounted) return;
-          final record = payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
+          final recId = record['id']?.toString();
           final recStudentId = record['student_id']?.toString() ??
               (record['payload'] is Map ? record['payload']['target_student_id']?.toString() : null);
           if (recStudentId != null && recStudentId.isNotEmpty && recStudentId != userId) {
             return;
+          }
+          if (isDelete && (recStudentId == null || recStudentId.isEmpty)) {
+            final knownClass = ref.read(classMessagesProvider).valueOrNull ?? const [];
+            final knownGlobal = ref.read(globalAnnouncementsProvider).valueOrNull ?? const [];
+            final found = recId != null &&
+                (knownClass.any((m) => m.id == recId) ||
+                    knownGlobal.any((a) => a.id == recId));
+            if (!found) return;
           }
 
           debugPrint('Realtime Shell: announcements_student updated -> refreshing');
@@ -318,7 +343,6 @@ class _RealtimeNotificationWrapperState
                 : 'Nouveau message personnel';
             final body = record['body']?.toString().trim() ?? '';
             final message = body.isNotEmpty ? body : 'Nouveau message disponible';
-            final recId = record['id']?.toString();
             final route = recId != null && recId.isNotEmpty ? '/messages?id=$recId' : '/messages';
             final dedupKey = recId != null && recId.isNotEmpty ? 'announcements_student:$recId' : null;
 
@@ -336,79 +360,58 @@ class _RealtimeNotificationWrapperState
         },
       );
 
-      // 4. Suggestions & Replies
+      // 4. Suggestions & Replies (suggestionsProvider handles its own filtered channel;
+      // shell listener only verifies replies belong to this student to fire OS notification)
       _globalRealtimeChannel?.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'suggestions',
-        callback: (payload) {
-          if (!mounted) return;
-          final studentId = payload.newRecord['student_id']?.toString() ??
-              payload.oldRecord['student_id']?.toString();
-          if (studentId != null && studentId.isNotEmpty && studentId != userId) {
-            return;
-          }
-          debugPrint('Realtime Shell: suggestions updated -> refreshing');
-          ref.invalidate(suggestionsProvider);
-        },
-      );
-
-      _globalRealtimeChannel?.onPostgresChanges(
-        event: PostgresChangeEvent.all,
+        event: PostgresChangeEvent.insert,
         schema: 'public',
         table: 'suggestion_replies',
         callback: (payload) async {
           if (!mounted) return;
           final record = payload.newRecord;
           final suggestionId = record['suggestion_id']?.toString();
+          if (suggestionId == null || suggestionId.isEmpty) return;
 
-          if (suggestionId != null && suggestionId.isNotEmpty) {
-            try {
-              final suggestion = await supabase
-                  .from('suggestions')
-                  .select('student_id')
-                  .eq('id', suggestionId)
-                  .maybeSingle();
-              if (!mounted) return;
-              if (suggestion == null ||
-                  suggestion['student_id']?.toString() != userId) {
-                return;
-              }
-            } catch (_) {
-              // If verification fails, still refresh provider quietly without popping another user's alert
-              if (mounted) ref.invalidate(suggestionsProvider);
+          try {
+            final suggestion = await supabase
+                .from('suggestions')
+                .select('student_id')
+                .eq('id', suggestionId)
+                .maybeSingle();
+            if (!mounted) return;
+            if (suggestion == null ||
+                suggestion['student_id']?.toString() != userId) {
               return;
             }
+          } catch (_) {
+            return;
           }
 
-          if (!mounted) return;
-          debugPrint('Realtime Shell: suggestion_replies updated -> refreshing');
+          debugPrint('Realtime Shell: suggestion_replies insert verified -> notifying');
           ref.invalidate(suggestionsProvider);
 
-          if (payload.eventType == PostgresChangeEvent.insert) {
-            final text = (record['reply_text'] ??
-                    record['body'] ??
-                    record['message'] ??
-                    '')
-                .toString()
-                .trim();
-            final message = text.isNotEmpty
-                ? text
-                : 'L\'administration a répondu à votre suggestion.';
-            final recId = record['id']?.toString();
-            final dedupKey = recId != null && recId.isNotEmpty
-                ? 'suggestion_replies:$recId'
-                : null;
+          final text = (record['reply_text'] ??
+                  record['body'] ??
+                  record['message'] ??
+                  '')
+              .toString()
+              .trim();
+          final message = text.isNotEmpty
+              ? text
+              : 'L\'administration a répondu à votre suggestion.';
+          final recId = record['id']?.toString();
+          final dedupKey = recId != null && recId.isNotEmpty
+              ? 'suggestion_replies:$recId'
+              : null;
 
-            LocalNotificationService.showNotification(
-              id: LocalNotificationService.stableNotificationId(
-                  dedupKey ?? 'Réponse à votre suggestion|$message|/suggestions'),
-              title: 'Réponse à votre suggestion',
-              body: message,
-              routePayload: '/suggestions',
-              dedupKey: dedupKey,
-            );
-          }
+          LocalNotificationService.showNotification(
+            id: LocalNotificationService.stableNotificationId(
+                dedupKey ?? 'Réponse à votre suggestion|$message|/suggestions'),
+            title: 'Réponse à votre suggestion',
+            body: message,
+            routePayload: '/suggestions',
+            dedupKey: dedupKey,
+          );
         },
       );
 
@@ -419,7 +422,18 @@ class _RealtimeNotificationWrapperState
         table: 'documents',
         callback: (payload) {
           if (!mounted) return;
-          final record = payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
+          final recId = record['id']?.toString();
+          if (isDelete) {
+            final knownDocs = ref.read(allStudentDocumentsProvider).valueOrNull;
+            if (knownDocs == null || recId == null || !knownDocs.any((d) => d.id == recId)) {
+              return;
+            }
+            ref.invalidate(allStudentDocumentsProvider);
+            return;
+          }
+
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
           if (mySchoolId != null &&
@@ -486,10 +500,7 @@ class _RealtimeNotificationWrapperState
           if (!mounted) return;
           final mySchoolId = _currentSchoolId;
           final recSchoolId = payload.newRecord['id']?.toString();
-          if (mySchoolId != null &&
-              recSchoolId != null &&
-              recSchoolId.isNotEmpty &&
-              recSchoolId != mySchoolId) {
+          if (mySchoolId == null || recSchoolId == null || recSchoolId != mySchoolId) {
             return;
           }
           debugPrint('Realtime Shell: school branding updated -> refreshing');
@@ -504,9 +515,9 @@ class _RealtimeNotificationWrapperState
         table: 'payments',
         callback: (payload) async {
           if (!mounted) return;
-          final record = payload.eventType == PostgresChangeEvent.delete
-              ? payload.oldRecord
-              : payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
+          final recId = record['id']?.toString() ?? '';
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
           if (mySchoolId != null &&
@@ -520,6 +531,13 @@ class _RealtimeNotificationWrapperState
               recStudentId.isNotEmpty &&
               recStudentId != userId) {
             return;
+          }
+          if (recStudentId == null || recStudentId.isEmpty) {
+            final knownPlans = ref.read(paymentsDataProvider).valueOrNull;
+            final knownInstallment = knownPlans != null &&
+                recId.isNotEmpty &&
+                knownPlans.any((p) => p.payments.any((i) => i.id == recId));
+            if (!knownInstallment) return;
           }
 
           debugPrint('Realtime Shell: payments updated -> refreshing');
@@ -535,7 +553,6 @@ class _RealtimeNotificationWrapperState
                     newStatus != oldStatus;
             if (!statusChanged) return;
 
-            final recId = record['id']?.toString() ?? '';
             final rawAmount = (record['amount'] as num?)?.toDouble() ?? 0;
             final amountStr = rawAmount == rawAmount.roundToDouble()
                 ? rawAmount.toStringAsFixed(0)
@@ -575,9 +592,9 @@ class _RealtimeNotificationWrapperState
         table: 'payment_plans',
         callback: (payload) {
           if (!mounted) return;
-          final record = payload.eventType == PostgresChangeEvent.delete
-              ? payload.oldRecord
-              : payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
+          final recId = record['id']?.toString() ?? '';
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
           if (mySchoolId != null &&
@@ -594,6 +611,13 @@ class _RealtimeNotificationWrapperState
               recEnrollmentId != myEnrollmentId) {
             return;
           }
+          if (recEnrollmentId == null || recEnrollmentId.isEmpty) {
+            final knownPlans = ref.read(paymentsDataProvider).valueOrNull;
+            final knownPlan = knownPlans != null &&
+                recId.isNotEmpty &&
+                knownPlans.any((p) => p.planId == recId);
+            if (!knownPlan) return;
+          }
           ref.invalidate(paymentsDataProvider);
         },
       );
@@ -605,9 +629,8 @@ class _RealtimeNotificationWrapperState
         table: 'timetable_slots',
         callback: (payload) async {
           if (!mounted) return;
-          final record = payload.eventType == PostgresChangeEvent.delete
-              ? payload.oldRecord
-              : payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
           if (mySchoolId != null &&
@@ -633,16 +656,22 @@ class _RealtimeNotificationWrapperState
 
           final myClassId = _currentClassId;
           if (myClassId != null &&
-              slotClassId != null &&
-              slotClassId.isNotEmpty &&
-              slotClassId != myClassId) {
-            return;
+              (slotClassId == null ||
+                  slotClassId.isEmpty ||
+                  slotClassId != myClassId)) {
+            if (!isDelete || recSchoolId != mySchoolId) {
+              return;
+            }
           }
 
           debugPrint('Realtime Shell: timetable_slots updated -> refreshing');
           ref.invalidate(timetableProvider);
           ref.invalidate(emploi.timetableProvider);
           ref.invalidate(emploi.isExamPeriodProvider);
+
+          if (isDelete || (myClassId != null && slotClassId != myClassId)) {
+            return;
+          }
 
           final bucket =
               DateTime.now().toUtc().millisecondsSinceEpoch ~/ 15000;
@@ -665,9 +694,8 @@ class _RealtimeNotificationWrapperState
         table: 'grades',
         callback: (payload) async {
           if (!mounted) return;
-          final record = payload.eventType == PostgresChangeEvent.delete
-              ? payload.oldRecord
-              : payload.newRecord;
+          final isDelete = payload.eventType == PostgresChangeEvent.delete;
+          final record = isDelete ? payload.oldRecord : payload.newRecord;
           final mySchoolId = _currentSchoolId;
           final recSchoolId = record['school_id']?.toString();
           if (mySchoolId != null &&
@@ -681,6 +709,15 @@ class _RealtimeNotificationWrapperState
           if (myEnrollmentId != null &&
               recEnrollmentId != null &&
               recEnrollmentId.isNotEmpty &&
+              recEnrollmentId != myEnrollmentId) {
+            return;
+          }
+          if ((recEnrollmentId == null || recEnrollmentId.isEmpty) &&
+              (recSchoolId == null || recSchoolId.isEmpty)) {
+            return;
+          }
+          if (isDelete &&
+              myEnrollmentId != null &&
               recEnrollmentId != myEnrollmentId) {
             return;
           }
@@ -782,10 +819,21 @@ class _RealtimeNotificationWrapperState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _lastPausedAt ??= DateTime.now();
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
       final now = DateTime.now();
+      final pausedAt = _lastPausedAt;
+      _lastPausedAt = null;
+      final wasMeaningfullyBackgrounded =
+          pausedAt != null && now.difference(pausedAt) >= const Duration(seconds: 30);
+      if (!wasMeaningfullyBackgrounded) {
+        return;
+      }
       if (_lastResumeSync == null ||
-          now.difference(_lastResumeSync!) > const Duration(seconds: 3)) {
+          now.difference(_lastResumeSync!) >= const Duration(seconds: 60)) {
         _lastResumeSync = now;
         final userId = Supabase.instance.client.auth.currentSession?.user.id;
         if (userId != null && LocalNotificationService.hasRequestedPermissions) {
@@ -817,14 +865,17 @@ class _RealtimeNotificationWrapperState
 
   @override
   Widget build(BuildContext context) {
-    // Listen for auth state changes to connect/disconnect realtime
-    ref.listen<AuthState>(authProvider, (_, next) {
-      if (next.isAuthenticated) {
-        _setupRealtime();
-      } else {
-        _tearDownRealtime();
-      }
-    });
+    // Listen for auth status transitions only to connect/disconnect realtime
+    ref.listen<bool>(
+      authProvider.select((s) => s.isAuthenticated),
+      (_, isAuthenticated) {
+        if (isAuthenticated) {
+          _setupRealtime();
+        } else {
+          _tearDownRealtime();
+        }
+      },
+    );
 
     return widget.child;
   }

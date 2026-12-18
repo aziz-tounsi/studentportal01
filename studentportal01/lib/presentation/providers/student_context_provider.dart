@@ -25,12 +25,14 @@ final coreDataServiceProvider = Provider<CoreDataService>((ref) {
 // ============================================================
 
 final studentContextProvider = FutureProvider<StudentContext?>((ref) async {
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select((s) => (userId: s.user?.id, schoolId: s.user?.schoolId)),
+  );
   final sessionUid = Supabase.instance.client.auth.currentUser?.id;
-  final userId = sessionUid ?? authState.user?.id;
-  final expectedSchoolId = authState.user?.schoolId;
+  final userId = sessionUid ?? authSlice.userId;
+  final expectedSchoolId = authSlice.schoolId;
   if (userId == null || userId.isEmpty) return null;
-  if (sessionUid != null && authState.user != null && authState.user!.id != sessionUid) {
+  if (sessionUid != null && authSlice.userId != null && authSlice.userId != sessionUid) {
     return null;
   }
 
@@ -175,14 +177,21 @@ List<String> prioritizeAcademicYearIds({
 }
 
 final semestersProvider = FutureProvider<List<SemesterInfo>>((ref) async {
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        academicYearId: s.enrollment?.academicYearId,
+      ),
+    ),
+  );
   final context = await ref.watch(studentContextProvider.future);
   final supabase = Supabase.instance.client;
 
-  final userId = authState.user?.id ?? context?.userId;
-  final schoolId = authState.user?.schoolId ?? context?.schoolId;
-  final enrolledYearId =
-      context?.academicYearId ?? authState.enrollment?.academicYearId;
+  final userId = authSlice.userId ?? context?.userId;
+  final schoolId = authSlice.schoolId ?? context?.schoolId;
+  final enrolledYearId = context?.academicYearId ?? authSlice.academicYearId;
 
   if (userId == null || userId.isEmpty || schoolId == null || schoolId.isEmpty) {
     return [];
@@ -415,11 +424,19 @@ final resultsDataProvider = FutureProvider<SemesterResults>((ref) async {
 // ============================================================
 
 final paymentsDataProvider = FutureProvider<List<PaymentPlanInfo>>((ref) async {
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+      ),
+    ),
+  );
   final context = await ref.watch(studentContextProvider.future);
-  final userId = context?.userId ?? authState.user?.id;
-  final schoolId = authState.user?.schoolId ?? context?.schoolId;
-  if (authState.isLoading || userId == null || userId.isEmpty) return [];
+  final userId = context?.userId ?? authSlice.userId;
+  final schoolId = authSlice.schoolId ?? context?.schoolId;
+  if (authSlice.isLoading || userId == null || userId.isEmpty) return [];
 
   List<PaymentPlanInfo>? getCachedPayments() {
     final cached = OfflineCacheService.instance.getListOfMaps('payments_$userId');

@@ -79,6 +79,7 @@ class _DynamicSemesterNavState extends ConsumerState<DynamicSemesterNav>
 
     return semestersAsync.when(
       skipLoadingOnReload: true,
+      skipLoadingOnRefresh: true,
       data: (semesters) => _buildNav(context, semesters),
       loading: () => _buildLoadingNav(),
       error: (_, _) => _buildNav(context, _getDefaultSemesters()),
@@ -349,6 +350,7 @@ class SemesterTabBar extends ConsumerWidget {
 
     return semestersAsync.when(
       skipLoadingOnReload: true,
+      skipLoadingOnRefresh: true,
       data: (semesters) {
         if (semesters.isEmpty) {
           // Fallback

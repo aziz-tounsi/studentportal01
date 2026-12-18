@@ -21,8 +21,16 @@ final resultsRepositoryProvider = Provider<StudentResultsRepository>((ref) {
 
 // Current enrollment provider - scoped by authenticated userId & schoolId
 final currentEnrollmentProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        hasUser: s.user != null,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || !authSlice.hasUser) {
     return null;
   }
   final repo = ref.watch(resultsRepositoryProvider);
@@ -49,8 +57,18 @@ final resultatsSemesterProvider = StateProvider<int>((ref) => 1);
 final resultatsRefreshingProvider = StateProvider<bool>((ref) => false);
 
 final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((ref, semesterNumber) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        enrollmentId: s.enrollment?.id,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
 
@@ -63,9 +81,9 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
     }
   } catch (_) {}
 
-  final userId = authState.user!.id;
-  final schoolId = authState.user!.schoolId ?? '';
-  final preEnrollmentId = authState.enrollment?.id;
+  final userId = authSlice.userId!;
+  final schoolId = authSlice.schoolId ?? '';
+  final preEnrollmentId = authSlice.enrollmentId;
 
   List<SubjectGradesSummary>? getCachedGrades(String? enrollmentId, String? semesterId) {
     final keys = <String>[
@@ -109,7 +127,7 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
 
     resolvedEnrollmentId = studentCtx?.enrollmentId
         ?? enrollment?['id'] as String?
-        ?? authState.enrollment?.id;
+        ?? authSlice.enrollmentId;
     if (resolvedEnrollmentId == null || resolvedEnrollmentId.isEmpty) {
       return [];
     }
@@ -512,6 +530,8 @@ class ResultatsScreen extends ConsumerWidget {
           // Content
           Expanded(
             child: gradesAsync.when(
+              skipLoadingOnReload: true,
+              skipLoadingOnRefresh: true,
               data: (grades) {
                 if (grades.isEmpty) {
                   return Align(

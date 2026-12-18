@@ -150,14 +150,24 @@ List<TimetableSlotModel>? getCachedTimetableForScreen({
 }
 
 final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        classId: s.enrollment?.classId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
-  final userId = authState.user!.id;
+  final userId = authSlice.userId!;
   final contextAsync = await ref.watch(studentContextProvider.future);
-  final schoolId = authState.user!.schoolId ?? contextAsync?.schoolId;
-  final classId = contextAsync?.classId ?? authState.enrollment?.classId;
+  final schoolId = authSlice.schoolId ?? contextAsync?.schoolId;
+  final classId = contextAsync?.classId ?? authSlice.classId;
 
   if (schoolId == null || schoolId.isEmpty || classId == null || classId.isEmpty) {
     return [];
@@ -461,16 +471,27 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
     final l10n = AppLocalizations.of(context);
     final timetableAsync = ref.watch(timetableProvider);
     final selectedSemester = ref.watch(emploiSemesterProvider);
-    final isExamPeriodActive = ref.watch(isExamPeriodProvider).valueOrNull ?? false;
+    final isExamPeriodActive =
+        ref.watch(isExamPeriodProvider.select((a) => a.valueOrNull)) ?? false;
     final selectedType = isExamPeriodActive ? 'exam' : 'regular';
     final isRefreshing = ref.watch(emploiRefreshingProvider);
-    final semesters = ref.watch(semestersProvider).valueOrNull ?? [];
+    final semesters =
+        ref.watch(semestersProvider.select((a) => a.valueOrNull)) ?? [];
     final isLocked = isSemesterLocked(selectedSemester, semesters);
-    final studentCtx = ref.watch(studentContextProvider).valueOrNull;
-    final authState = ref.watch(authProvider);
-    final userId = authState.user?.id ?? studentCtx?.userId;
-    final schoolId = authState.user?.schoolId ?? studentCtx?.schoolId;
-    final classId = studentCtx?.classId ?? authState.enrollment?.classId;
+    final studentCtx =
+        ref.watch(studentContextProvider.select((a) => a.valueOrNull));
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          userId: s.user?.id,
+          schoolId: s.user?.schoolId,
+          classId: s.enrollment?.classId,
+        ),
+      ),
+    );
+    final userId = authSlice.userId ?? studentCtx?.userId;
+    final schoolId = authSlice.schoolId ?? studentCtx?.schoolId;
+    final classId = studentCtx?.classId ?? authSlice.classId;
 
     return Material(
       type: MaterialType.transparency,
@@ -676,9 +697,11 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                                     ?.startDate,
                                 moduleType: LockedModuleType.timetable,
                               )
-                            : isRefreshing
+                            : (isRefreshing && !timetableAsync.hasValue)
                                 ? const EmploiSkeleton()
                                 : timetableAsync.when(
+                          skipLoadingOnReload: true,
+                          skipLoadingOnRefresh: true,
                           loading: () => const EmploiSkeleton(),
                           error: (e, _) {
                             final cachedSlots = getCachedTimetableForScreen(
@@ -754,6 +777,8 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                 ),
               if (_isExpanded)
                 timetableAsync.when(
+                  skipLoadingOnReload: true,
+                  skipLoadingOnRefresh: true,
                   data: (slots) => Positioned.fill(
                     child: FadeTransition(
                       opacity: _expandFadeAnimation,

@@ -47,12 +47,15 @@ class AboutScreen extends ConsumerWidget {
     final authIsLoading = ref.watch(authProvider.select((s) => s.isLoading));
     final schoolId = ref.watch(authProvider.select((s) => s.user?.schoolId ?? ''));
     final school = schoolAsync.valueOrNull ?? authSchool;
-    final hasResolvedSchool = schoolAsync.hasValue && !schoolAsync.isRefreshing;
+    final hasResolvedSchool = schoolAsync.hasValue;
     final currentLogo = school?.logoUrl?.trim();
+    final isWaitingForInitialSchool =
+        (authIsLoading && authSchool == null && !schoolAsync.isRefreshing) ||
+        (schoolAsync.isLoading && !hasResolvedSchool) ||
+        (schoolId.isNotEmpty && !hasResolvedSchool && !schoolAsync.hasError);
     final isSchoolLoading = (currentLogo == null || currentLogo.isEmpty) &&
-        (authIsLoading ||
-            schoolAsync.isLoading ||
-            (schoolId.isNotEmpty && !hasResolvedSchool && !schoolAsync.hasError));
+        !schoolAsync.hasError &&
+        isWaitingForInitialSchool;
     final schoolName = (school != null && school.name.trim().isNotEmpty)
         ? school.name.trim()
         : 'Talim';

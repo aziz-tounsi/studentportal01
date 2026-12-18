@@ -63,15 +63,26 @@ List<SubjectAbsenceSummary>? getCachedAbsencesForScreen({
 
 // Real absences provider - fetches from database
 final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>((ref, semesterNumber) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        enrollmentId: s.enrollment?.id,
+        classId: s.enrollment?.classId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
 
-  final userId = authState.user!.id;
-  final studentCtx = ref.watch(ctx.studentContextProvider).valueOrNull;
-  final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
-  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId;
+  final userId = authSlice.userId!;
+  final studentCtx = ref.watch(ctx.studentContextProvider.select((a) => a.valueOrNull));
+  final enrollmentId = authSlice.enrollmentId ?? studentCtx?.enrollmentId;
+  final schoolId = authSlice.schoolId ?? studentCtx?.schoolId;
 
   if (enrollmentId == null || enrollmentId.isEmpty || schoolId == null || schoolId.isEmpty) {
     return [];
@@ -162,7 +173,7 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
       }
     }
     
-    final classId = studentCtx?.classId ?? authState.enrollment?.classId;
+    final classId = studentCtx?.classId ?? authSlice.classId;
 
     if (classId == null || classId.isEmpty) {
       final cachedList = getCachedAbsences();
@@ -466,13 +477,21 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
     final selectedTrimester = ref.watch(absencesTrimesterProvider);
     final absencesAsync = ref.watch(absencesProvider(selectedTrimester));
     final isRefreshing = ref.watch(absencesRefreshingProvider);
-    final semesters = ref.watch(ctx.semestersProvider).valueOrNull ?? [];
+    final semesters = ref.watch(ctx.semestersProvider.select((a) => a.valueOrNull)) ?? [];
     final isLocked = isSemesterLocked(selectedTrimester, semesters);
-    final studentCtx = ref.watch(ctx.studentContextProvider).valueOrNull;
-    final authState = ref.watch(authProvider);
-    final userId = authState.user?.id ?? studentCtx?.userId;
-    final schoolId = authState.user?.schoolId ?? studentCtx?.schoolId;
-    final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
+    final studentCtx = ref.watch(ctx.studentContextProvider.select((a) => a.valueOrNull));
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          userId: s.user?.id,
+          schoolId: s.user?.schoolId,
+          enrollmentId: s.enrollment?.id,
+        ),
+      ),
+    );
+    final userId = authSlice.userId ?? studentCtx?.userId;
+    final schoolId = authSlice.schoolId ?? studentCtx?.schoolId;
+    final enrollmentId = authSlice.enrollmentId ?? studentCtx?.enrollmentId;
 
     return Material(
       type: MaterialType.transparency,
@@ -565,10 +584,12 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
                       moduleType: LockedModuleType.absences,
                     ),
                   )
-                else if (isRefreshing)
+                else if (isRefreshing && !absencesAsync.hasValue)
                   const AbsencesCardsSkeleton()
                 else
                 absencesAsync.when(
+                  skipLoadingOnReload: true,
+                  skipLoadingOnRefresh: true,
                   data: (absences) => _buildContent(context, absences, l10n),
                   loading: () => const AbsencesCardsSkeleton(),
                   error: (error, stack) {

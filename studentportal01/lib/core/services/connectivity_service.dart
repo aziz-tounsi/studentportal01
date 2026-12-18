@@ -72,8 +72,11 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
   /// Actively tests HTTP reachability to Supabase / internet
   Future<bool> checkConnection() async {
     if (_isChecking) return !isOffline;
+    final notifyCheckingProgress = isOffline;
     _isChecking = true;
-    notifyListeners();
+    if (notifyCheckingProgress) {
+      notifyListeners();
+    }
 
     try {
       final healthUri = Uri.parse('${SupabaseConfig.url}/auth/v1/health');
@@ -85,33 +88,40 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
           .timeout(const Duration(seconds: 4));
 
       if (response.statusCode < 500) {
-        _updateState(NetworkState.online);
-        _lastOnlineTime = DateTime.now();
         _isChecking = false;
-        notifyListeners();
+        _lastOnlineTime = DateTime.now();
+        final stateChanged = _state != NetworkState.online;
+        _updateState(NetworkState.online);
+        if (notifyCheckingProgress && !stateChanged) {
+          notifyListeners();
+        }
         return true;
       } else {
-        _updateState(NetworkState.offlineServerDown);
         _isChecking = false;
-        notifyListeners();
+        final stateChanged = _state != NetworkState.offlineServerDown;
+        _updateState(NetworkState.offlineServerDown);
+        if (notifyCheckingProgress && !stateChanged) {
+          notifyListeners();
+        }
         return false;
       }
     } catch (_) {
+      NetworkState target = NetworkState.offlineNoInternet;
       try {
         final probe = await http
             .get(Uri.parse('https://1.1.1.1/cdn-cgi/trace'))
             .timeout(const Duration(seconds: 3));
         if (probe.statusCode >= 200 && probe.statusCode < 500) {
-          _updateState(NetworkState.offlineServerDown);
-        } else {
-          _updateState(NetworkState.offlineNoInternet);
+          target = NetworkState.offlineServerDown;
         }
-      } catch (_) {
-        _updateState(NetworkState.offlineNoInternet);
-      }
+      } catch (_) {}
 
       _isChecking = false;
-      notifyListeners();
+      final stateChanged = _state != target;
+      _updateState(target);
+      if (notifyCheckingProgress && !stateChanged) {
+        notifyListeners();
+      }
       return false;
     }
   }

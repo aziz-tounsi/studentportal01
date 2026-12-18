@@ -1,6 +1,8 @@
 // ignore_for_file: unused_element, unused_field, unused_import
 
+import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -123,7 +125,21 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final suggestionsAsync = ref.watch(suggestionsProvider);
+    final optimisticSuggestions = ref.watch(optimisticSuggestionsProvider);
     final isRefreshing = ref.watch(suggestionsRefreshingProvider);
+
+    ref.listen<String?>(suggestionSubmissionErrorProvider, (_, err) {
+      if (err != null && mounted) {
+        ref.read(suggestionSubmissionErrorProvider.notifier).state = null;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: Colors.red),
+        );
+      }
+    });
+
+    final hasAnySuggestions =
+        optimisticSuggestions.isNotEmpty ||
+        (suggestionsAsync.valueOrNull?.isNotEmpty ?? false);
 
     return Stack(
       children: [
@@ -190,11 +206,19 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                 ),
 
                 // Content
-                if (isRefreshing) ...[
+                if (isRefreshing && !suggestionsAsync.hasValue && optimisticSuggestions.isEmpty) ...[
                   const SuggestionsCardsSkeleton(),
                 ] else ...[
                 suggestionsAsync.when(
-                  data: (suggestions) {
+                  skipLoadingOnReload: true,
+                  skipLoadingOnRefresh: true,
+                  data: (fetchedSuggestions) {
+                    final fetchedIds = fetchedSuggestions.map((s) => s.id).toSet();
+                    final suggestions = [
+                      ...optimisticSuggestions.where((s) => !fetchedIds.contains(s.id)),
+                      ...fetchedSuggestions,
+                    ];
+
                     // Apply filters and search
                     var filtered = suggestions.where((s) {
                       // Filter by status
@@ -219,6 +243,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                         final typeLabel = _getTypeLabel(
                           s.suggestionType,
                           l10n,
+                          s.title,
                         ).toLowerCase();
                         final dateStr = _formatDate(s.createdAt, l10n.locale.languageCode).toLowerCase();
                         return matchesFilter &&
@@ -307,7 +332,26 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                       ),
                     );
                   },
-                  loading: () => const SuggestionsCardsSkeleton(),
+                  loading: () {
+                    if (optimisticSuggestions.isNotEmpty) {
+                      return SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          AppResponsive.horizontalPadding(context),
+                          0,
+                          AppResponsive.horizontalPadding(context),
+                          124 + MediaQuery.of(context).padding.bottom,
+                        ),
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            ...optimisticSuggestions.map(
+                              (suggestion) => _buildSuggestionCard(suggestion, l10n),
+                            ),
+                          ]),
+                        ),
+                      );
+                    }
+                    return const SuggestionsCardsSkeleton();
+                  },
                   error: (error, stack) => SliverFillRemaining(
                     child: Center(
                       child: Text(
@@ -325,7 +369,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
       ),
     ),
     // FloatingActionButton positioned manually - only show when there are suggestions
-        if (suggestionsAsync.hasValue && suggestionsAsync.value!.isNotEmpty)
+        if (hasAnySuggestions)
           Positioned(
             right: 24,
             bottom: 160,
@@ -653,36 +697,40 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                          child: Icon(icon, color: Colors.white, size: 22),
                        ),
                        const SizedBox(width: 12),
-                       Expanded(
-                         child: Column(
-                           crossAxisAlignment: CrossAxisAlignment.start,
-                           children: [
-                             // Type label as plain colored text — like announcement cards
-                             Text(
-                               typeLabel,
-                               style: TextStyle(
-                                 fontSize: 13,
-                                 fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w700,
-                                 color: color,
-                               ),
-                             ),
-                             const SizedBox(height: 3),
-                             // Date sent as the prominent info line
-                             Text(
-                               l10n.formatAnnouncementDateTime(suggestion.createdAt),
-                               style: TextStyle(
-                                 fontSize: 11.5,
-                                 fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w500,
-                                 color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[500],
-                               ),
-                               maxLines: 1,
-                               overflow: TextOverflow.ellipsis,
-                             ),
-                           ],
-                         ),
-                       ),
-                     ],
-                    ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Type label as plain colored text — like announcement cards
+                              Text(
+                                typeLabel,
+                                style: ArabicTypography.subtitleStyle(
+                                  context,
+                                  text: typeLabel,
+                                  fontSize: 13,
+                                  fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w700,
+                                  color: color,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              // Date sent as the prominent info line
+                              Text(
+                                l10n.formatAnnouncementDateTime(suggestion.createdAt),
+                                style: ArabicTypography.bodyStyle(
+                                  context,
+                                  fontSize: 11.5,
+                                  fontWeight: isRepliedUnread ? FontWeight.w800 : FontWeight.w500,
+                                  color: isRepliedUnread ? const Color(0xFF1F2937) : Colors.grey[500],
+                                  height: 1.2,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                     ),
                     if (suggestion.replies.isNotEmpty || hasDocumentAttachment) ...[
                       const SizedBox(height: 10),
                       Wrap(
@@ -727,16 +775,21 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                         ],
                       ),
                     ],
-                    if (suggestion.title.isNotEmpty) ...[
+                    if (!l10n.isDuplicateSuggestionTypeTitle(
+                      suggestion.title,
+                      typeLabel,
+                    )) ...[
                       const SizedBox(height: 12),
                       Text(
                         suggestion.title,
-                        style: TextStyle(
+                        style: ArabicTypography.subtitleStyle(
+                          context,
+                          text: suggestion.title,
                           fontSize: 15,
                           fontWeight: isRepliedUnread ? FontWeight.w900 : FontWeight.w800,
                           color: isRepliedUnread ? const Color(0xFF111827) : const Color(0xFF1F2937),
                           letterSpacing: -0.3,
-                          height: 1.2,
+                          height: 1.25,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -750,11 +803,13 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                           child: _buildHighlightedText(
                             suggestion.body,
                             _searchQuery,
-                            TextStyle(
+                            ArabicTypography.bodyStyle(
+                              context,
+                              text: suggestion.body,
                               fontSize: 13,
                               fontWeight: isRepliedUnread ? FontWeight.w700 : FontWeight.w500,
                               color: isRepliedUnread ? const Color(0xFF111827) : Colors.grey[700],
-                              height: 1.4,
+                              height: 1.45,
                             ),
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis,
@@ -1000,7 +1055,9 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                       ),
                       child: Text(
                         typeLabel,
-                        style: TextStyle(
+                        style: ArabicTypography.subtitleStyle(
+                          context,
+                          text: typeLabel,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: typeColor,
@@ -1012,9 +1069,11 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                       l10n.formatAnnouncementDateTime(
                         suggestion.createdAt,
                       ),
-                      style: TextStyle(
+                      style: ArabicTypography.bodyStyle(
+                        context,
                         fontSize: 12,
                         color: Colors.grey[600],
+                        height: 1.2,
                       ),
                     ),
                   ],
@@ -1026,7 +1085,9 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
           // Body
           Text(
             suggestion.body,
-            style: TextStyle(
+            style: ArabicTypography.bodyStyle(
+              context,
+              text: suggestion.body,
               fontSize: 15,
               fontWeight: FontWeight.w500,
               color: Colors.grey[700],
@@ -1048,10 +1109,12 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
             const SizedBox(height: 24),
             Text(
               l10n.adminResponse,
-              style: const TextStyle(
+              style: ArabicTypography.subtitleStyle(
+                context,
+                text: l10n.adminResponse,
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF1F2937),
+                color: const Color(0xFF1F2937),
               ),
             ),
             const SizedBox(height: 12),
@@ -1086,10 +1149,12 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                         const SizedBox(width: 8),
                         Text(
                           l10n.translate('administration'),
-                          style: const TextStyle(
+                          style: ArabicTypography.subtitleStyle(
+                            context,
+                            text: l10n.translate('administration'),
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF1F2937),
+                            color: const Color(0xFF1F2937),
                           ),
                         ),
                         const Spacer(),
@@ -1105,7 +1170,9 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                     const SizedBox(height: 12),
                     Text(
                       reply.replyText,
-                      style: TextStyle(
+                      style: ArabicTypography.bodyStyle(
+                        context,
+                        text: reply.replyText,
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         color: Colors.grey[800],
@@ -1149,6 +1216,33 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
     );
   }
 
+  Widget _buildAttachmentImagePreview(
+    String url, {
+    double? width,
+    required double placeholderHeight,
+    BorderRadius? borderRadius,
+    required Widget Function(BuildContext, Object, StackTrace?) errorBuilder,
+  }) {
+    if (!kIsWeb && url.isNotEmpty && !url.startsWith('http')) {
+      return Image.file(
+        File(url),
+        width: width,
+        fit: BoxFit.cover,
+        errorBuilder: errorBuilder,
+      );
+    }
+    return SkeletonNetworkImage(
+      imageUrl: url,
+      width: width,
+      height: width == double.infinity ? null : double.infinity,
+      placeholderHeight: placeholderHeight,
+      borderRadius: borderRadius,
+      fit: BoxFit.cover,
+      showPlaceholderIcon: borderRadius != null,
+      errorBuilder: errorBuilder,
+    );
+  }
+
   Widget _buildImageThumbnail({
     required List<SuggestionAttachment> imageAttachments,
     required int initialIndex,
@@ -1175,12 +1269,9 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              SkeletonNetworkImage(
-                imageUrl: imageAttachments[initialIndex].fileUrl,
-                width: double.infinity,
-                height: double.infinity,
+              _buildAttachmentImagePreview(
+                imageAttachments[initialIndex].fileUrl,
                 placeholderHeight: 48,
-                fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: Colors.grey[200],
                   child: Icon(
@@ -1233,13 +1324,11 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
         onTap: () => _showImageViewer([attachment], 0),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: SkeletonNetworkImage(
-            imageUrl: url,
-            fit: BoxFit.cover,
+          child: _buildAttachmentImagePreview(
+            url,
             width: double.infinity,
             placeholderHeight: 200,
             borderRadius: BorderRadius.circular(16),
-            showPlaceholderIcon: true,
             errorBuilder: (context, error, stackTrace) => Container(
               height: 100,
               decoration: BoxDecoration(
@@ -1360,10 +1449,15 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
     List<SuggestionAttachment> imageAttachments,
     int initialIndex,
   ) {
+    final remoteUrls = imageAttachments
+        .map((a) => a.fileUrl)
+        .where((u) => u.startsWith('http'))
+        .toList();
+    if (remoteUrls.isEmpty) return;
     IosPhotoGalleryViewer.show(
       context: context,
-      imageUrls: imageAttachments.map((a) => a.fileUrl).toList(),
-      initialIndex: initialIndex,
+      imageUrls: remoteUrls,
+      initialIndex: initialIndex.clamp(0, remoteUrls.length - 1),
     );
   }
 
@@ -1716,8 +1810,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
     if (cursor < text.length) {
       spans.add(TextSpan(text: text.substring(cursor)));
     }
-    return RichText(
-      text: TextSpan(children: spans, style: style),
+    return Text.rich(
+      TextSpan(children: spans, style: style),
       maxLines: maxLines ?? 1,
       overflow: overflow ?? TextOverflow.clip,
     );
@@ -1945,6 +2039,7 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                                       ),
                                       style: ArabicTypography.bodyStyle(
                                         context,
+                                        text: _searchController.text,
                                         fontSize: 16,
                                         fontWeight: FontWeight.w700,
                                         color: Colors.grey[900],

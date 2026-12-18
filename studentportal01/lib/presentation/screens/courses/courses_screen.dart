@@ -160,6 +160,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
           // Courses list
           Expanded(
             child: coursesAsync.when(
+              skipLoadingOnReload: true,
+              skipLoadingOnRefresh: true,
               data: (courses) {
                 if (courses.isEmpty) {
                   return _buildEmptyState();
@@ -240,6 +242,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
           const SizedBox(height: AppSizes.paddingM),
           // Subject filter
           subjectsAsync.when(
+            skipLoadingOnReload: true,
+            skipLoadingOnRefresh: true,
             data: (subjects) {
               return DropdownButtonFormField<String>(
                 initialValue: currentFilter.subject,
@@ -266,6 +270,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
           const SizedBox(height: AppSizes.paddingM),
           // Teacher filter
           teachersAsync.when(
+            skipLoadingOnReload: true,
+            skipLoadingOnRefresh: true,
             data: (teachers) {
               return DropdownButtonFormField<String>(
                 initialValue: currentFilter.teacherName,

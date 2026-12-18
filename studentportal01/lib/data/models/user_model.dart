@@ -74,8 +74,8 @@ class UserModel {
       studentCode: json['student_code'] as String?,
       dateOfBirth: parseDate(json['date_of_birth']),
       address: json['address'] as String?,
-      createdAt: parseDate(json['created_at']) ?? DateTime.now(),
-      updatedAt: parseDate(json['updated_at']) ?? DateTime.now(),
+      createdAt: parseDate(json['created_at']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: parseDate(json['updated_at']) ?? DateTime.fromMillisecondsSinceEpoch(0),
       niveau: json['niveau'] as String?,
       niveauCode: json['niveau_code'] as String?,
       sectionCode: json['section_code'] as String?,
@@ -157,4 +157,54 @@ class UserModel {
       isActive: isActive ?? this.isActive,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UserModel &&
+        other.id == id &&
+        other.schoolId == schoolId &&
+        other.role == role &&
+        other.fullName == fullName &&
+        other.email == email &&
+        other.phone == phone &&
+        other.photoUrl == photoUrl &&
+        other.studentCode == studentCode &&
+        other.dateOfBirth == dateOfBirth &&
+        other.address == address &&
+        other.createdAt == createdAt &&
+        other.updatedAt == updatedAt &&
+        other.niveau == niveau &&
+        other.niveauCode == niveauCode &&
+        other.sectionCode == sectionCode &&
+        other.niveauId == niveauId &&
+        other.sectionId == sectionId &&
+        other.initialPassword == initialPassword &&
+        other.accountStatus == accountStatus &&
+        other.isActive == isActive;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    schoolId,
+    role,
+    fullName,
+    email,
+    phone,
+    photoUrl,
+    studentCode,
+    dateOfBirth,
+    address,
+    createdAt,
+    updatedAt,
+    niveau,
+    niveauCode,
+    sectionCode,
+    niveauId,
+    sectionId,
+    initialPassword,
+    accountStatus,
+    isActive,
+  );
 }

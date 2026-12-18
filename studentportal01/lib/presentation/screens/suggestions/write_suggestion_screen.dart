@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
@@ -168,73 +168,40 @@ class _WriteSuggestionScreenState extends ConsumerState<WriteSuggestionScreen> {
 
   Future<void> _submitSuggestion() async {
     final l10n = AppLocalizations.of(context);
-    if (_contentController.text.trim().isEmpty) {
+    final body = _contentController.text.trim();
+    if (body.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.pleaseFillDescription)),
       );
       return;
     }
 
-    setState(() {
-      _isSubmitting = true;
-    });
+    if (_isSubmitting) return;
+    _isSubmitting = true;
 
     try {
-      final supabase = Supabase.instance.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId == null) throw Exception('Non authentifié');
-
-      // Upload files if any
-      List<String>? attachmentUrls;
-      List<String>? attachmentNames;
-      List<String>? attachmentTypes;
-
-      if (_attachedFiles.isNotEmpty) {
-        attachmentUrls = [];
-        attachmentNames = [];
-        attachmentTypes = [];
-
-        for (final file in _attachedFiles) {
-          try {
-            final bytes = file.bytes ?? (file.path != null ? await File(file.path!).readAsBytes() : null);
-            if (bytes != null) {
-              final timestamp = DateTime.now().millisecondsSinceEpoch;
-              final storePath = '$userId/${timestamp}_${file.name}';
-
-              await supabase.storage
-                  .from('suggestions')
-                  .uploadBinary(storePath, bytes);
-
-              final url = supabase.storage
-                  .from('suggestions')
-                  .getPublicUrl(storePath);
-
-              attachmentUrls.add(url);
-              attachmentNames.add(file.name);
-              attachmentTypes.add(file.extension ?? '');
-            }
-          } catch (e) {
-            debugPrint('Error uploading file: $e');
-          }
-        }
-      }
-
-      // Create suggestion using repository
       final typesMap = l10n.suggestionTypesList;
-      await ref
-          .read(suggestionRepositoryProvider)
-          .createSuggestion(
-            title: typesMap[_selectedType] ?? l10n.suggestions,
-            body: _contentController.text.trim(),
-            suggestionType: _selectedType,
-            attachmentUrls: attachmentUrls,
-            attachmentNames: attachmentNames,
-            attachmentTypes: attachmentTypes,
-          );
+      final title = typesMap[_selectedType] ?? l10n.suggestions;
+      final pendingFiles = [
+        for (final file in _attachedFiles)
+          PendingSuggestionUpload(
+            name: file.name,
+            previewUrl: file.path,
+            extension: file.extension,
+            size: file.size,
+            bytes: file.bytes,
+            loadBytes: (!kIsWeb && file.bytes == null && file.path != null)
+                ? () => File(file.path!).readAsBytes()
+                : null,
+          ),
+      ];
 
-      // Refresh list
-      ref.invalidate(suggestionsProvider);
+      ref.read(suggestionRepositoryProvider).submitSuggestionOptimistically(
+            title: title,
+            body: body,
+            suggestionType: _selectedType,
+            files: pendingFiles,
+          );
 
       if (mounted) {
         context.go('/suggestions');
@@ -246,16 +213,11 @@ class _WriteSuggestionScreenState extends ConsumerState<WriteSuggestionScreen> {
         );
       }
     } catch (e) {
+      _isSubmitting = false;
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Erreur: $e')));
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-        });
       }
     }
   }
@@ -474,20 +436,23 @@ class _WriteSuggestionScreenState extends ConsumerState<WriteSuggestionScreen> {
                                   controller: _contentController,
                                   textDirection: inputDirection,
                                   maxLines: 6,
-                                  style: const TextStyle(
+                                  style: ArabicTypography.bodyStyle(
+                                    context,
+                                    text: _contentController.text,
                                     fontSize: 15,
                                     fontWeight: FontWeight.w500,
-                                    color: Color(0xFF1F2937),
+                                    color: const Color(0xFF1F2937),
                                     height: 1.5,
                                   ),
                                   decoration: InputDecoration(
                                     filled: true,
                                     fillColor: Colors.transparent,
                                     hintText: l10n.describeSuggestionHint,
-                                    hintStyle: const TextStyle(
-                                      color: Color(0xFF9CA3AF),
+                                    hintStyle: ArabicTypography.bodyStyle(
+                                      context,
                                       fontSize: 15,
                                       fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF9CA3AF),
                                     ),
                                     border: InputBorder.none,
                                     enabledBorder: InputBorder.none,

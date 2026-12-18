@@ -13,8 +13,18 @@ final courseRepositoryProvider = Provider<CourseRepository>((ref) {
 // Courses List Provider with filters
 final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
   (ref, filter) async {
-    final auth = ref.watch(authProvider);
-    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          isLoading: s.isLoading,
+          isAuthenticated: s.isAuthenticated,
+          userId: s.user?.id,
+          schoolId: s.user?.schoolId,
+          classId: s.enrollment?.classId,
+        ),
+      ),
+    );
+    if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
       return [];
     }
     final repository = ref.watch(courseRepositoryProvider);
@@ -25,9 +35,9 @@ final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
       hasAttachments: filter.hasAttachments,
       orderBy: filter.orderBy,
       ascending: filter.ascending,
-      userId: auth.user!.id,
-      schoolId: auth.user!.schoolId,
-      classId: auth.enrollment?.classId,
+      userId: authSlice.userId!,
+      schoolId: authSlice.schoolId,
+      classId: authSlice.classId,
     );
   },
 );
@@ -35,52 +45,89 @@ final coursesProvider = FutureProvider.family<List<CourseModel>, CoursesFilter>(
 // Single Course Provider
 final courseDetailProvider = FutureProvider.family<CourseModel?, String>(
   (ref, courseId) async {
-    final auth = ref.watch(authProvider);
-    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          isLoading: s.isLoading,
+          isAuthenticated: s.isAuthenticated,
+          userId: s.user?.id,
+          schoolId: s.user?.schoolId,
+        ),
+      ),
+    );
+    if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
       return null;
     }
     final repository = ref.watch(courseRepositoryProvider);
     return repository.fetchCourseById(
       courseId,
-      userId: auth.user!.id,
-      schoolId: auth.user!.schoolId,
+      userId: authSlice.userId!,
+      schoolId: authSlice.schoolId,
     );
   },
 );
 
 // Subjects Provider (for filter dropdown)
 final subjectsProvider = FutureProvider<List<String>>((ref) async {
-  final auth = ref.watch(authProvider);
-  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        classId: s.enrollment?.classId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
   final repository = ref.watch(courseRepositoryProvider);
   return repository.fetchSubjects(
-    userId: auth.user!.id,
-    schoolId: auth.user!.schoolId,
-    classId: auth.enrollment?.classId,
+    userId: authSlice.userId!,
+    schoolId: authSlice.schoolId,
+    classId: authSlice.classId,
   );
 });
 
 // Teachers Provider (for filter dropdown)
 final teachersProvider = FutureProvider<List<String>>((ref) async {
-  final auth = ref.watch(authProvider);
-  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        classId: s.enrollment?.classId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
   final repository = ref.watch(courseRepositoryProvider);
   return repository.fetchTeacherNames(
-    userId: auth.user!.id,
-    schoolId: auth.user!.schoolId,
-    classId: auth.enrollment?.classId,
+    userId: authSlice.userId!,
+    schoolId: authSlice.schoolId,
+    classId: authSlice.classId,
   );
 });
 
 // Course Count Provider
 final courseCountProvider = FutureProvider.family<int, CoursesFilter>(
   (ref, filter) async {
-    final auth = ref.watch(authProvider);
-    if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          isLoading: s.isLoading,
+          isAuthenticated: s.isAuthenticated,
+          hasUser: s.user != null,
+        ),
+      ),
+    );
+    if (authSlice.isLoading || !authSlice.isAuthenticated || !authSlice.hasUser) {
       return 0;
     }
     final repository = ref.watch(courseRepositoryProvider);
@@ -127,8 +174,18 @@ final coursesFilterProvider = StateNotifierProvider<CoursesFilterNotifier, Cours
 
 // Filtered Courses Provider (uses current filter state)
 final filteredCoursesProvider = FutureProvider<List<CourseModel>>((ref) async {
-  final auth = ref.watch(authProvider);
-  if (auth.isLoading || !auth.isAuthenticated || auth.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        classId: s.enrollment?.classId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
   final filter = ref.watch(coursesFilterProvider);
@@ -141,9 +198,9 @@ final filteredCoursesProvider = FutureProvider<List<CourseModel>>((ref) async {
     hasAttachments: filter.hasAttachments,
     orderBy: filter.orderBy,
     ascending: filter.ascending,
-    userId: auth.user!.id,
-    schoolId: auth.user!.schoolId,
-    classId: auth.enrollment?.classId,
+    userId: authSlice.userId!,
+    schoolId: authSlice.schoolId,
+    classId: authSlice.classId,
   );
 });
 

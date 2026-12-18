@@ -588,16 +588,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final authState = ref.watch(authProvider);
+    final isAuthLoading = ref.watch(authProvider.select((s) => s.isLoading));
     final messagesAsync = ref.watch(classMessagesProvider);
     final isRefreshing = ref.watch(messagesRefreshingProvider);
 
     messagesAsync.whenData((list) {
       _checkAutoOpenInitial(list);
     });
-
-    // Show loading if auth is still loading
-    final isAuthLoading = authState.isLoading;
 
     return Container(
       decoration: const BoxDecoration(
@@ -657,10 +654,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
             ),
 
             // Messages List
-            if (isAuthLoading || isRefreshing)
+            if ((isAuthLoading || isRefreshing) && !messagesAsync.hasValue)
               const MessagesCardsSkeleton()
             else
             messagesAsync.when(
+              skipLoadingOnReload: true,
+              skipLoadingOnRefresh: true,
               loading: () => const MessagesCardsSkeleton(),
               error: (e, _) => SliverToBoxAdapter(
                 child: Center(

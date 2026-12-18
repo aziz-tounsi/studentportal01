@@ -128,15 +128,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final authState = ref.watch(authProvider);
-    final user = authState.user;
-    final rawEnrollment = authState.enrollment;
+    final authSlice = ref.watch(
+      authProvider.select((s) => (user: s.user, enrollment: s.enrollment)),
+    );
+    final user = authSlice.user;
+    final rawEnrollment = authSlice.enrollment;
     final enrollment =
         (rawEnrollment != null && user != null && rawEnrollment.userId != user.id)
             ? null
             : rawEnrollment;
-    final schoolAsync = ref.watch(schoolProvider);
-    final rawSchool = schoolAsync.valueOrNull;
+    final rawSchool = ref.watch(schoolProvider.select((a) => a.valueOrNull));
     final school = (rawSchool != null &&
             user?.schoolId != null &&
             user!.schoolId!.isNotEmpty &&
@@ -577,12 +578,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     dynamic user,
     dynamic enrollment,
   ) {
-    final authState = ref.watch(authProvider);
+    final isAuthLoading = ref.watch(authProvider.select((s) => s.isLoading));
     final schoolAsync = ref.watch(schoolProvider);
     final userModel = user as UserModel?;
     final enrollmentModel = enrollment as EnrollmentModel?;
 
-    if (authState.isLoading || userModel == null) {
+    if (userModel == null && isAuthLoading) {
+      return const StudentCardSkeleton();
+    }
+    if (userModel == null) {
       return const StudentCardSkeleton();
     }
 
@@ -602,6 +606,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             : enrollmentModel;
 
     return schoolAsync.when(
+      skipLoadingOnReload: true,
+      skipLoadingOnRefresh: true,
       data: (school) => StudentCard(
         key: _cardKey,
         user: userModel,
@@ -614,7 +620,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         key: _cardKey,
         user: userModel,
         enrollment: verifiedEnrollment,
-        school: null,
+        school: verifiedSchool(schoolAsync.valueOrNull),
         onMenuTap: _openDrawer,
         onTap: _expandCard,
       ),
@@ -622,7 +628,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         key: _cardKey,
         user: userModel,
         enrollment: verifiedEnrollment,
-        school: null,
+        school: verifiedSchool(schoolAsync.valueOrNull),
         onMenuTap: _openDrawer,
         onTap: _expandCard,
       ),

@@ -91,7 +91,7 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
     final selectedSemester = ref.watch(resultatsSemesterProvider);
     final gradesAsync = ref.watch(gradesProvider(selectedSemester));
     final isRefreshing = ref.watch(resultatsRefreshingProvider);
-    final semesters = ref.watch(semestersProvider).valueOrNull ?? [];
+    final semesters = ref.watch(semestersProvider.select((a) => a.valueOrNull)) ?? [];
     final isLocked = isSemesterLocked(selectedSemester, semesters);
 
     return Material(
@@ -183,10 +183,12 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
                     moduleType: LockedModuleType.grades,
                   ),
                 )
-              else if (isRefreshing)
+              else if (isRefreshing && !gradesAsync.hasValue)
                 const ResultatsCardsSkeleton()
               else
               gradesAsync.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
                 data: (grades) {
                   return _buildContent(context, grades, selectedSemester, l10n);
                 },

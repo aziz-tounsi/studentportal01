@@ -178,30 +178,45 @@ class ArabicTypography {
         height: height,
       );
 
-  // --- LOCALE-AWARE CONVENIENCE HELPERS ---
+  // --- LOCALE & CONTENT-AWARE CONVENIENCE HELPERS ---
+
+  static final RegExp _arabicCharsRegex = RegExp(
+    r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]',
+  );
 
   /// Check if current locale is Arabic
   static bool isArabic(BuildContext context) {
     return Localizations.localeOf(context).languageCode == 'ar';
   }
 
+  /// Check if a string contains Arabic characters (regardless of UI locale).
+  static bool containsArabic(String? text) {
+    return text != null && text.isNotEmpty && _arabicCharsRegex.hasMatch(text);
+  }
+
+  /// True when either the active UI locale is Arabic or the rendered text contains Arabic.
+  static bool shouldUseArabicFont(BuildContext context, {String? text}) {
+    return isArabic(context) || containsArabic(text);
+  }
+
   /// Adaptive Screen Header / Main Title:
-  /// Uses Cairo Bold (700) / Black (900) when Arabic, standard font otherwise.
+  /// Uses Cairo Bold (700) / Black (900) when Arabic locale or Arabic text, standard font otherwise.
   static TextStyle headerStyle(
     BuildContext context, {
+    String? text,
     double fontSize = 24,
     FontWeight fontWeight = FontWeight.w900,
     Color? color,
     double? height,
     double letterSpacing = -0.6,
   }) {
-    if (isArabic(context)) {
+    if (shouldUseArabicFont(context, text: text)) {
       return GoogleFonts.cairo(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,
         height: height,
-        letterSpacing: letterSpacing,
+        letterSpacing: isArabic(context) ? letterSpacing : 0,
       );
     }
     return TextStyle(
@@ -214,22 +229,23 @@ class ArabicTypography {
   }
 
   /// Adaptive Subtitle / Section Header / Card Title:
-  /// Uses Cairo SemiBold (600) / Bold (700) when Arabic, standard font otherwise.
+  /// Uses Cairo SemiBold (600) / Bold (700) when Arabic locale or Arabic text, standard font otherwise.
   static TextStyle subtitleStyle(
     BuildContext context, {
+    String? text,
     double fontSize = 13.5,
     FontWeight fontWeight = FontWeight.w600,
     Color? color,
     double? height,
     double? letterSpacing,
   }) {
-    if (isArabic(context)) {
+    if (shouldUseArabicFont(context, text: text)) {
       return GoogleFonts.cairo(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,
         height: height,
-        letterSpacing: letterSpacing,
+        letterSpacing: isArabic(context) ? letterSpacing : null,
       );
     }
     return TextStyle(
@@ -242,22 +258,23 @@ class ArabicTypography {
   }
 
   /// Adaptive Body / Description / List Item / Table Cell:
-  /// Uses Tajawal Regular (400) / Light (300) when Arabic with proper line-height for dense lists.
+  /// Uses Tajawal Regular (400) / Light (300) when Arabic locale or Arabic text.
   static TextStyle bodyStyle(
     BuildContext context, {
+    String? text,
     double fontSize = 14,
     FontWeight fontWeight = FontWeight.w400,
     Color? color,
     double height = 1.45,
     double? letterSpacing,
   }) {
-    if (isArabic(context)) {
+    if (shouldUseArabicFont(context, text: text)) {
       return GoogleFonts.tajawal(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,
         height: height,
-        letterSpacing: letterSpacing,
+        letterSpacing: isArabic(context) ? letterSpacing : null,
       );
     }
     return TextStyle(
@@ -270,20 +287,21 @@ class ArabicTypography {
   }
 
   /// Adaptive Button / Action Text:
-  /// Uses Tajawal Medium (500) / Bold (700) when Arabic.
+  /// Uses Tajawal Medium (500) / Bold (700) when Arabic locale or Arabic text.
   static TextStyle buttonStyle(
     BuildContext context, {
+    String? text,
     double fontSize = 15,
     FontWeight fontWeight = FontWeight.w700,
     Color? color,
     double letterSpacing = 0.2,
   }) {
-    if (isArabic(context)) {
+    if (shouldUseArabicFont(context, text: text)) {
       return GoogleFonts.tajawal(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,
-        letterSpacing: letterSpacing,
+        letterSpacing: isArabic(context) ? letterSpacing : 0,
       );
     }
     return TextStyle(

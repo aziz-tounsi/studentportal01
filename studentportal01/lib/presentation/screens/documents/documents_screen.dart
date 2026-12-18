@@ -33,8 +33,7 @@ final docsSemesterProvider = StateProvider<int>((ref) => 1);
 /// Set of document IDs that have been opened/read by the current user
 final readDocumentsProvider =
     StateNotifierProvider<ReadDocumentsNotifier, Set<String>>((ref) {
-  final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? '';
+  final userId = ref.watch(authProvider.select((s) => s.user?.id ?? ''));
   return ReadDocumentsNotifier(userId);
 });
 
@@ -127,16 +126,27 @@ List<DocumentModel> parseVisibleStudentDocuments(
 
 /// All documents from Supabase visible to the signed-in student (with Realtime + offline cache).
 final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        classId: s.enrollment?.classId,
+        groupId: s.enrollment?.groupId,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return [];
   }
 
   final studentCtx = await ref.watch(studentContextProvider.future);
   final supabase = Supabase.instance.client;
 
-  final userId = authState.user!.id;
-  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId;
+  final userId = authSlice.userId!;
+  final schoolId = authSlice.schoolId ?? studentCtx?.schoolId;
   if (schoolId == null || schoolId.isEmpty) {
     return [];
   }
@@ -144,8 +154,8 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
     return [];
   }
 
-  final classId = studentCtx?.classId ?? authState.enrollment?.classId;
-  final groupId = studentCtx?.groupId ?? authState.enrollment?.groupId;
+  final classId = studentCtx?.classId ?? authSlice.classId;
+  final groupId = studentCtx?.groupId ?? authSlice.groupId;
 
   final primaryCacheKey = 'documents_school_${schoolId}_user_$userId';
 
@@ -277,11 +287,10 @@ class DocumentsScreen extends ConsumerStatefulWidget {
 }
 
 class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin {
   late AnimationController _searchAnimController;
   String? _selectedCategory;
   bool _hasUserPickedSemester = false;
-  DateTime? _lastResumeRefresh;
   bool _hasHandledInitialDocument = false;
 
   // Search state
@@ -328,7 +337,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _searchAnimController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -342,12 +350,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
       }
     });
 
-    // Ensure visiting the Documents screen checks for newly admin-sent documents.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (!ref.read(allStudentDocumentsProvider).isLoading) {
-        ref.invalidate(allStudentDocumentsProvider);
-      }
       final currentSemesters = ref.read(semestersProvider).valueOrNull;
       if (currentSemesters != null &&
           currentSemesters.isNotEmpty &&
@@ -361,19 +365,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      final now = DateTime.now();
-      if (_lastResumeRefresh == null ||
-          now.difference(_lastResumeRefresh!) > const Duration(seconds: 3)) {
-        _lastResumeRefresh = now;
-        ref.invalidate(semestersProvider);
-        ref.invalidate(allStudentDocumentsProvider);
-      }
-    }
-  }
-
-  @override
   void deactivate() {
     dismissAllOverlaysAndPopups();
     super.deactivate();
@@ -381,7 +372,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     if (_isSearching) {
       ref.read(backSwipeInterceptorProvider.notifier).state = null;
     }
@@ -466,6 +456,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
                         moduleType: LockedModuleType.documents,
                       )
                     : documentsAsync.when(
+                        skipLoadingOnReload: true,
+                        skipLoadingOnRefresh: true,
                         data: (documents) => _buildContent(documents, l10n, selectedSemester),
                         loading: () => _buildLoadingState(l10n),
                         error: (error, stack) {

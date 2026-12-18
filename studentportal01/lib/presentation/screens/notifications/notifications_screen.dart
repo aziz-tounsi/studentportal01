@@ -631,16 +631,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final authState = ref.watch(authProvider);
+    final isAuthLoading = ref.watch(authProvider.select((s) => s.isLoading));
     final announcementsAsync = ref.watch(globalAnnouncementsProvider);
     final isRefreshing = ref.watch(notificationsRefreshingProvider);
 
     announcementsAsync.whenData((list) {
       _checkAutoOpenInitial(list);
     });
-
-    // Show loading if auth is still loading
-    final isAuthLoading = authState.isLoading;
 
     return Container(
       decoration: const BoxDecoration(
@@ -698,10 +695,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
               ),
 
             // Notifications List
-            if (isAuthLoading || isRefreshing)
+            if ((isAuthLoading || isRefreshing) && !announcementsAsync.hasValue)
               const NotificationsCardsSkeleton()
             else
             announcementsAsync.when(
+              skipLoadingOnReload: true,
+              skipLoadingOnRefresh: true,
               loading: () => const NotificationsCardsSkeleton(),
               error: (e, _) => SliverToBoxAdapter(
                 child: Center(

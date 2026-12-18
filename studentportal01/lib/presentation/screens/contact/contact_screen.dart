@@ -23,10 +23,10 @@ String _firstNonEmpty(List<dynamic> candidates, {String fallback = ''}) {
 }
 
 // Provider to fetch live contact info strictly for the active student's school
-final contactInfoProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
-  final auth = ref.watch(authProvider);
+final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+  final authSchoolId = ref.watch(authProvider.select((s) => s.user?.schoolId ?? ''));
   final school = await ref.watch(schoolProvider.future);
-  final schoolId = school?.id ?? auth.user?.schoolId ?? '';
+  final schoolId = school?.id ?? authSchoolId;
 
   Map<String, dynamic> settings = {};
   if (schoolId.isNotEmpty) {

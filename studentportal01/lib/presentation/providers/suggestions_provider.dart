@@ -152,18 +152,84 @@ class Suggestion {
   }
 }
 
+/// Lightweight attachment descriptor for optimistic suggestion submission
+class PendingSuggestionUpload {
+  final String name;
+  final String? previewUrl;
+  final String? extension;
+  final int? size;
+  final Uint8List? bytes;
+  final Future<Uint8List?> Function()? loadBytes;
+
+  const PendingSuggestionUpload({
+    required this.name,
+    this.previewUrl,
+    this.extension,
+    this.size,
+    this.bytes,
+    this.loadBytes,
+  });
+}
+
+/// Holds locally submitted suggestions immediately before DB persistence finishes
+class OptimisticSuggestionsNotifier extends StateNotifier<List<Suggestion>> {
+  final String userId;
+
+  OptimisticSuggestionsNotifier(this.userId) : super(const []);
+
+  void add(Suggestion suggestion) {
+    state = [suggestion, ...state.where((s) => s.id != suggestion.id)];
+  }
+
+  void replace(String tempId, Suggestion confirmed) {
+    final exists = state.any((s) => s.id == tempId);
+    if (!exists) {
+      state = [confirmed, ...state.where((s) => s.id != confirmed.id)];
+      return;
+    }
+    state = [
+      for (final s in state)
+        if (s.id == tempId) confirmed else s,
+    ];
+  }
+
+  void remove(String id) {
+    if (!state.any((s) => s.id == id)) return;
+    state = state.where((s) => s.id != id).toList();
+  }
+}
+
+final optimisticSuggestionsProvider =
+    StateNotifierProvider<OptimisticSuggestionsNotifier, List<Suggestion>>(
+  (ref) {
+    final userId = ref.watch(authProvider.select((s) => s.user?.id ?? ''));
+    return OptimisticSuggestionsNotifier(userId);
+  },
+);
+
+/// Captures any background error after an optimistic suggestion submission
+final suggestionSubmissionErrorProvider = StateProvider<String?>((ref) => null);
+
 /// Loading state for suggestions refresh
 final suggestionsRefreshingProvider = StateProvider<bool>((ref) => false);
 
 /// Provider for user's suggestions with resilient offline cache
-final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) async {
+final suggestionsProvider = FutureProvider<List<Suggestion>>((ref) async {
   final supabase = Supabase.instance.client;
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+      ),
+    ),
+  );
 
-  final userId = authState.user?.id ?? supabase.auth.currentUser?.id;
-  final schoolId = authState.user?.schoolId;
+  final userId = authSlice.userId ?? supabase.auth.currentUser?.id;
+  final schoolId = authSlice.schoolId;
 
-  if (authState.isLoading || userId == null || userId.isEmpty) {
+  if (authSlice.isLoading || userId == null || userId.isEmpty) {
     return [];
   }
 
@@ -178,55 +244,58 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
         .order('created_at', ascending: false);
 
     final suggestions = response as List;
-    final suggestionIds = suggestions.map((s) => s['id']?.toString() ?? '').where((id) => id.isNotEmpty).toList();
-
-    if (suggestionIds.isEmpty) {
-      await OfflineCacheService.instance.setJson(
-        cacheKey,
-        [],
-        userId: userId,
-        schoolId: schoolId,
-      );
-      ConnectivityService.instance.reportNetworkSuccess();
-      return [];
-    }
-
-    // Fetch attachments
-    final attachmentsResponse = await supabase
-        .from('suggestion_attachments')
-        .select()
-        .inFilter('suggestion_id', suggestionIds);
+    final suggestionIds = suggestions
+        .map((s) => s['id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    final suggestionIdSet = suggestionIds.toSet();
+    final knownReplyIds = <String>{};
 
     final Map<String, List<SuggestionAttachment>> attachmentsMap = {};
-    for (final att in (attachmentsResponse as List)) {
-      final suggestionId = att['suggestion_id']?.toString() ?? '';
-      if (suggestionId.isEmpty) continue;
-      final attachment = SuggestionAttachment.fromJson(att);
-      attachmentsMap.putIfAbsent(suggestionId, () => []).add(attachment);
-    }
-
-    // Fetch replies
-    final repliesResponse = await supabase
-        .from('suggestion_replies')
-        .select()
-        .inFilter('suggestion_id', suggestionIds)
-        .order('created_at', ascending: true);
-
     final Map<String, List<SuggestionReply>> repliesMap = {};
-    for (final reply in (repliesResponse as List)) {
-      final suggestionId = reply['suggestion_id']?.toString() ?? '';
-      if (suggestionId.isEmpty) continue;
-      final replyObj = SuggestionReply.fromJson(reply);
-      repliesMap.putIfAbsent(suggestionId, () => []).add(replyObj);
+
+    if (suggestionIds.isNotEmpty) {
+      // Fetch attachments
+      final attachmentsResponse = await supabase
+          .from('suggestion_attachments')
+          .select()
+          .inFilter('suggestion_id', suggestionIds);
+
+      for (final att in (attachmentsResponse as List)) {
+        final suggestionId = att['suggestion_id']?.toString() ?? '';
+        if (suggestionId.isEmpty) continue;
+        final attachment = SuggestionAttachment.fromJson(att);
+        attachmentsMap.putIfAbsent(suggestionId, () => []).add(attachment);
+      }
+
+      // Fetch replies
+      final repliesResponse = await supabase
+          .from('suggestion_replies')
+          .select()
+          .inFilter('suggestion_id', suggestionIds)
+          .order('created_at', ascending: true);
+
+      for (final reply in (repliesResponse as List)) {
+        final suggestionId = reply['suggestion_id']?.toString() ?? '';
+        if (suggestionId.isEmpty) continue;
+        final replyObj = SuggestionReply.fromJson(reply);
+        if (replyObj.id.isNotEmpty) {
+          knownReplyIds.add(replyObj.id);
+        }
+        repliesMap.putIfAbsent(suggestionId, () => []).add(replyObj);
+      }
     }
 
     final results = suggestions
         .where((json) {
           final type = json['suggestion_type']?.toString().toLowerCase() ?? '';
           final title = (json['title'] ?? json['subject'] ?? '').toString();
-          final body = (json['body'] ?? json['content'] ?? json['message'] ?? '').toString();
+          final body =
+              (json['body'] ?? json['content'] ?? json['message'] ?? '').toString();
           if (type == 'bug_report' || type == 'bug') return false;
-          if (title.contains('[BUG REPORT') || body.contains('[BUG REPORT')) return false;
+          if (title.contains('[BUG REPORT') || body.contains('[BUG REPORT')) {
+            return false;
+          }
           return true;
         })
         .map(
@@ -246,7 +315,7 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
       schoolId: schoolId,
     );
 
-    // Realtime subscription scoped to this student
+    // Realtime subscription scoped strictly to this student's suggestions & replies
     RealtimeChannel? channel;
     try {
       channel = supabase
@@ -269,8 +338,16 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'suggestion_replies',
-            callback: (_) {
-              debugPrint('Realtime: suggestion_replies table changed -> refreshing');
+            callback: (payload) {
+              final newSugId = payload.newRecord['suggestion_id']?.toString();
+              final oldSugId = payload.oldRecord['suggestion_id']?.toString();
+              final oldReplyId = payload.oldRecord['id']?.toString();
+              final isRelevant =
+                  (newSugId != null && suggestionIdSet.contains(newSugId)) ||
+                  (oldSugId != null && suggestionIdSet.contains(oldSugId)) ||
+                  (oldReplyId != null && knownReplyIds.contains(oldReplyId));
+              if (!isRelevant) return;
+              debugPrint('Realtime: suggestion_replies changed -> refreshing');
               ref.invalidateSelf();
             },
           )
@@ -293,7 +370,10 @@ final suggestionsProvider = FutureProvider.autoDispose<List<Suggestion>>((ref) a
     final cached = OfflineCacheService.instance.getList(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       return cached
-          .map((item) => Suggestion.fromCachedJson(Map<String, dynamic>.from(item as Map)))
+          .map(
+            (item) =>
+                Suggestion.fromCachedJson(Map<String, dynamic>.from(item as Map)),
+          )
           .where((s) => s.studentId == userId)
           .toList();
     }
@@ -309,7 +389,185 @@ class SuggestionRepository {
   
   SuggestionRepository(this.ref);
 
+  /// Immediately appends an optimistic suggestion to the UI and finishes
+  /// attachment uploads, DB persistence, and Admin Realtime broadcast in the background.
+  void submitSuggestionOptimistically({
+    required String title,
+    required String body,
+    String suggestionType = 'general',
+    List<PendingSuggestionUpload> files = const [],
+  }) {
+    final supabase = Supabase.instance.client;
+    final authState = ref.read(authProvider);
+    final session = supabase.auth.currentSession;
+
+    if (!authState.isAuthenticated && session == null) {
+      throw Exception('User not authenticated');
+    }
+
+    final userId = authState.user?.id ?? session?.user.id;
+    if (userId == null || userId.isEmpty) {
+      throw Exception('User ID not available');
+    }
+
+    final tempId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    final now = DateTime.now();
+    final optimisticAttachments = [
+      for (int i = 0; i < files.length; i++)
+        SuggestionAttachment(
+          id: '${tempId}_att_$i',
+          fileUrl: files[i].previewUrl ?? '',
+          fileName: files[i].name,
+          fileType: files[i].extension,
+          fileSize: files[i].size,
+        ),
+    ];
+
+    final optimisticSuggestion = Suggestion(
+      id: tempId,
+      studentId: userId,
+      title: title,
+      body: body,
+      suggestionType: suggestionType,
+      status: 'sent',
+      isRead: false,
+      hasAttachment: files.isNotEmpty,
+      createdAt: now,
+      attachments: optimisticAttachments,
+      replies: const [],
+    );
+
+    ref.read(suggestionSubmissionErrorProvider.notifier).state = null;
+    ref.read(optimisticSuggestionsProvider.notifier).add(optimisticSuggestion);
+
+    unawaited(
+      _completeOptimisticSubmission(
+        tempId: tempId,
+        expectedUserId: userId,
+        title: title,
+        body: body,
+        suggestionType: suggestionType,
+        files: files,
+      ),
+    );
+  }
+
+  Future<void> _completeOptimisticSubmission({
+    required String tempId,
+    required String expectedUserId,
+    required String title,
+    required String body,
+    required String suggestionType,
+    required List<PendingSuggestionUpload> files,
+  }) async {
+    try {
+      final supabase = Supabase.instance.client;
+      List<String>? attachmentUrls;
+      List<String>? attachmentNames;
+      List<String>? attachmentTypes;
+      List<int>? attachmentSizes;
+
+      if (files.isNotEmpty) {
+        final uploaded = await Future.wait(
+          files.asMap().entries.map((entry) async {
+            final idx = entry.key;
+            final file = entry.value;
+            try {
+              final bytes =
+                  file.bytes ??
+                  (file.loadBytes != null ? await file.loadBytes!() : null);
+              if (bytes == null) return null;
+              final timestamp = DateTime.now().millisecondsSinceEpoch;
+              final storePath = '$expectedUserId/${timestamp}_${idx}_${file.name}';
+              await supabase.storage
+                  .from('suggestions')
+                  .uploadBinary(storePath, bytes);
+              final url = supabase.storage
+                  .from('suggestions')
+                  .getPublicUrl(storePath);
+              return (
+                url: url,
+                name: file.name,
+                type: file.extension ?? '',
+                size: file.size ?? bytes.length,
+              );
+            } catch (e) {
+              debugPrint('Error uploading optimistic file: $e');
+              return null;
+            }
+          }),
+        );
+
+        final successful = uploaded.whereType<({String url, String name, String type, int size})>().toList();
+        if (successful.isNotEmpty) {
+          attachmentUrls = successful.map((u) => u.url).toList();
+          attachmentNames = successful.map((u) => u.name).toList();
+          attachmentTypes = successful.map((u) => u.type).toList();
+          attachmentSizes = successful.map((u) => u.size).toList();
+        }
+      }
+
+      final created = await _insertSuggestionRecord(
+        title: title,
+        body: body,
+        suggestionType: suggestionType,
+        attachmentUrls: attachmentUrls,
+        attachmentNames: attachmentNames,
+        attachmentTypes: attachmentTypes,
+        attachmentSizes: attachmentSizes,
+      );
+
+      final confirmed = Suggestion.fromJson(
+        created.row,
+        attachments: created.attachments,
+        replies: const [],
+      );
+
+      if (ref.read(authProvider).user?.id == expectedUserId ||
+          Supabase.instance.client.auth.currentUser?.id == expectedUserId) {
+        ref
+            .read(optimisticSuggestionsProvider.notifier)
+            .replace(tempId, confirmed);
+        try {
+          // ignore: unused_result
+          await ref.refresh(suggestionsProvider.future);
+          ref
+              .read(optimisticSuggestionsProvider.notifier)
+              .remove(confirmed.id);
+        } catch (e) {
+          debugPrint('Background suggestions reconciliation skipped: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('Background suggestion submission failed: $e');
+      ref.read(optimisticSuggestionsProvider.notifier).remove(tempId);
+      ref.read(suggestionSubmissionErrorProvider.notifier).state = '$e';
+    }
+  }
+
   Future<String> createSuggestion({
+    required String title,
+    required String body,
+    String suggestionType = 'general',
+    List<String>? attachmentUrls,
+    List<String>? attachmentNames,
+    List<String>? attachmentTypes,
+    List<int>? attachmentSizes,
+  }) async {
+    final created = await _insertSuggestionRecord(
+      title: title,
+      body: body,
+      suggestionType: suggestionType,
+      attachmentUrls: attachmentUrls,
+      attachmentNames: attachmentNames,
+      attachmentTypes: attachmentTypes,
+      attachmentSizes: attachmentSizes,
+    );
+    return created.row['id'] as String;
+  }
+
+  Future<({Map<String, dynamic> row, List<SuggestionAttachment> attachments})>
+  _insertSuggestionRecord({
     required String title,
     required String body,
     String suggestionType = 'general',
@@ -332,7 +590,7 @@ class SuggestionRepository {
     if (userId == null) {
       throw Exception('User ID not available');
     }
-    
+
     final enrollment = authState.enrollment;
 
     // Create suggestion
@@ -361,17 +619,23 @@ class SuggestionRepository {
         .single();
 
     final suggestionId = response['id'] as String;
+    final insertedAttachments = <SuggestionAttachment>[];
 
     // Add attachments if any
     if (attachmentUrls != null && attachmentUrls.isNotEmpty) {
       for (int i = 0; i < attachmentUrls.length; i++) {
-        await supabase.from('suggestion_attachments').insert({
-          'suggestion_id': suggestionId,
-          'file_url': attachmentUrls[i],
-          'file_name': attachmentNames?[i] ?? 'attachment_$i',
-          'file_type': attachmentTypes?[i],
-          'file_size': attachmentSizes?[i],
-        });
+        final attRow = await supabase
+            .from('suggestion_attachments')
+            .insert({
+              'suggestion_id': suggestionId,
+              'file_url': attachmentUrls[i],
+              'file_name': attachmentNames?[i] ?? 'attachment_$i',
+              'file_type': attachmentTypes?[i],
+              'file_size': attachmentSizes?[i],
+            })
+            .select()
+            .single();
+        insertedAttachments.add(SuggestionAttachment.fromJson(attRow));
       }
     }
 
@@ -398,7 +662,7 @@ class SuggestionRepository {
       } catch (_) {}
     }
 
-    return suggestionId;
+    return (row: response, attachments: insertedAttachments);
   }
 
   Future<String> uploadFile(String filePath, String fileName) async {
@@ -444,8 +708,7 @@ final readSuggestionsCountProvider = Provider<int>((ref) {
 /// Set of suggestion IDs whose replies have been seen/read by the student
 final readRepliedSuggestionsProvider =
     StateNotifierProvider<ReadRepliedSuggestionsNotifier, Set<String>>((ref) {
-  final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? '';
+  final userId = ref.watch(authProvider.select((s) => s.user?.id ?? ''));
   return ReadRepliedSuggestionsNotifier(userId);
 });
 

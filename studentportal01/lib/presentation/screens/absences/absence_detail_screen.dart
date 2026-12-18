@@ -98,14 +98,24 @@ class AbsenceDetailData {
 }
 
 final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>((ref, offeringId) async {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoading || !authState.isAuthenticated || authState.user == null) {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        enrollmentId: s.enrollment?.id,
+      ),
+    ),
+  );
+  if (authSlice.isLoading || !authSlice.isAuthenticated || authSlice.userId == null) {
     return null;
   }
-  final studentCtx = ref.watch(studentContextProvider).valueOrNull;
-  final userId = authState.user!.id;
-  final schoolId = authState.user!.schoolId ?? studentCtx?.schoolId ?? '';
-  final enrollmentId = authState.enrollment?.id ?? studentCtx?.enrollmentId;
+  final studentCtx = ref.watch(studentContextProvider.select((a) => a.valueOrNull));
+  final userId = authSlice.userId!;
+  final schoolId = authSlice.schoolId ?? studentCtx?.schoolId ?? '';
+  final enrollmentId = authSlice.enrollmentId ?? studentCtx?.enrollmentId;
   if (enrollmentId == null || enrollmentId.isEmpty) return null;
 
   final cacheKey = 'cached_absence_detail_${userId}_${schoolId}_${enrollmentId}_$offeringId';
@@ -348,6 +358,8 @@ class AbsenceDetailScreen extends ConsumerWidget {
           ),
         ),
         child: detailAsync.when(
+          skipLoadingOnReload: true,
+          skipLoadingOnRefresh: true,
           data: (data) => data != null
               ? _DetailBody(data: data, isLoading: false)
               : const _ErrorBody(),

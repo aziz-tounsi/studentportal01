@@ -40,6 +40,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isUploadingPhoto = false;
+  bool _didRequestMissingUserRefresh = false;
 
   void _copyToClipboard(BuildContext context, String text, String message) {
     Clipboard.setData(ClipboardData(text: text));
@@ -257,20 +258,33 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final authState = ref.watch(authProvider);
-    final user = authState.user;
-    final enrollment = authState.enrollment;
-    final studentContext = ref.watch(studentContextProvider).valueOrNull;
-    final schoolAsync = ref.watch(schoolProvider);
-    final school = schoolAsync.valueOrNull;
+    final authSlice = ref.watch(
+      authProvider.select(
+        (s) => (
+          isLoading: s.isLoading,
+          user: s.user,
+          enrollment: s.enrollment,
+        ),
+      ),
+    );
+    final user = authSlice.user;
+    final enrollment = authSlice.enrollment;
+    final studentContext =
+        ref.watch(studentContextProvider.select((a) => a.valueOrNull));
+    final school = ref.watch(schoolProvider.select((a) => a.valueOrNull));
 
-    if (authState.isLoading) {
+    if (user == null && authSlice.isLoading) {
       return const ProfileSkeleton();
     }
 
-    if (user == null && !authState.isLoading) {
+    if (user != null) {
+      _didRequestMissingUserRefresh = false;
+    } else if (!authSlice.isLoading && !_didRequestMissingUserRefresh) {
+      _didRequestMissingUserRefresh = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        ref.read(authProvider.notifier).refreshUserData();
+        if (mounted) {
+          ref.read(authProvider.notifier).refreshUserData();
+        }
       });
     }
 

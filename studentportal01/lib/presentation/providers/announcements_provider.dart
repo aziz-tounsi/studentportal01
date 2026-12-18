@@ -297,10 +297,19 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
   ref,
 ) async {
   final supabase = Supabase.instance.client;
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId ?? s.enrollment?.classInfo?.schoolId,
+      ),
+    ),
+  );
 
   // Check if still loading - wait for auth to complete
-  if (authState.isLoading) {
+  if (authSlice.isLoading) {
     debugPrint('globalAnnouncementsProvider: Auth still loading, waiting...');
     // Return empty for now, will be re-triggered when auth state changes
     return [];
@@ -308,20 +317,14 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
 
   // Check authentication - also check Supabase session directly as fallback
   final session = supabase.auth.currentSession;
-  if (!authState.isAuthenticated && session == null) {
+  if (!authSlice.isAuthenticated && session == null) {
     debugPrint('globalAnnouncementsProvider: Not authenticated (no session)');
     return [];
   }
 
   // If we have a session but auth state not loaded yet, fetch school_id directly
-  String? schoolId = authState.user?.schoolId;
-  
-  // Fallback: get school_id from enrollment's class
-  if (schoolId == null && authState.enrollment?.classInfo != null) {
-    schoolId = authState.enrollment!.classInfo!.schoolId;
-    debugPrint('globalAnnouncementsProvider: Got schoolId from enrollment class: $schoolId');
-  }
-  
+  String? schoolId = authSlice.schoolId;
+
   // Last resort: use RPC to bypass RLS
   if (schoolId == null && session != null) {
     debugPrint('globalAnnouncementsProvider: Using RPC to fetch school_id...');
@@ -335,7 +338,7 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
     } catch (e) {
       debugPrint('globalAnnouncementsProvider: RPC get_my_school_id failed: $e');
     }
-    
+
     // Fallback: try get_my_enrollment_data RPC
     if (schoolId == null) {
       try {
@@ -349,8 +352,8 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
       }
     }
   }
-  
-  final currentUserId = authState.user?.id ?? session?.user.id;
+
+  final currentUserId = authSlice.userId ?? session?.user.id;
   if (schoolId == null || schoolId.isEmpty || currentUserId == null) {
     return [];
   }
@@ -458,25 +461,36 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
   ref,
 ) async {
   final supabase = Supabase.instance.client;
-  final authState = ref.watch(authProvider);
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        isLoading: s.isLoading,
+        isAuthenticated: s.isAuthenticated,
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId ?? s.enrollment?.classInfo?.schoolId,
+        classId: s.enrollment?.classId,
+        groupId: s.enrollment?.groupId,
+      ),
+    ),
+  );
 
   // Check if still loading - wait for auth to complete
-  if (authState.isLoading) {
+  if (authSlice.isLoading) {
     debugPrint('classMessagesProvider: Auth still loading, waiting...');
     return [];
   }
 
   // Check authentication - also check Supabase session directly as fallback
   final session = supabase.auth.currentSession;
-  if (!authState.isAuthenticated && session == null) {
+  if (!authSlice.isAuthenticated && session == null) {
     debugPrint('classMessagesProvider: Not authenticated (no session)');
     return [];
   }
 
   // Get class_id and group_id from enrollment or fetch directly
-  String? classId = authState.enrollment?.classId;
-  String? groupId = authState.enrollment?.groupId;
-  
+  String? classId = authSlice.classId;
+  String? groupId = authSlice.groupId;
+
   // Fallback: use RPC to bypass RLS
   if (classId == null && session != null) {
     debugPrint('classMessagesProvider: Using RPC to fetch enrollment...');
@@ -490,7 +504,7 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
     } catch (e) {
       debugPrint('classMessagesProvider: RPC get_my_class_id failed: $e');
     }
-    
+
     // Fallback: try get_my_enrollment_data RPC
     if (classId == null) {
       try {
@@ -505,9 +519,9 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
       }
     }
   }
-  
-  final currentUserId = authState.user?.id ?? session?.user.id;
-  final schoolId = authState.user?.schoolId ?? authState.enrollment?.classInfo?.schoolId;
+
+  final currentUserId = authSlice.userId ?? session?.user.id;
+  final schoolId = authSlice.schoolId;
 
   if (classId == null || classId.isEmpty || currentUserId == null) {
     return [];
@@ -676,8 +690,7 @@ final allAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
 /// Set of announcement IDs that have been opened/read by the current user
 final readAnnouncementsProvider =
     StateNotifierProvider<ReadAnnouncementsNotifier, Set<String>>((ref) {
-  final authState = ref.watch(authProvider);
-  final userId = authState.user?.id ?? '';
+  final userId = ref.watch(authProvider.select((s) => s.user?.id ?? ''));
   return ReadAnnouncementsNotifier(userId);
 });
 

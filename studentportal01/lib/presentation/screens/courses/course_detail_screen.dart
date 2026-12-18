@@ -38,6 +38,8 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: courseAsync.when(
+        skipLoadingOnReload: true,
+        skipLoadingOnRefresh: true,
         data: (course) {
           if (course == null) {
             return _buildNotFound();

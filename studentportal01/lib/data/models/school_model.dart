@@ -45,7 +45,7 @@ class SchoolModel {
       bio: json['bio'] as String?,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
-          : DateTime.now(),
+          : DateTime.fromMillisecondsSinceEpoch(0),
       isActive: active,
       isSuspended: suspended,
     );
@@ -68,4 +68,40 @@ class SchoolModel {
       'is_suspended': isSuspended,
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is SchoolModel &&
+        other.id == id &&
+        other.name == name &&
+        other.logoUrl == logoUrl &&
+        other.address == address &&
+        other.phone == phone &&
+        other.email == email &&
+        other.code == code &&
+        other.primaryColor == primaryColor &&
+        other.secondaryColor == secondaryColor &&
+        other.bio == bio &&
+        other.createdAt == createdAt &&
+        other.isActive == isActive &&
+        other.isSuspended == isSuspended;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    logoUrl,
+    address,
+    phone,
+    email,
+    code,
+    primaryColor,
+    secondaryColor,
+    bio,
+    createdAt,
+    isActive,
+    isSuspended,
+  );
 }

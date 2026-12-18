@@ -417,10 +417,13 @@ class _MonSoldeScreenState extends ConsumerState<MonSoldeScreen> {
               ),
 
               // Content
-              if (isRefreshing || (pricingAsync.isLoading && !pricingAsync.hasValue))
+              if ((isRefreshing || (pricingAsync.isLoading && !pricingAsync.hasValue)) &&
+                  !paymentDataAsync.hasValue)
                 const MonSoldeSkeleton()
               else
               paymentDataAsync.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
                 data: (plans) {
                   try {
                     return _buildContent(

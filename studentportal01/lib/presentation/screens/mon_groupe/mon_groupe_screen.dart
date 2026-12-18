@@ -135,6 +135,8 @@ class MonGroupeScreen extends ConsumerWidget {
         foregroundColor: Colors.white,
       ),
       body: groupDataAsync.when(
+        skipLoadingOnReload: true,
+        skipLoadingOnRefresh: true,
         data: (groupData) {
           return Column(
             children: [

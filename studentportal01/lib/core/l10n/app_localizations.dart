@@ -2446,6 +2446,51 @@ class AppLocalizations {
     return type;
   }
 
+  static Set<String>? _cachedSuggestionTypeTitles;
+
+  static Set<String> get _knownSuggestionTypeTitles {
+    if (_cachedSuggestionTypeTitles != null) {
+      return _cachedSuggestionTypeTitles!;
+    }
+    final set = <String>{'general', 'suggestions', 'suggestion'};
+    for (final langMap in _localizedValues.values) {
+      for (final entry in langMap.entries) {
+        if (entry.key.startsWith('st_') ||
+            entry.key.startsWith('st_short_') ||
+            entry.key == 'suggestions') {
+          final normalized = entry.value.trim().toLowerCase();
+          if (normalized.isNotEmpty) {
+            set.add(normalized);
+          }
+          if (entry.key.startsWith('st_')) {
+            set.add(entry.key.substring(3).toLowerCase());
+          }
+          if (entry.key.startsWith('st_short_')) {
+            set.add(entry.key.substring(9).toLowerCase());
+          }
+        }
+      }
+    }
+    _cachedSuggestionTypeTitles = set;
+    return set;
+  }
+
+  /// Returns true when [title] just repeats the suggestion category/type label
+  /// in any supported language (EN/FR/AR) or matches [displayedTypeLabel].
+  bool isDuplicateSuggestionTypeTitle(
+    String title, [
+    String? displayedTypeLabel,
+  ]) {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    if (displayedTypeLabel != null &&
+        lower == displayedTypeLabel.trim().toLowerCase()) {
+      return true;
+    }
+    return _knownSuggestionTypeTitles.contains(lower);
+  }
+
   String formatGradeComponentName(String rawName) {
     final lower = rawName.trim().toLowerCase();
     if (lower.contains('synthèse') || lower.contains('synthese') || lower == 'ds') {
