@@ -13,10 +13,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
 import '../../../core/utils/pagination_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
 import '../../../data/models/class_model.dart';
 import '../../../data/models/academic_models.dart';
 import '../../../data/models/user_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/documents_provider.dart';
 import '../../providers/grade_levels_provider.dart';
@@ -3406,53 +3409,50 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
   Future<void> _loadTargetingMeta() async {
     try {
       final supabase = SupabaseConfig.client;
-      final authUser = supabase.auth.currentUser;
-      String? schoolId;
-      if (authUser != null) {
-        final profile = await supabase
-            .from('users')
-            .select('school_id')
-            .eq('id', authUser.id)
-            .maybeSingle();
-        schoolId = profile?['school_id']?.toString();
+      String? schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        final authUser = supabase.auth.currentUser;
+        if (authUser != null) {
+          final profile = await supabase
+              .from('users')
+              .select('school_id')
+              .eq('id', authUser.id)
+              .maybeSingle();
+          schoolId = profile?['school_id']?.toString();
+        }
       }
+      if (schoolId == null || schoolId.isEmpty) return;
 
+      final signalFuture = SchoolNiveauxScope.loadSignal(supabase, schoolId);
       final niveauxFuture = supabase
           .from('niveaux')
-          .select('id, name, display_order, has_sections, niveau_sections(sections(id, name, code))')
+          .select('id, name, code, display_order, has_sections, niveau_sections(sections(id, name, code))')
           .eq('is_active', true)
           .order('display_order')
           .catchError((_) => <dynamic>[]);
-      final classesFuture = (schoolId != null && schoolId.isNotEmpty
-              ? supabase
-                  .from('classes')
-                  .select('id, name, level, niveau_id, section_id, sections:section_id(id, name, code)')
-                  .eq('school_id', schoolId)
-              : supabase
-                  .from('classes')
-                  .select('id, name, level, niveau_id, section_id, sections:section_id(id, name, code)'))
+      final classesFuture = supabase
+          .from('classes')
+          .select('id, name, level, niveau_id, section_id, sections:section_id(id, name, code)')
+          .eq('school_id', schoolId)
           .order('name')
           .catchError((_) => <dynamic>[]);
       final groupsFuture = supabase
           .from('groups')
           .select('id, class_id, name')
+          .eq('school_id', schoolId)
           .order('name')
           .catchError((_) => <dynamic>[]);
-      final studentsFuture = (schoolId != null && schoolId.isNotEmpty
-              ? supabase
-                  .from('users')
-                  .select('id, full_name, email, phone, student_code, photo_url, gender')
-                  .eq('role', 'student')
-                  .eq('school_id', schoolId)
-              : supabase
-                  .from('users')
-                  .select('id, full_name, email, phone, student_code, photo_url, gender')
-                  .eq('role', 'student'))
+      final studentsFuture = supabase
+          .from('users')
+          .select('id, full_name, email, phone, student_code, photo_url, gender')
+          .eq('role', 'student')
+          .eq('school_id', schoolId)
           .order('full_name')
           .catchError((_) => <dynamic>[]);
       final enrollmentsFuture = supabase
           .from('enrollments')
           .select('user_id, class_id, group_id')
+          .eq('school_id', schoolId)
           .catchError((_) => <dynamic>[]);
 
       final results = await Future.wait<dynamic>([
@@ -3461,11 +3461,24 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         groupsFuture,
         studentsFuture,
         enrollmentsFuture,
+        signalFuture,
       ]);
 
       if (!mounted) return;
 
-      final niveauxList = List<Map<String, dynamic>>.from(results[0] as List);
+      final signal = results[5] as SchoolNiveauxSignal;
+      final rawNiveaux = List<Map<String, dynamic>>.from(results[0] as List);
+      final niveauxList = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+        ..sort((a, b) {
+          final cmp = getNiveauSortOrder(
+            (a['code'] ?? a['name'] ?? '').toString(),
+          ).compareTo(
+            getNiveauSortOrder((b['code'] ?? b['name'] ?? '').toString()),
+          );
+          if (cmp != 0) return cmp;
+          return (a['display_order'] as int? ?? 999)
+              .compareTo(b['display_order'] as int? ?? 999);
+        });
       final classesList = List<Map<String, dynamic>>.from(results[1] as List);
       final groupsList = List<Map<String, dynamic>>.from(results[2] as List);
       final studentsList = List<Map<String, dynamic>>.from(results[3] as List);
@@ -3778,9 +3791,7 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         Object? lastError;
 
         for (final bucket in candidateBuckets) {
-          final storagePath = bucket == 'documents'
-              ? 'uploads/${timestamp}_$safeName'
-              : '$schoolPrefix/documents/${timestamp}_$safeName';
+          final storagePath = '$schoolPrefix/documents/${timestamp}_$safeName';
           try {
             await supabase.storage.from(bucket).uploadBinary(
                   storagePath,

@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
+import '../providers/semesters_provider.dart';
+import 'admin_sidebar.dart';
 
 /// Displays a blurred confirmation modal matching the Users delete dialog and
 /// signs the admin out only if explicitly confirmed.
@@ -13,9 +15,10 @@ Future<void> showLogoutConfirmationDialog(
   BuildContext context,
   WidgetRef ref,
 ) async {
-  // Capture the notifier before awaiting the dialog route in case the caller
+  // Capture notifiers before awaiting the dialog route in case the caller
   // element disposes right after confirmation resolves.
   final authNotifier = ref.read(authProvider.notifier);
+  final semestersNotifier = ref.read(semestersProvider.notifier);
 
   final confirmed = await showGeneralDialog<bool>(
     context: context,
@@ -43,7 +46,11 @@ Future<void> showLogoutConfirmationDialog(
   );
 
   if (confirmed == true) {
-    await authNotifier.signOut();
+    authNotifier.beginLoggingOut();
+    AdminSidebar.resetScrollOffset();
+    await authNotifier.signOut(
+      onFlushPendingWork: () => semestersNotifier.waitForPendingMutation(),
+    );
     if (context.mounted) {
       context.go('/login');
     }

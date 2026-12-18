@@ -611,10 +611,8 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
           ..sort((a, b) => a.studentName.compareTo(b.studentName));
 
       } catch (e) {
-        // Table might not exist or empty - use demo data
         debugPrint('PaymentsProvider inner error: $e');
-        payments = _generateDemoPayments();
-        studentSummaries = _generateDemoStudentSummaries();
+        rethrow;
       }
 
       // Calculate stats
@@ -648,24 +646,8 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
         overdueCount: overdueCount,
       );
     } catch (e) {
-      // Return demo data on error
       debugPrint('PaymentsProvider outer error: $e');
-      final demoPayments = _generateDemoPayments();
-      return PaymentsState(
-        payments: demoPayments,
-        studentSummaries: _generateDemoStudentSummaries(),
-        totalDue: demoPayments.fold(0.0, (sum, p) => sum + p.amount),
-        totalCollected: demoPayments
-            .where((p) => p.status == PaymentStatus.paid)
-            .fold(0.0, (sum, p) => sum + p.amount),
-        totalPending: demoPayments
-            .where((p) => p.status == PaymentStatus.pending && !p.isOverdue)
-            .fold(0.0, (sum, p) => sum + p.amount),
-        totalOverdue: demoPayments
-            .where((p) => p.isOverdue)
-            .fold(0.0, (sum, p) => sum + p.amount),
-        overdueCount: demoPayments.where((p) => p.isOverdue).length,
-      );
+      rethrow;
     }
   }
 
@@ -847,7 +829,17 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
   // CRUD OPERATIONS
   // ═══════════════════════════════════════════════════════════════════════════
 
+  String _requireSchoolId() {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      throw Exception('Session ou établissement non disponible');
+    }
+    return schoolId;
+  }
+
   Future<void> markAsPaid(String id, {String? method, String? reference}) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.map((p) {
@@ -865,18 +857,24 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').update({
-        'status': 'paid',
-        'paid_at': DateTime.now().toIso8601String(),
-        if (method != null) 'method': method,
-        if (reference != null) 'reference': reference,
-      }).eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .update({
+            'status': 'paid',
+            'paid_at': DateTime.now().toIso8601String(),
+            if (method != null) 'method': method,
+            if (reference != null) 'reference': reference,
+          })
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
   Future<void> markAsOverdue(String id) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.map((p) {
@@ -889,15 +887,19 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').update({
-        'status': 'overdue',
-      }).eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .update({'status': 'overdue'})
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
   Future<void> markAsUnpaid(String id) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.map((p) {
@@ -913,16 +915,22 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').update({
-        'status': 'pending',
-        'paid_at': null,
-      }).eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .update({
+            'status': 'pending',
+            'paid_at': null,
+          })
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
   Future<void> cancelPayment(String id) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.map((p) {
@@ -935,11 +943,14 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').update({
-        'status': 'cancelled',
-      }).eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .update({'status': 'cancelled'})
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
@@ -949,6 +960,7 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     DateTime? dueDate,
     String? notes,
   }) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.map((p) {
@@ -965,17 +977,23 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').update({
-        if (amount != null) 'amount': amount,
-        if (dueDate != null) 'due_date': DateFormat('yyyy-MM-dd').format(dueDate),
-        if (notes != null) 'notes': notes,
-      }).eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .update({
+            if (amount != null) 'amount': amount,
+            if (dueDate != null) 'due_date': DateFormat('yyyy-MM-dd').format(dueDate),
+            if (notes != null) 'notes': notes,
+          })
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
   Future<void> deletePayment(String id) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final payments = s.payments.where((p) => p.id != id).toList();
@@ -983,9 +1001,14 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('payments').delete().eq('id', id);
+      await SupabaseConfig.client
+          .from('payments')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
+      rethrow;
     }
   }
 
@@ -995,19 +1018,16 @@ class PaymentsNotifier extends AsyncNotifier<PaymentsState> {
     required DateTime dueDate,
     String? notes,
   }) async {
-    try {
-      await SupabaseConfig.client.from('payments').insert({
-        'payment_plan_id': paymentPlanId,
-        'amount': amount,
-        'due_date': DateFormat('yyyy-MM-dd').format(dueDate),
-        'status': 'pending',
-        if (notes != null) 'notes': notes,
-      });
-      ref.invalidateSelf();
-    } catch (e) {
-      // Demo mode - just refresh
-      ref.invalidateSelf();
-    }
+    final schoolId = _requireSchoolId();
+    await SupabaseConfig.client.from('payments').insert({
+      'school_id': schoolId,
+      'payment_plan_id': paymentPlanId,
+      'amount': amount,
+      'due_date': DateFormat('yyyy-MM-dd').format(dueDate),
+      'status': 'pending',
+      if (notes != null) 'notes': notes,
+    });
+    ref.invalidateSelf();
   }
 
   Future<void> bulkMarkAsPaid(List<String> ids, {String? method}) async {

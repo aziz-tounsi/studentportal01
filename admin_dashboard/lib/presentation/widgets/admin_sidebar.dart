@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/services/school_branding_service.dart';
+import '../providers/auth_provider.dart';
 import '../providers/password_reset_badge_provider.dart';
 import 'logout_confirmation_dialog.dart';
 import 'school_logo_preview.dart';
@@ -15,11 +16,24 @@ import 'school_logo_preview.dart';
 
 class AdminSidebar extends ConsumerWidget {
   static double _savedOffset = 0;
+  static AuthTenantKey? _lastTenantKey;
+
+  static void resetScrollOffset() {
+    _savedOffset = 0;
+    _lastTenantKey = null;
+  }
+
   final String currentRoute;
   const AdminSidebar({super.key, required this.currentRoute});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tenantKey = ref.watch(authTenantProvider);
+    if (_lastTenantKey != null && _lastTenantKey != tenantKey) {
+      _savedOffset = 0;
+    }
+    _lastTenantKey = tenantKey;
+
     final currentRoute = this.currentRoute;
     final pendingCountAsync = ref.watch(pendingPasswordResetCountProvider);
     final liveOverrideCount = ref.watch(livePendingResetCountProvider);

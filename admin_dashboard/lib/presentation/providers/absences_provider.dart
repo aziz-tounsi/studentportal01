@@ -1250,20 +1250,35 @@ class StudentAbsencesData {
 
 class StudentAbsencesNotifier extends StateNotifier<AsyncValue<StudentAbsencesData>> {
   final String studentId;
-  StudentAbsencesNotifier(this.studentId) : super(const AsyncValue.loading()) {
+  final AuthTenantKey tenant;
+
+  StudentAbsencesNotifier(this.studentId, this.tenant)
+      : super(const AsyncValue.loading()) {
     load();
   }
 
   Future<void> load() async {
     try {
-      final data = await _fetchData(studentId);
-      state = AsyncValue.data(data);
+      final data = await _fetchData(studentId, tenant);
+      if (mounted) {
+        state = AsyncValue.data(data);
+      }
     } catch (e, st) {
-      state = AsyncValue.error(e, st);
+      if (mounted) {
+        state = AsyncValue.error(e, st);
+      }
     }
   }
 
-  static Future<StudentAbsencesData> _fetchData(String studentId) async {
+  static Future<StudentAbsencesData> _fetchData(
+    String studentId,
+    AuthTenantKey tenant,
+  ) async {
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      throw Exception('Session ou établissement non disponible');
+    }
+
     final supabase = SupabaseConfig.adminClient;
 
     final userResp = await supabase
@@ -1277,9 +1292,13 @@ class StudentAbsencesNotifier extends StateNotifier<AsyncValue<StudentAbsencesDa
           )
         ''')
         .eq('id', studentId)
+        .eq('school_id', schoolId)
         .maybeSingle();
 
-    final user = userResp ?? <String, dynamic>{};
+    if (userResp == null) {
+      throw Exception('Étudiant introuvable dans cet établissement');
+    }
+    final user = userResp;
 
     final absencesResp = await supabase
         .from('absence_records')
@@ -1297,6 +1316,7 @@ class StudentAbsencesNotifier extends StateNotifier<AsyncValue<StudentAbsencesDa
           )
         ''')
         .eq('student_id', studentId)
+        .eq('school_id', schoolId)
         .order('date', ascending: false)
         .order('created_at', ascending: false)
         .order('id', ascending: false);
@@ -1385,6 +1405,8 @@ class StudentAbsencesNotifier extends StateNotifier<AsyncValue<StudentAbsencesDa
   }
 }
 
-final studentAbsencesProvider = StateNotifierProvider.family<StudentAbsencesNotifier, AsyncValue<StudentAbsencesData>, String>((ref, studentId) {
-  return StudentAbsencesNotifier(studentId);
+final studentAbsencesProvider = StateNotifierProvider.family
+    .autoDispose<StudentAbsencesNotifier, AsyncValue<StudentAbsencesData>, String>((ref, studentId) {
+  final tenant = ref.watch(authTenantProvider);
+  return StudentAbsencesNotifier(studentId, tenant);
 });

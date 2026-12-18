@@ -109,7 +109,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
       final supabase = Supabase.instance.client;
       String? schoolId = ref.read(authTenantProvider).schoolId;
       final user = supabase.auth.currentUser;
-      if (schoolId == null && user != null) {
+      if ((schoolId == null || schoolId.isEmpty) && user != null) {
         try {
           final uRow = await supabase.from('users').select('school_id').eq('id', user.id).maybeSingle();
           schoolId = uRow?['school_id'] as String?;
@@ -117,6 +117,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           debugPrint('Error getting schoolId: $e');
         }
       }
+      if (schoolId == null || schoolId.isEmpty) return;
 
       // Load niveaux
       final niveauxResp = await supabase
@@ -137,32 +138,29 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           .eq('is_active', true);
 
       // Load classes strictly for this school
-      var classesQuery = supabase
+      final classesResp = await supabase
           .from('classes')
           .select('id, name, niveau_id, section_id')
-          .eq('is_active', true);
-      if (schoolId != null) {
-        classesQuery = classesQuery.eq('school_id', schoolId);
-      }
-      final classesResp = await classesQuery.order('name');
+          .eq('school_id', schoolId)
+          .eq('is_active', true)
+          .order('name');
 
       // Load students strictly for this school
-      var studentsQuery = supabase
+      final studentsResp = await supabase
           .from('users')
           .select('id, full_name, email, phone, photo_url')
+          .eq('school_id', schoolId)
           .eq('role', 'student')
-          .eq('is_active', true);
-      if (schoolId != null) {
-        studentsQuery = studentsQuery.eq('school_id', schoolId);
-      }
-      final studentsResp = await studentsQuery.order('full_name');
+          .eq('is_active', true)
+          .order('full_name');
 
-      // Load enrollments separately
+      // Load enrollments strictly for this school
       final enrollmentsResp = await supabase
           .from('enrollments')
           .select(
             'id, user_id, class_id, classes(id, name, niveau_id, section_id)',
           )
+          .eq('school_id', schoolId)
           .eq('is_active', true);
 
       // Merge enrollments into students
@@ -235,6 +233,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                 .from('users')
                 .select('id, full_name, email, photo_url, photo, avatar_url, enrollments(classes(id, name, niveau_id))')
                 .eq('id', widget.initialStudentId!)
+                .eq('school_id', schoolId)
                 .maybeSingle();
             if (userResp != null) {
               final enrollments = userResp['enrollments'] as List?;
@@ -788,13 +787,15 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     // If enrollments not present (e.g. from DataTable), fetch them
     if (enrollments == null || enrollments.isEmpty) {
       final studentId = student['id']?.toString() ?? student['studentId']?.toString() ?? '';
-      if (studentId.isEmpty) return;
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (studentId.isEmpty || schoolId == null || schoolId.isEmpty) return;
       try {
         final supabase = Supabase.instance.client;
         final resp = await supabase
             .from('enrollments')
             .select('id, classes(id, name, niveau_id, section_id)')
             .eq('user_id', studentId)
+            .eq('school_id', schoolId)
             .eq('is_active', true);
         enrollments = resp as List?;
       } catch (_) {}
@@ -4863,6 +4864,23 @@ class _StudentPaymentDetailDialogState
     super.dispose();
   }
 
+  Future<String> _resolveStudentSchoolId() async {
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) {
+      throw Exception('Établissement non disponible');
+    }
+    final uRow = await SupabaseConfig.adminClient
+        .from('users')
+        .select('school_id')
+        .eq('id', widget.student.studentId)
+        .eq('school_id', activeSchoolId)
+        .maybeSingle();
+    if (uRow == null || uRow['school_id'] != activeSchoolId) {
+      throw Exception('Étudiant introuvable dans cet établissement');
+    }
+    return activeSchoolId;
+  }
+
   Future<void> _loadStudentPayments() async {
     if (mounted && !_isLoading) {
       setState(() => _isLoading = true);
@@ -4947,16 +4965,33 @@ class _StudentPaymentDetailDialogState
 
       // 3. Query database via Supabase
       List<dynamic> enrollmentList = [];
-      String? schoolId;
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+      String? schoolId = activeSchoolId;
       String? academicYearId;
       String? niveauId = widget.niveauId;
       String? sectionId;
       String? studentClassId = widget.student.classId;
 
+      final stCheck = await supabase
+          .from('users')
+          .select('school_id')
+          .eq('id', widget.student.studentId)
+          .eq('school_id', activeSchoolId)
+          .maybeSingle();
+      if (stCheck == null) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
       try {
         final enrollments = await SupabaseConfig.adminClient
             .from('enrollments')
             .select('id, user_id, class_id, classes(id, name, niveau_id, section_id)')
+            .eq('school_id', schoolId)
             .eq('user_id', widget.student.studentId);
         enrollmentList = (enrollments as List?) ?? [];
       } catch (e) {
@@ -4965,6 +5000,7 @@ class _StudentPaymentDetailDialogState
           final enrollments = await supabase
               .from('enrollments')
               .select('id, user_id, class_id, classes(id, name, niveau_id, section_id)')
+              .eq('school_id', schoolId)
               .eq('user_id', widget.student.studentId);
           enrollmentList = (enrollments as List?) ?? [];
         } catch (_) {}
@@ -4976,6 +5012,7 @@ class _StudentPaymentDetailDialogState
           final enrollments = await SupabaseConfig.adminClient
               .from('enrollments')
               .select('id, user_id, class_id, classes(id, name, niveau_id, section_id)')
+              .eq('school_id', schoolId)
               .eq('id', widget.student.studentId);
           enrollmentList = (enrollments as List?) ?? [];
         } catch (_) {}
@@ -4991,12 +5028,13 @@ class _StudentPaymentDetailDialogState
         sectionId ??= cls?['section_id']?.toString();
       }
 
-      // If niveauId or sectionId is still null, look up by studentClassId or className
+      // If niveauId or sectionId is still null, look up by studentClassId or className within active school
       if (niveauId == null && studentClassId != null && studentClassId.isNotEmpty) {
         try {
           final cRow = await supabase
               .from('classes')
               .select('id, name, niveau_id, section_id')
+              .eq('school_id', schoolId)
               .eq('id', studentClassId)
               .maybeSingle();
           if (cRow != null) {
@@ -5011,6 +5049,7 @@ class _StudentPaymentDetailDialogState
           final cRow = await supabase
               .from('classes')
               .select('id, name, niveau_id, section_id')
+              .eq('school_id', schoolId)
               .ilike('name', widget.student.className!.trim())
               .maybeSingle();
           if (cRow != null) {
@@ -5020,45 +5059,24 @@ class _StudentPaymentDetailDialogState
         } catch (_) {}
       }
 
-      // Safe schoolId lookup from student user row or current user
       try {
-        final stUser = await supabase
-            .from('users')
-            .select('school_id')
-            .eq('id', widget.student.studentId)
+        final ayRow = await supabase
+            .from('academic_years')
+            .select('id')
+            .eq('school_id', schoolId)
+            .eq('is_current', true)
             .maybeSingle();
-        schoolId = stUser?['school_id']?.toString();
+        academicYearId = ayRow?['id'] as String?;
       } catch (_) {}
 
-      if (schoolId == null) {
-        final user = supabase.auth.currentUser;
-        if (user != null) {
-          try {
-            final uRow = await supabase.from('users').select('school_id').eq('id', user.id).maybeSingle();
-            schoolId = uRow?['school_id'] as String?;
-          } catch (_) {}
-        }
-      }
-
-      if (schoolId != null) {
-        try {
-          final ayRow = await supabase
-              .from('academic_years')
-              .select('id')
-              .eq('school_id', schoolId)
-              .eq('is_current', true)
-              .maybeSingle();
-          academicYearId = ayRow?['id'] as String?;
-        } catch (_) {}
-      }
-
-      // 4. Load payment plans by enrollment_id
+      // 4. Load payment plans by enrollment_id within active school
       List<dynamic> plansResponse = [];
       if (enrollmentIds.isNotEmpty) {
         try {
           plansResponse = await SupabaseConfig.adminClient
               .from('payment_plans')
               .select('id, plan_type, category, enrollment_id, amount_total, created_at')
+              .eq('school_id', schoolId)
               .inFilter('enrollment_id', enrollmentIds)
               .order('created_at', ascending: false) as List<dynamic>;
         } catch (e) {
@@ -5066,7 +5084,7 @@ class _StudentPaymentDetailDialogState
         }
       }
 
-      // 5. Load payments by payment_plan_id
+      // 5. Load payments by payment_plan_id within active school
       final planIds = plansResponse.map((p) => p['id']?.toString() ?? '').where((id) => id.isNotEmpty).toList();
       for (final pl in widget.student.plans) {
         if (pl.id.isNotEmpty && !planIds.contains(pl.id)) {
@@ -5080,6 +5098,7 @@ class _StudentPaymentDetailDialogState
           paymentsResponse = await SupabaseConfig.adminClient
               .from('payments')
               .select('*, payment_plans(id, plan_type, category, enrollment_id)')
+              .eq('school_id', schoolId)
               .inFilter('payment_plan_id', planIds)
               .order('due_date', ascending: true) as List<dynamic>;
         } catch (e) {
@@ -5087,11 +5106,12 @@ class _StudentPaymentDetailDialogState
         }
       }
 
-      // Also query by student_id to catch payments without payment_plan_id
+      // Also query by student_id within active school to catch payments without payment_plan_id
       try {
         final stPayments = await SupabaseConfig.adminClient
             .from('payments')
             .select('*, payment_plans(id, plan_type, category)')
+            .eq('school_id', schoolId)
             .eq('student_id', widget.student.studentId)
             .order('due_date', ascending: true) as List<dynamic>;
         for (final sp in stPayments) {
@@ -5104,7 +5124,7 @@ class _StudentPaymentDetailDialogState
         debugPrint('Error loading payments by student_id: $e');
       }
 
-      // Also query directly by known seed payment IDs to ensure the freshest DB data
+      // Also query directly by known seed payment IDs within active school to ensure the freshest DB data
       final seedRealIds = seedPayments
           .map((p) => p['id']?.toString() ?? '')
           .where((id) => id.isNotEmpty && !id.startsWith('pricing_'))
@@ -5114,6 +5134,7 @@ class _StudentPaymentDetailDialogState
           final idPayments = await SupabaseConfig.adminClient
               .from('payments')
               .select('*, payment_plans(id, plan_type, category, enrollment_id)')
+              .eq('school_id', schoolId)
               .inFilter('id', seedRealIds) as List<dynamic>;
           for (final ip in idPayments) {
             final ipId = ip['id']?.toString();
@@ -5148,7 +5169,7 @@ class _StudentPaymentDetailDialogState
       }
 
       // 6. Pricing for tariffs
-      if (niveauId != null && schoolId != null) {
+      if (niveauId != null) {
         try {
           final pricingRows = await SupabaseConfig.adminClient
               .from('payment_pricing')
@@ -6282,21 +6303,8 @@ class _StudentPaymentDetailDialogState
 
     try {
       final supabase = SupabaseConfig.adminClient;
+      final schId = await _resolveStudentSchoolId();
       if (payment != null && payment['is_synthetic'] == true) {
-        String schId = '11111111-1111-1111-1111-111111111111';
-        try {
-          final uRow = await supabase.from('users').select('school_id').eq('id', widget.student.studentId).maybeSingle();
-          if (uRow?['school_id'] != null) {
-            schId = uRow!['school_id'].toString();
-          } else {
-            final curr = Supabase.instance.client.auth.currentUser;
-            if (curr != null) {
-              final cRow = await supabase.from('users').select('school_id').eq('id', curr.id).maybeSingle();
-              if (cRow?['school_id'] != null) schId = cRow!['school_id'].toString();
-            }
-          }
-        } catch (_) {}
-
         String? enrollmentId;
         if (_paymentPlans.isNotEmpty) {
           enrollmentId = _paymentPlans.first['enrollment_id']?.toString();
@@ -6307,6 +6315,7 @@ class _StudentPaymentDetailDialogState
                 .from('enrollments')
                 .select('id')
                 .eq('user_id', widget.student.studentId)
+                .eq('school_id', schId)
                 .limit(1) as List<dynamic>;
             if (eList.isNotEmpty) {
               enrollmentId = eList.first['id']?.toString();
@@ -6366,7 +6375,8 @@ class _StudentPaymentDetailDialogState
               'status': 'paid',
               'paid_at': nowIso,
             })
-            .eq('id', paymentId);
+            .eq('id', paymentId)
+            .eq('school_id', schId);
       }
 
       await ref.read(paymentsProvider.notifier).refresh();
@@ -6418,14 +6428,16 @@ class _StudentPaymentDetailDialogState
     );
 
     try {
-      final supabase = Supabase.instance.client;
+      final supabase = SupabaseConfig.adminClient;
+      final schId = await _resolveStudentSchoolId();
       await supabase
           .from('payments')
           .update({
             'status': 'pending',
             'paid_at': null,
           })
-          .eq('id', paymentId);
+          .eq('id', paymentId)
+          .eq('school_id', schId);
 
       await _loadStudentPayments();
       ref.read(paymentsProvider.notifier).refresh();
@@ -6511,6 +6523,7 @@ class _StudentPaymentDetailDialogState
 
     try {
       final supabase = SupabaseConfig.adminClient;
+      final schId = await _resolveStudentSchoolId();
       if (paymentId.startsWith('pricing_')) {
         final cat = paymentId.replaceFirst('pricing_', '');
         final normCat = _normalizeCategory(cat);
@@ -6520,12 +6533,6 @@ class _StudentPaymentDetailDialogState
           _payments.removeWhere((p) => p['id'] == paymentId);
           _selectedPaymentIds.remove(paymentId);
         });
-
-        String schId = '11111111-1111-1111-1111-111111111111';
-        try {
-          final uRow = await supabase.from('users').select('school_id').eq('id', widget.student.studentId).maybeSingle();
-          if (uRow?['school_id'] != null) schId = uRow!['school_id'].toString();
-        } catch (_) {}
 
         await supabase.from('payments').insert({
           'student_id': widget.student.studentId,
@@ -6548,7 +6555,11 @@ class _StudentPaymentDetailDialogState
             widget.student.plans[i] = plan.copyWith(payments: updatedPayments);
           } catch (_) {}
         }
-        await supabase.from('payments').delete().eq('id', paymentId);
+        await supabase
+            .from('payments')
+            .delete()
+            .eq('id', paymentId)
+            .eq('school_id', schId);
       }
 
       await ref.read(paymentsProvider.notifier).refresh();
@@ -6713,20 +6724,8 @@ class _StudentPaymentDetailDialogState
     if (result != null) {
       try {
         final paymentId = payment['id'].toString();
+        final schId = await _resolveStudentSchoolId();
         if (paymentId.startsWith('pricing_')) {
-          String schId = '11111111-1111-1111-1111-111111111111';
-          try {
-            final uRow = await SupabaseConfig.adminClient.from('users').select('school_id').eq('id', widget.student.studentId).maybeSingle();
-            if (uRow?['school_id'] != null) {
-              schId = uRow!['school_id'].toString();
-            } else {
-              final curr = Supabase.instance.client.auth.currentUser;
-              if (curr != null) {
-                final cRow = await SupabaseConfig.adminClient.from('users').select('school_id').eq('id', curr.id).maybeSingle();
-                if (cRow?['school_id'] != null) schId = cRow!['school_id'].toString();
-              }
-            }
-          } catch (_) {}
           await SupabaseConfig.adminClient.from('payments').insert({
             'student_id': widget.student.studentId,
             'school_id': schId,
@@ -6737,10 +6736,14 @@ class _StudentPaymentDetailDialogState
             'notes': payment['category'] ?? 'Autre paiement',
           });
         } else {
-          await SupabaseConfig.adminClient.from('payments').update({
-            'amount': result['amount'],
-            if (result['due_date'] != null) 'due_date': result['due_date'],
-          }).eq('id', paymentId);
+          await SupabaseConfig.adminClient
+              .from('payments')
+              .update({
+                'amount': result['amount'],
+                if (result['due_date'] != null) 'due_date': result['due_date'],
+              })
+              .eq('id', paymentId)
+              .eq('school_id', schId);
         }
 
         await _loadStudentPayments();
@@ -7451,19 +7454,22 @@ class _StudentPaymentDetailDialogState
       });
 
       // 3. Update Supabase
+      final schId = await _resolveStudentSchoolId();
       if (realIds.isNotEmpty) {
         try {
           await SupabaseConfig.adminClient
               .from('payments')
               .update({'status': 'paid', 'paid_at': nowIso})
-              .inFilter('id', realIds);
+              .inFilter('id', realIds)
+              .eq('school_id', schId);
         } catch (e) {
           debugPrint('Error updating payments with adminClient: $e');
           try {
             await Supabase.instance.client
                 .from('payments')
                 .update({'status': 'paid', 'paid_at': nowIso})
-                .inFilter('id', realIds);
+                .inFilter('id', realIds)
+                .eq('school_id', schId);
           } catch (e2) {
             debugPrint('Fallback Supabase client error: $e2');
           }
@@ -7472,20 +7478,6 @@ class _StudentPaymentDetailDialogState
 
       if (syntheticIds.isNotEmpty) {
         try {
-          String schId = '11111111-1111-1111-1111-111111111111';
-          try {
-            final uRow = await SupabaseConfig.adminClient.from('users').select('school_id').eq('id', widget.student.studentId).maybeSingle();
-            if (uRow?['school_id'] != null) {
-              schId = uRow!['school_id'].toString();
-            } else {
-              final curr = Supabase.instance.client.auth.currentUser;
-              if (curr != null) {
-                final cRow = await SupabaseConfig.adminClient.from('users').select('school_id').eq('id', curr.id).maybeSingle();
-                if (cRow?['school_id'] != null) schId = cRow!['school_id'].toString();
-              }
-            }
-          } catch (_) {}
-
           String? enrollmentId;
           if (_paymentPlans.isNotEmpty) {
             enrollmentId = _paymentPlans.first['enrollment_id']?.toString();
@@ -7496,6 +7488,7 @@ class _StudentPaymentDetailDialogState
                   .from('enrollments')
                   .select('id')
                   .eq('user_id', widget.student.studentId)
+                  .eq('school_id', schId)
                   .limit(1) as List<dynamic>;
               if (eList.isNotEmpty) {
                 enrollmentId = eList.first['id']?.toString();
@@ -7626,6 +7619,7 @@ class _StudentPaymentDetailDialogState
 
     try {
       final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
+      final schId = await _resolveStudentSchoolId();
 
       // 3. Update Supabase
       if (realIds.isNotEmpty) {
@@ -7633,13 +7627,15 @@ class _StudentPaymentDetailDialogState
           await SupabaseConfig.adminClient
               .from('payments')
               .update({'status': 'pending', 'paid_at': null})
-              .inFilter('id', realIds);
+              .inFilter('id', realIds)
+              .eq('school_id', schId);
         } catch (e) {
           debugPrint('Error updating payments with adminClient: $e');
           await Supabase.instance.client
               .from('payments')
               .update({'status': 'pending', 'paid_at': null})
-              .inFilter('id', realIds);
+              .inFilter('id', realIds)
+              .eq('school_id', schId);
         }
       }
 
@@ -7772,22 +7768,10 @@ class _StudentPaymentDetailDialogState
     try {
       final realIds = ids.where((id) => !id.startsWith('pricing_')).toList();
       final syntheticIds = ids.where((id) => id.startsWith('pricing_')).toList();
+      final schId = await _resolveStudentSchoolId();
 
       // 3. Handle synthetic exemptions
       if (syntheticIds.isNotEmpty) {
-        String schId = ref.read(authTenantProvider).schoolId ??
-            '11111111-1111-1111-1111-111111111111';
-        try {
-          final uRow = await SupabaseConfig.adminClient
-              .from('users')
-              .select('school_id')
-              .eq('id', widget.student.studentId)
-              .maybeSingle();
-          if (uRow?['school_id'] != null) {
-            schId = uRow!['school_id'].toString();
-          }
-        } catch (_) {}
-
         final toInsert = <Map<String, dynamic>>[];
         for (final sId in syntheticIds) {
           final cat = sId.replaceFirst('pricing_', '');
@@ -7811,13 +7795,15 @@ class _StudentPaymentDetailDialogState
           await SupabaseConfig.adminClient
               .from('payments')
               .delete()
-              .inFilter('id', realIds);
+              .inFilter('id', realIds)
+              .eq('school_id', schId);
         } catch (e) {
           debugPrint('Error deleting payments with adminClient: $e');
           await Supabase.instance.client
               .from('payments')
               .delete()
-              .inFilter('id', realIds);
+              .inFilter('id', realIds)
+              .eq('school_id', schId);
         }
       }
 
@@ -8207,6 +8193,7 @@ class _StudentPaymentDetailDialogState
   Future<void> _applyFrequencyChange(String planId, String newUiType, double totalAmount) async {
     try {
       final supabase = Supabase.instance.client;
+      final schId = await _resolveStudentSchoolId();
       final dbType = _mapUiPlanTypeToDb(newUiType);
 
       setState(() => _isLoading = true);
@@ -8215,13 +8202,15 @@ class _StudentPaymentDetailDialogState
       await supabase
           .from('payment_plans')
           .update({'plan_type': dbType})
-          .eq('id', planId);
+          .eq('id', planId)
+          .eq('school_id', schId);
 
       // 2. Delete ALL existing payments for this plan
       await supabase
           .from('payments')
           .delete()
-          .eq('payment_plan_id', planId);
+          .eq('payment_plan_id', planId)
+          .eq('school_id', schId);
 
       // 3. Determine number of payments
       int numPayments;
@@ -8246,6 +8235,7 @@ class _StudentPaymentDetailDialogState
           .from('payment_plans')
           .select('enrollment_id')
           .eq('id', planId)
+          .eq('school_id', schId)
           .single();
 
       final enrollmentId = planData['enrollment_id']?.toString();
@@ -8257,6 +8247,7 @@ class _StudentPaymentDetailDialogState
           .from('enrollments')
           .select('academic_year_id, classes(niveau_id)')
           .eq('id', enrollmentId)
+          .eq('school_id', schId)
           .single();
 
       final academicYearId = enrollment['academic_year_id']?.toString();
@@ -8269,6 +8260,7 @@ class _StudentPaymentDetailDialogState
             .from('academic_years')
             .select('start_date, end_date')
             .eq('id', academicYearId)
+            .eq('school_id', schId)
             .maybeSingle();
 
         if (yearData != null) {
@@ -8296,6 +8288,8 @@ class _StudentPaymentDetailDialogState
 
         newPayments.add({
           'payment_plan_id': planId,
+          'student_id': widget.student.studentId,
+          'school_id': schId,
           'amount': paymentAmount,
           'due_date': dueDate.toIso8601String(),
           'status': 'pending',
@@ -9209,6 +9203,7 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
   bool _isLoading = false;
   bool _isLoadingPricing = true;
   DateTime _startDate = DateTime.now();
+  String? _schoolId;
 
   // Dynamic plan counts from academic year
   int _monthCount = 9;
@@ -9252,6 +9247,7 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
           .eq('id', user.id)
           .single();
       final schoolId = userData['school_id']?.toString();
+      _schoolId = schoolId;
 
       if (schoolId != null) {
         // Load current academic year, fallback to most recent
@@ -9275,6 +9271,7 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
           final semesterResp = await supabase
               .from('semesters')
               .select('start_date, end_date')
+              .eq('school_id', schoolId)
               .eq('academic_year_id', yearData['id'].toString())
               .order('start_date', ascending: true);
 
@@ -10028,26 +10025,64 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
 
     try {
       final supabase = Supabase.instance.client;
+      var schoolId = _schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        final user = supabase.auth.currentUser;
+        if (user == null) {
+          throw Exception('Session expirée');
+        }
+        final userData = await supabase
+            .from('users')
+            .select('school_id')
+            .eq('id', user.id)
+            .single();
+        schoolId = userData['school_id']?.toString();
+        _schoolId = schoolId;
+      }
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+
+      // Verify enrollment belongs to the same school before deleting/inserting plans
+      final enrollmentCheck = await supabase
+          .from('enrollments')
+          .select('id')
+          .eq('id', widget.enrollmentId)
+          .eq('school_id', schoolId)
+          .maybeSingle();
+      if (enrollmentCheck == null) {
+        throw Exception('Inscription introuvable pour cet établissement');
+      }
 
       // Create payment plan
       // First: delete any existing plans for this enrollment+category to prevent accumulation
       final existingPlans = await supabase
           .from('payment_plans')
           .select('id')
+          .eq('school_id', schoolId)
           .eq('enrollment_id', widget.enrollmentId)
           .eq('category', _selectedCategory);
 
       if ((existingPlans as List).isNotEmpty) {
         final oldPlanIds = existingPlans.map((p) => p['id'].toString()).toList();
         // Delete payments for old plans first
-        await supabase.from('payments').delete().inFilter('payment_plan_id', oldPlanIds);
+        await supabase
+            .from('payments')
+            .delete()
+            .eq('school_id', schoolId)
+            .inFilter('payment_plan_id', oldPlanIds);
         // Delete old plans
-        await supabase.from('payment_plans').delete().inFilter('id', oldPlanIds);
+        await supabase
+            .from('payment_plans')
+            .delete()
+            .eq('school_id', schoolId)
+            .inFilter('id', oldPlanIds);
       }
 
       final planResult = await supabase
           .from('payment_plans')
           .insert({
+            'school_id': schoolId,
             'enrollment_id': widget.enrollmentId,
             'plan_type': _mapUiPlanTypeToDb(_selectedPlanType),
             'amount_total': amount,
@@ -10081,6 +10116,8 @@ class _CreatePaymentPlanDialogState extends State<_CreatePaymentPlanDialog> {
 
         payments.add({
           'payment_plan_id': planId,
+          'student_id': widget.studentId,
+          'school_id': schoolId,
           'amount': paymentAmount,
           'due_date': dueDate.toIso8601String(),
           'status': 'pending',
@@ -10294,7 +10331,8 @@ class _PaymentPricingDialogState extends State<_PaymentPricingDialog> {
                 await supabase
                     .from('payment_pricing')
                     .delete()
-                    .eq('id', row['id']);
+                    .eq('id', row['id'])
+                    .eq('school_id', _schoolId!);
               }
             } else {
               // Positive amount: find exact match for _academicYearId
@@ -10310,7 +10348,8 @@ class _PaymentPricingDialogState extends State<_PaymentPricingDialog> {
                       'is_active': true,
                       'updated_at': DateTime.now().toIso8601String(),
                     })
-                    .eq('id', exactMatch['id']);
+                    .eq('id', exactMatch['id'])
+                    .eq('school_id', _schoolId!);
               } else {
                 await supabase.from('payment_pricing').insert({
                   'school_id': _schoolId,
@@ -10329,7 +10368,8 @@ class _PaymentPricingDialogState extends State<_PaymentPricingDialog> {
                   await supabase
                       .from('payment_pricing')
                       .delete()
-                      .eq('id', row['id']);
+                      .eq('id', row['id'])
+                      .eq('school_id', _schoolId!);
                 }
               }
             }

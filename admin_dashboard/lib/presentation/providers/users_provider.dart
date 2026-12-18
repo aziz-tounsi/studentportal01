@@ -474,9 +474,18 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
       if (gender != null) updates['gender'] = gender;
       if (nationality != null) updates['nationality'] = nationality;
 
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+
       debugPrint('UsersProvider: Updating user $id with: $updates');
-      // Use admin client to bypass RLS
-      await _adminSupabase.from('users').update(updates).eq('id', id);
+      // Use admin client to bypass RLS while enforcing school_id
+      await _adminSupabase
+          .from('users')
+          .update(updates)
+          .eq('id', id)
+          .eq('school_id', activeSchoolId);
       debugPrint('UsersProvider: Update successful for $id');
       await refresh(showLoading: false);
       return true;
@@ -505,13 +514,18 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
   /// Remove user profile photo
   Future<bool> removeProfilePhoto(String userId) async {
     try {
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
       await _adminSupabase
           .from('users')
           .update({
             'photo_url': null,
             'updated_at': DateTime.now().toIso8601String(),
           })
-          .eq('id', userId);
+          .eq('id', userId)
+          .eq('school_id', activeSchoolId);
       await refresh();
       return true;
     } catch (e) {
@@ -552,19 +566,25 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
   /// Update or create enrollment for a user
   Future<bool> updateEnrollment(String userId, String classId) async {
     try {
-      // Get current school and academic year
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        return false;
+      }
+
+      // Verify user belongs to active school
       final user = await _supabase
           .from('users')
           .select('school_id')
           .eq('id', userId)
+          .eq('school_id', activeSchoolId)
           .maybeSingle();
 
-      if (user == null || user['school_id'] == null) {
-        debugPrint('UsersProvider: No school_id for user $userId');
+      if (user == null || user['school_id'] != activeSchoolId) {
+        debugPrint('UsersProvider: User $userId not in active school $activeSchoolId');
         return false;
       }
 
-      final schoolId = user['school_id'] as String;
+      final schoolId = activeSchoolId;
 
       // Get current academic year
       final academicYear = await _adminSupabase
@@ -583,10 +603,11 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
 
       final academicYearId = academicYear['id'] as String;
 
-      // Check if enrollment exists
+      // Check if enrollment exists within active school
       final existingEnrollment = await _adminSupabase
           .from('enrollments')
           .select('id')
+          .eq('school_id', schoolId)
           .eq('user_id', userId)
           .eq('academic_year_id', academicYearId)
           .maybeSingle();
@@ -596,13 +617,15 @@ class UsersNotifier extends AsyncNotifier<UsersState> {
         await _adminSupabase
             .from('enrollments')
             .update({'class_id': classId, 'is_active': true})
-            .eq('id', existingEnrollment['id']);
+            .eq('id', existingEnrollment['id'])
+            .eq('school_id', schoolId);
         debugPrint(
           'UsersProvider: Updated enrollment for $userId to class $classId',
         );
       } else {
         // Create new enrollment
         await _adminSupabase.from('enrollments').insert({
+          'school_id': schoolId,
           'user_id': userId,
           'class_id': classId,
           'academic_year_id': academicYearId,

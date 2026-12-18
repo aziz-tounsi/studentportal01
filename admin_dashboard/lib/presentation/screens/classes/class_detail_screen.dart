@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/config/supabase_config.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/classes_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/user_avatar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
 import '../../../core/utils/pagination_helper.dart';
+import '../../../core/utils/school_niveaux_scope.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/admin_sort_dropdown.dart';
@@ -57,35 +60,34 @@ String _formatRoomLabel(String? room) {
 }
 
 /// Provider for loading students in a specific class
-final classStudentsProvider = FutureProvider.family<ClassDetailData, String>((ref, classId) async {
+final classStudentsProvider = FutureProvider.family
+    .autoDispose<ClassDetailData, String>((ref, classId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    throw Exception('Session ou établissement non disponible');
+  }
+
   final supabase = SupabaseConfig.adminClient;
   
   debugPrint('ClassDetail: Loading class with ID: $classId');
   
-  // Get class info
+  // Get class info scoped strictly to active school
   final classResp = await supabase
       .from('classes')
       .select('id, name, room, capacity, niveau_id, section_id, niveaux(code, name), sections(name)')
       .eq('id', classId)
+      .eq('school_id', schoolId)
       .single();
   
   debugPrint('ClassDetail: Class found: ${classResp['name']} (ID: ${classResp['id']})');
   
-  // DEBUG: Check all enrollments to see if they exist
-  final allEnrollments = await supabase
-      .from('enrollments')
-      .select('id, user_id, class_id, is_active')
-      .limit(50);
-  debugPrint('ClassDetail: Total enrollments in DB: ${(allEnrollments as List).length}');
-  for (final e in allEnrollments.take(10)) {
-    debugPrint('  - enrollment: class_id=${e['class_id']}, user_id=${e['user_id']}, active=${e['is_active']}');
-  }
-  
-  // Get students enrolled in this class - using simple query then join manually
+  // Get students enrolled in this class within the active school
   final enrollmentsResp = await supabase
       .from('enrollments')
       .select('id, student_code, user_id, is_active, class_id')
-      .eq('class_id', classId);
+      .eq('class_id', classId)
+      .eq('school_id', schoolId);
   
   debugPrint('ClassDetail: Enrollments with class_id=$classId: ${(enrollmentsResp as List).length}');
   
@@ -105,6 +107,7 @@ final classStudentsProvider = FutureProvider.family<ClassDetailData, String>((re
           .from('users')
           .select('id, full_name, email, phone, photo_url, date_of_birth, gender, is_active, student_code')
           .eq('id', userId)
+          .eq('school_id', schoolId)
           .single();
       
       students.add(StudentInClass(
@@ -969,12 +972,15 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
+              final schoolId = ref.read(authTenantProvider).schoolId;
               Navigator.pop(dCtx);
+              if (schoolId == null || schoolId.isEmpty) return;
               try {
                 await SupabaseConfig.adminClient
                     .from('enrollments')
                     .delete()
-                    .eq('id', s.enrollmentId);
+                    .eq('id', s.enrollmentId)
+                    .eq('school_id', schoolId);
                 ref.invalidate(classStudentsProvider(data.classId));
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1014,13 +1020,17 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
   }
 
   void _showTransferStudentDialog(BuildContext ctx, StudentInClass s, ClassDetailData data) async {
-    // Fetch all classes from the same school
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) return;
+
+    // Fetch all classes from the same verified school
     List<Map<String, dynamic>> allClasses = [];
     try {
       final classResp = await SupabaseConfig.adminClient
           .from('classes')
           .select('school_id')
           .eq('id', data.classId)
+          .eq('school_id', activeSchoolId)
           .single();
       final schoolId = classResp['school_id'] as String;
       final resp = await SupabaseConfig.adminClient
@@ -1234,7 +1244,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                   await SupabaseConfig.adminClient
                                       .from('enrollments')
                                       .update({'class_id': selectedClassId})
-                                      .eq('id', s.enrollmentId);
+                                      .eq('id', s.enrollmentId)
+                                      .eq('school_id', activeSchoolId);
                                   ref.invalidate(classStudentsProvider(data.classId));
                                   final targetName = allClasses.firstWhere((c) => c['id'] == selectedClassId)['name'];
                                   if (mounted) {
@@ -1524,11 +1535,25 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                     onPressed: () async {
                       Navigator.pop(ctx);
                       try {
+                        final schoolId = ref.read(authTenantProvider).schoolId;
+                        if (schoolId == null || schoolId.isEmpty) {
+                          throw Exception('Établissement non disponible');
+                        }
                         final studentUserIds = students.map((s) => s.id).toList();
                         await SupabaseConfig.adminClient
-                            .from('profiles')
-                            .update({'status': 'archived'})
+                            .from('users')
+                            .update({
+                              'is_active': false,
+                              'account_status': 'paused_unpaid',
+                              'updated_at': DateTime.now().toIso8601String(),
+                            })
+                            .eq('school_id', schoolId)
                             .inFilter('id', studentUserIds);
+                        await SupabaseConfig.adminClient
+                            .from('enrollments')
+                            .update({'is_active': false})
+                            .eq('school_id', schoolId)
+                            .inFilter('user_id', studentUserIds);
                         ref.invalidate(classStudentsProvider(data.classId));
                         setState(() {
                           _selectedStudentIds.clear();
@@ -1650,14 +1675,17 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                   height: 40,
                   child: ElevatedButton.icon(
                     onPressed: () async {
+                      final schoolId = ref.read(authTenantProvider).schoolId;
                       final enrollmentIds = students.map((s) => s.enrollmentId).toList();
                       setState(() => _selectedStudentIds.clear());
                       Navigator.pop(ctx);
+                      if (schoolId == null || schoolId.isEmpty) return;
                       try {
                         await SupabaseConfig.adminClient
                             .from('enrollments')
                             .delete()
-                            .inFilter('id', enrollmentIds);
+                            .inFilter('id', enrollmentIds)
+                            .eq('school_id', schoolId);
                         ref.invalidate(classStudentsProvider(data.classId));
                         if (mounted) {
                           FeedbackPill.showSuccess(
@@ -1772,14 +1800,17 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             ),
             ElevatedButton(
               onPressed: () async {
+                final schoolId = ref.read(authTenantProvider).schoolId;
                 Navigator.pop(ctx);
+                if (schoolId == null || schoolId.isEmpty) return;
                 try {
                   for (final t in teachers) {
                     await SupabaseConfig.adminClient
                         .from('teacher_assignments')
                         .update({'is_active': false})
                         .eq('teacher_id', t.id)
-                        .eq('class_id', data.classId);
+                        .eq('class_id', data.classId)
+                        .eq('school_id', schoolId);
                   }
                   ref.invalidate(classAllTeachersProvider(data.classId));
                   setState(() => _selectedTeacherIds.clear());
@@ -2136,12 +2167,16 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
   }
 
   void _showAddStudentDialog(BuildContext ctx, ClassDetailData data) async {
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) return;
+
     List<Map<String, dynamic>> allStudents = [];
     List<Map<String, dynamic>> allNiveaux = [];
     try {
       final resp = await SupabaseConfig.adminClient
           .from('users')
           .select('id, full_name, email, phone, photo_url, gender, student_code, created_at, niveau_id')
+          .eq('school_id', activeSchoolId)
           .eq('role', 'student')
           .eq('is_active', true)
           .order('full_name');
@@ -2149,9 +2184,25 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
 
       final nvResp = await SupabaseConfig.adminClient
           .from('niveaux')
-          .select('id, name')
-          .order('name');
-      allNiveaux = List<Map<String, dynamic>>.from(nvResp as List);
+          .select('id, name, code, display_order')
+          .eq('is_active', true)
+          .order('display_order');
+      final rawNiveaux = List<Map<String, dynamic>>.from(nvResp as List);
+      final signal = await SchoolNiveauxScope.loadSignal(
+        SupabaseConfig.adminClient,
+        activeSchoolId,
+      );
+      allNiveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal)
+        ..sort((a, b) {
+          final cmp = getNiveauSortOrder(
+            (a['code'] ?? a['name'] ?? '').toString(),
+          ).compareTo(
+            getNiveauSortOrder((b['code'] ?? b['name'] ?? '').toString()),
+          );
+          if (cmp != 0) return cmp;
+          return (a['display_order'] as int? ?? 999)
+              .compareTo(b['display_order'] as int? ?? 999);
+        });
     } catch (e) {
       debugPrint('Load students error: $e');
     }
@@ -2332,15 +2383,17 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                         InkWell(
                                           onTap: () async {
                                             try {
-                                              // Get current academic year
+                                              // Get current academic year for active school
                                               final ayResp = await SupabaseConfig.adminClient
                                                   .from('academic_years')
                                                   .select('id')
+                                                  .eq('school_id', activeSchoolId)
                                                   .eq('is_current', true)
                                                   .maybeSingle();
                                               final ayId = ayResp?['id'] ?? '';
 
                                               await SupabaseConfig.adminClient.from('enrollments').insert({
+                                                'school_id': activeSchoolId,
                                                 'user_id': s['id'],
                                                 'class_id': data.classId,
                                                 'academic_year_id': ayId,
@@ -2439,44 +2492,47 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
   }
 
   void _showAddTeacherDialog(BuildContext ctx, ClassDetailData data) async {
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) return;
+
     List<Map<String, dynamic>> allTeachers = [];
     List<Map<String, dynamic>> allSubjects = [];
     Map<String, Map<String, dynamic>> teacherPrimarySubject = {};
-    String? schoolId;
+    String schoolId = activeSchoolId;
 
     try {
       final classResp = await SupabaseConfig.adminClient
           .from('classes')
           .select('school_id')
           .eq('id', data.classId)
+          .eq('school_id', activeSchoolId)
           .single();
-      schoolId = classResp['school_id'] as String?;
+      final fetchedSchoolId = classResp['school_id'] as String?;
+      if (fetchedSchoolId == null || fetchedSchoolId.isEmpty) return;
+      schoolId = fetchedSchoolId;
 
-      var tQuery = SupabaseConfig.adminClient
+      final tResp = await SupabaseConfig.adminClient
           .from('users')
           .select('id, full_name, email, phone, photo_url, gender, created_at, is_active')
           .eq('role', 'teacher')
-          .eq('is_active', true);
-      if (schoolId != null) {
-        tQuery = tQuery.eq('school_id', schoolId);
-      }
-      final tResp = await tQuery.order('full_name');
+          .eq('is_active', true)
+          .eq('school_id', schoolId)
+          .order('full_name');
       allTeachers = List<Map<String, dynamic>>.from(tResp as List);
 
-      var sQuery = SupabaseConfig.adminClient
+      final sResp = await SupabaseConfig.adminClient
           .from('subjects')
           .select('id, name, code')
-          .eq('is_active', true);
-      if (schoolId != null) {
-        sQuery = sQuery.eq('school_id', schoolId);
-      }
-      final sResp = await sQuery.order('name');
+          .eq('is_active', true)
+          .eq('school_id', schoolId)
+          .order('name');
       allSubjects = List<Map<String, dynamic>>.from(sResp as List);
 
-      // Fetch teacher assignments to know each teacher's primary subject
+      // Fetch teacher assignments scoped to active school to know each teacher's primary subject
       final aResp = await SupabaseConfig.adminClient
           .from('teacher_assignments')
           .select('teacher_id, subject_id, subjects(id, name, code)')
+          .eq('school_id', schoolId)
           .eq('is_active', true);
       for (final row in aResp as List) {
         final tid = row['teacher_id']?.toString();
@@ -2687,6 +2743,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                               final existing = await SupabaseConfig.adminClient
                                                   .from('teacher_assignments')
                                                   .select('id')
+                                                  .eq('school_id', schoolId)
                                                   .eq('class_id', data.classId)
                                                   .eq('teacher_id', t['id'])
                                                   .maybeSingle();
@@ -2700,12 +2757,13 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                                       'is_active': true,
                                                       if (targetSubId != null) 'subject_id': targetSubId,
                                                     })
-                                                    .eq('id', existing['id']);
+                                                    .eq('id', existing['id'])
+                                                    .eq('school_id', schoolId);
                                               } else {
                                                 await SupabaseConfig.adminClient
                                                     .from('teacher_assignments')
                                                     .insert({
-                                                      if (schoolId != null) 'school_id': schoolId,
+                                                      'school_id': schoolId,
                                                       'teacher_id': t['id'],
                                                       'class_id': data.classId,
                                                       if (targetSubId != null) 'subject_id': targetSubId,
@@ -3205,12 +3263,15 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
                                           ),
                                         );
                                         if (confirmed == true) {
+                                          final schoolId = ref.read(authTenantProvider).schoolId;
+                                          if (schoolId == null || schoolId.isEmpty) return;
                                           try {
                                             await SupabaseConfig.adminClient
                                                 .from('teacher_assignments')
                                                 .update({'is_active': false})
                                                 .eq('teacher_id', t.id)
-                                                .eq('class_id', data.classId);
+                                                .eq('class_id', data.classId)
+                                                .eq('school_id', schoolId);
                                             ref.invalidate(classAllTeachersProvider(data.classId));
                                             if (context.mounted) {
                                               ScaffoldMessenger.of(context).showSnackBar(
@@ -3388,17 +3449,24 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     List<Map<String, dynamic>> classDetails = []; // class info for each assignment
     List<Map<String, dynamic>> timetableToday = [];
 
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) return;
+
     try {
       userDetails = await supabase
           .from('users')
           .select('id, full_name, email, phone, photo_url, role, is_active, created_at, gender, nationality')
           .eq('id', teacher.id)
+          .eq('school_id', activeSchoolId)
           .maybeSingle();
+
+      if (userDetails == null) return;
 
       final raw = await supabase
           .from('teacher_assignments')
           .select('id, subject_id, class_id, subjects(name, code), niveaux(name, code), classes(name, room, capacity)')
           .eq('teacher_id', teacher.id)
+          .eq('school_id', activeSchoolId)
           .eq('is_active', true);
       assignments = List<Map<String, dynamic>>.from(raw as List);
 
@@ -3406,7 +3474,11 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
       final classIds = assignments.map((a) => a['class_id']?.toString()).where((id) => id != null).toSet().toList();
       for (final cId in classIds) {
         try {
-          final countResp = await supabase.from('enrollments').select('id').eq('class_id', cId!);
+          final countResp = await supabase
+              .from('enrollments')
+              .select('id')
+              .eq('class_id', cId!)
+              .eq('school_id', activeSchoolId);
           final classRow = assignments.firstWhere((a) => a['class_id'] == cId, orElse: () => {});
           final cls = classRow['classes'] as Map<String, dynamic>?;
           final nv = classRow['niveaux'] as Map<String, dynamic>?;
@@ -3428,7 +3500,8 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
         final offerings = await supabase
             .from('subject_offerings')
             .select('id, class_id')
-            .eq('teacher_id', teacher.id);
+            .eq('teacher_id', teacher.id)
+            .eq('school_id', activeSchoolId);
         final offeringIds = (offerings as List).map((e) => e['id'] as String).toList();
         if (offeringIds.isNotEmpty) {
           List<dynamic> slots;
@@ -3436,6 +3509,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             slots = await supabase
                 .from('timetable_slots')
                 .select('*, subject_offerings(subject_id, class_id, subjects(name, code), classes(name))')
+                .eq('school_id', activeSchoolId)
                 .inFilter('subject_offering_id', offeringIds)
                 .eq('day_of_week', dayName)
                 .order('start_time');
@@ -3443,6 +3517,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             slots = await supabase
                 .from('timetable_slots')
                 .select('*, subject_offerings(subject_id, class_id, subjects(name, code), classes(name))')
+                .eq('school_id', activeSchoolId)
                 .inFilter('subject_offering_id', offeringIds)
                 .eq('day_of_week', now.weekday)
                 .order('start_time');
@@ -3871,8 +3946,16 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
     List<Map<String, dynamic>> currentAssignments = [];
     List<Map<String, dynamic>> allSubjects = [];
 
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) return;
+
     try {
-      final schoolResp = await supabase.from('classes').select('school_id').eq('id', data.classId).single();
+      final schoolResp = await supabase
+          .from('classes')
+          .select('school_id')
+          .eq('id', data.classId)
+          .eq('school_id', activeSchoolId)
+          .single();
       final schoolId = schoolResp['school_id'] as String;
 
       final tResp = await supabase
@@ -3895,6 +3978,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
       final aResp = await supabase
           .from('teacher_assignments')
           .select('id, teacher_id, subject_id, subjects(name, code)')
+          .eq('school_id', schoolId)
           .eq('class_id', data.classId)
           .eq('is_active', true);
       currentAssignments = List<Map<String, dynamic>>.from(aResp as List);
@@ -3922,6 +4006,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
             _ManageTeachersDialog(
               classId: data.classId,
               className: data.className,
+              schoolId: activeSchoolId,
               allTeachers: allTeachers,
               allSubjects: allSubjects,
               initialAssignments: currentAssignments,
@@ -4129,6 +4214,7 @@ class _ClassDetailScreenState extends ConsumerState<ClassDetailScreen> {
 class _ManageTeachersDialog extends StatefulWidget {
   final String classId;
   final String className;
+  final String schoolId;
   final List<Map<String, dynamic>> allTeachers;
   final List<Map<String, dynamic>> allSubjects;
   final List<Map<String, dynamic>> initialAssignments;
@@ -4137,6 +4223,7 @@ class _ManageTeachersDialog extends StatefulWidget {
   const _ManageTeachersDialog({
     required this.classId,
     required this.className,
+    required this.schoolId,
     required this.allTeachers,
     required this.allSubjects,
     required this.initialAssignments,
@@ -4241,7 +4328,11 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
 
     setState(() => _loading = true);
     try {
-      await SupabaseConfig.adminClient.from('teacher_assignments').delete().eq('id', assignmentId);
+      await SupabaseConfig.adminClient
+          .from('teacher_assignments')
+          .delete()
+          .eq('id', assignmentId)
+          .eq('school_id', widget.schoolId);
       setState(() => _assignments.removeWhere((a) => a['id'] == assignmentId));
       widget.onDone();
     } catch (e) {
@@ -4255,6 +4346,7 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
       final aResp = await SupabaseConfig.adminClient
           .from('teacher_assignments')
           .select('id, teacher_id, subject_id, subjects(name, code)')
+          .eq('school_id', widget.schoolId)
           .eq('class_id', widget.classId)
           .eq('is_active', true);
       setState(() => _assignments = List<Map<String, dynamic>>.from(aResp as List));
@@ -4585,9 +4677,19 @@ class _ManageTeachersDialogState extends State<_ManageTeachersDialog> {
                     InkWell(
                       onTap: () async {
                         try {
-                          final ayResp = await SupabaseConfig.adminClient.from('academic_years').select('id').eq('is_current', true).maybeSingle();
-                          final classResp = await SupabaseConfig.adminClient.from('classes').select('school_id').eq('id', widget.classId).single();
-                          await SupabaseConfig.adminClient.from('teacher_assignments').insert({'school_id': classResp['school_id'], 'teacher_id': t['id'], 'subject_id': widget.allSubjects.isNotEmpty ? widget.allSubjects.first['id'] : null, 'class_id': widget.classId, 'is_active': true});
+                          await SupabaseConfig.adminClient
+                              .from('classes')
+                              .select('school_id')
+                              .eq('id', widget.classId)
+                              .eq('school_id', widget.schoolId)
+                              .single();
+                          await SupabaseConfig.adminClient.from('teacher_assignments').insert({
+                            'school_id': widget.schoolId,
+                            'teacher_id': t['id'],
+                            'subject_id': widget.allSubjects.isNotEmpty ? widget.allSubjects.first['id'] : null,
+                            'class_id': widget.classId,
+                            'is_active': true,
+                          });
                           await _reloadAssignments();
                           widget.onDone();
                           if (mounted) FeedbackPill.showSuccess(context, '$name assigné(e)');

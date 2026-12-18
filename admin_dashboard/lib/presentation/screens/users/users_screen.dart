@@ -2268,6 +2268,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                 height: 40,
                 child: ElevatedButton.icon(
                   onPressed: () async {
+                    final originalSchoolId = ref.read(authTenantProvider).schoolId ?? u.schoolId;
+                    if (originalSchoolId == null || originalSchoolId.isEmpty) return;
                     final uSnapshot = u.toJson();
                     final uId = u.id;
                     final uName = u.fullName;
@@ -2282,10 +2284,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                         title: 'Suppression utilisateur',
                         description: 'Suppression de $uName',
                         undo: (r) async {
-                          final schoolId = r.read(authProvider).user?.schoolId ?? uSnapshot['school_id'];
+                          if (r.read(authTenantProvider).schoolId != originalSchoolId) return;
                           await SupabaseConfig.adminClient.from('users').upsert({
                             'id': uSnapshot['id'],
-                            'school_id': schoolId,
+                            'school_id': originalSchoolId,
                             'role': uSnapshot['role'] ?? 'student',
                             'full_name': uSnapshot['full_name'],
                             'email': uSnapshot['email'],
@@ -2297,6 +2299,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                           await r.read(usersProvider.notifier).loadUsers();
                         },
                         redo: (r) async {
+                          if (r.read(authTenantProvider).schoolId != originalSchoolId) return;
                           await r.read(usersProvider.notifier).deleteUser(uId);
                         },
                       ),
@@ -2400,18 +2403,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   Future<void> _showChangeClassDialog(BuildContext ctx, List<UserModel> students) async {
     if (students.isEmpty) return;
 
+    final currentSchoolId = ref.read(authTenantProvider).schoolId;
+    if (currentSchoolId == null || currentSchoolId.isEmpty) return;
+
     final usersState = ref.read(usersProvider);
     List<ClassModel> allClasses = usersState.whenOrNull(data: (s) => s.classes) ?? [];
     if (allClasses.isEmpty) {
       try {
-        final currentSchoolId = ref.read(authTenantProvider).schoolId;
-        var q = SupabaseConfig.adminClient
+        final freshClasses = await SupabaseConfig.adminClient
             .from('classes')
-            .select('*, niveaux:niveaux(name, code), sections:sections(name, code)');
-        if (currentSchoolId != null && currentSchoolId.isNotEmpty) {
-          q = q.eq('school_id', currentSchoolId);
-        }
-        final freshClasses = await q.order('name');
+            .select('*, niveaux:niveaux(name, code), sections:sections(name, code)')
+            .eq('school_id', currentSchoolId)
+            .order('name');
         if (freshClasses.isNotEmpty) {
           allClasses = freshClasses.map((e) => ClassModel.fromJson(e)).toList();
         }
@@ -2438,12 +2441,13 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
       currentClass = allClasses.where((c) => c.name.toLowerCase() == initialClassName.toLowerCase()).firstOrNull;
     }
 
-    // If not found or missing niveau_id, fetch from enrollments
+    // If not found or missing niveau_id, fetch from enrollments within active school
     if (currentClass == null || currentClass.gradeLevelId == null) {
       try {
         final enr = await SupabaseConfig.adminClient
             .from('enrollments')
             .select('class_id, classes:classes(id, name, niveau_id, section_id, niveaux:niveaux(name, code), sections:sections(name, code))')
+            .eq('school_id', currentSchoolId)
             .eq('student_id', firstStudent.id)
             .order('created_at', ascending: false)
             .limit(1)
@@ -2748,7 +2752,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                                         await SupabaseConfig.adminClient
                                             .from('enrollments')
                                             .update({'class_id': selectedClassId})
-                                            .inFilter('student_id', studentIds);
+                                            .inFilter('student_id', studentIds)
+                                            .eq('school_id', currentSchoolId);
                                         ref.invalidate(usersProvider);
                                         setState(() => _selectedUserIds.clear());
                                         if (mounted) {
@@ -2841,6 +2846,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                 height: 40,
                 child: ElevatedButton.icon(
                   onPressed: () async {
+                    final originalSchoolId = ref.read(authTenantProvider).schoolId;
+                    if (originalSchoolId == null || originalSchoolId.isEmpty) return;
                     final selectedList = _selectedUserIds.toList();
                     final allUsers = ref.read(usersProvider).value?.users ?? [];
                     final selectedUsers = allUsers
@@ -2883,11 +2890,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                           title: 'Suppression en masse',
                           description: 'Suppression de $namesStr',
                           undo: (r) async {
-                            final schoolId = r.read(authProvider).user?.schoolId;
+                            if (r.read(authTenantProvider).schoolId != originalSchoolId) return;
                             for (final s in snapshots) {
                               await SupabaseConfig.adminClient.from('users').upsert({
                                 'id': s['id'],
-                                'school_id': schoolId ?? s['school_id'],
+                                'school_id': originalSchoolId,
                                 'role': s['role'] ?? 'student',
                                 'full_name': s['full_name'],
                                 'email': s['email'],
@@ -2900,6 +2907,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                             await r.read(usersProvider.notifier).loadUsers();
                           },
                           redo: (r) async {
+                            if (r.read(authTenantProvider).schoolId != originalSchoolId) return;
                             await r.read(usersProvider.notifier).bulkDeleteUsers(selectedList);
                           },
                         ),

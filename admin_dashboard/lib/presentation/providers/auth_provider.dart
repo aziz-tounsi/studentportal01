@@ -32,6 +32,7 @@ final authTenantProvider = Provider<AuthTenantKey>((ref) {
 class AdminAuthState {
   final bool isLoading;
   final bool isAuthenticated;
+  final bool isLoggingOut;
   final UserModel? user;
   final String? errorMessage;
   final bool accessDenied;
@@ -48,6 +49,7 @@ class AdminAuthState {
   AdminAuthState({
     this.isLoading = false,
     this.isAuthenticated = false,
+    this.isLoggingOut = false,
     this.user,
     this.errorMessage,
     this.accessDenied = false,
@@ -60,6 +62,7 @@ class AdminAuthState {
   AdminAuthState copyWith({
     bool? isLoading,
     bool? isAuthenticated,
+    bool? isLoggingOut,
     UserModel? user,
     bool clearUser = false,
     String? errorMessage,
@@ -72,6 +75,7 @@ class AdminAuthState {
     return AdminAuthState(
       isLoading: isLoading ?? this.isLoading,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      isLoggingOut: isLoggingOut ?? this.isLoggingOut,
       user: clearUser ? null : (user ?? this.user),
       errorMessage: errorMessage,
       accessDenied: accessDenied ?? this.accessDenied,
@@ -218,6 +222,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
         unawaited(AdminSessionService.instance.clearLocalState());
         _cachedSchoolId = null;
         SchoolContext.clearCache();
+        SchoolDataSeeder.clearCache();
+        unawaited(SharedPreferences.getInstance().then((p) => p.clear()).catchError((_) => false));
         final err = _pendingAuthError;
         final denied = _pendingAccessDenied;
         _pendingAuthError = null;
@@ -226,6 +232,8 @@ class AuthNotifier extends Notifier<AdminAuthState> {
           errorMessage: err,
           accessDenied: denied,
           accessVerified: true,
+          isLoggingOut: false,
+          dataEpoch: _authEpoch,
         );
       }
     });
@@ -435,14 +443,20 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       await _supabase.auth.signOut(scope: SignOutScope.local);
     } catch (_) {}
     await _clearLocalAuthCaches();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (_) {}
     _pendingAuthError = null;
     _pendingAccessDenied = false;
     state = AdminAuthState(
       isLoading: false,
       isAuthenticated: false,
+      isLoggingOut: false,
       accessDenied: accessDenied,
       errorMessage: message,
       accessVerified: true,
+      dataEpoch: _authEpoch,
     );
   }
 
@@ -714,12 +728,14 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       state = state.copyWith(
         isLoading: false,
         isAuthenticated: true,
+        isLoggingOut: false,
         user: user,
         errorMessage: null,
         accessDenied: false,
         schoolSubscriptionStatus: access.subStatus ?? 'active',
         schoolIsActive: !schoolSuspended,
         accessVerified: true,
+        dataEpoch: _authEpoch,
       );
 
       if (!schoolSuspended) {
@@ -981,7 +997,21 @@ class AuthNotifier extends Notifier<AdminAuthState> {
     }
   }
 
-  Future<void> signOut({bool global = false}) async {
+  void beginLoggingOut() {
+    if (!state.isLoggingOut) {
+      state = state.copyWith(isLoggingOut: true);
+    }
+  }
+
+  Future<void> signOut({
+    bool global = false,
+    Future<void> Function()? onFlushPendingWork,
+  }) async {
+    beginLoggingOut();
+    try {
+      await onFlushPendingWork?.call().timeout(const Duration(seconds: 8));
+    } catch (_) {}
+
     _authEpoch++;
     _forceNewTrackedSession = false;
     _loadUserDataFuture = null;
@@ -990,11 +1020,12 @@ class AuthNotifier extends Notifier<AdminAuthState> {
     _pendingAuthError = null;
     _pendingAccessDenied = false;
     _unsubscribeRealtime();
-    await AdminSessionService.instance.endSession(_supabase);
+    try {
+      await AdminSessionService.instance.endSession(_supabase);
+    } catch (_) {}
     _cachedSchoolId = null;
     SchoolContext.clearCache();
     SchoolDataSeeder.clearCache();
-    state = AdminAuthState(accessVerified: true);
     try {
       await _supabase.auth.signOut(
         scope: global ? SignOutScope.global : SignOutScope.local,
@@ -1005,6 +1036,11 @@ class AuthNotifier extends Notifier<AdminAuthState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
     } catch (_) {}
+    state = AdminAuthState(
+      accessVerified: true,
+      isLoggingOut: false,
+      dataEpoch: _authEpoch,
+    );
   }
 
   void clearError() { state = state.copyWith(errorMessage: null, accessDenied: false); }

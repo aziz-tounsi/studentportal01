@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
+import '../../core/utils/niveau_helper.dart';
+import '../../core/utils/school_niveaux_scope.dart';
 import '../../data/services/user_management_service.dart';
 import '../../data/models/academic_models.dart';
 import '../../data/models/school_models.dart';
@@ -236,16 +238,16 @@ class SubjectsManagementNotifier
   @override
   Future<SubjectsManagementState> build() async {
     final tenant = ref.watch(authTenantProvider);
-    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
       return SubjectsManagementState();
     }
-    return _load();
+    return _load(schoolId);
   }
 
-  Future<SubjectsManagementState> _load() async {
+  Future<SubjectsManagementState> _load(String schoolId) async {
     final supabase = Supabase.instance.client;
     final adminClient = SupabaseConfig.adminClient;
-    final schoolId = await _getSchoolId();
 
     Future<List<dynamic>> safeList(Future<dynamic> future, String label) async {
       try {
@@ -257,6 +259,7 @@ class SubjectsManagementNotifier
       }
     }
 
+    final signalFuture = SchoolNiveauxScope.loadSignal(adminClient, schoolId);
     final results = await Future.wait<List<dynamic>>([
       safeList(
         supabase
@@ -351,13 +354,34 @@ class SubjectsManagementNotifier
         'teacher_assignments',
       ),
     ]);
+    final signal = await signalFuture;
+
+    final rawGrades = results[2]
+        .map((g) => Map<String, dynamic>.from(g as Map))
+        .toList();
+    final filteredGrades = rawGrades.where((g) {
+      final id = g['id']?.toString() ?? '';
+      final code = g['code']?.toString().trim().toUpperCase() ?? '';
+      if (signal.hiddenIds.contains(id)) return false;
+      if (code.isNotEmpty && signal.hiddenCodes.contains(code)) return false;
+      return isCanonicalNiveauCode(code) || signal.usedNiveauIds.contains(id);
+    }).toList()
+      ..sort((a, b) {
+        final aKey = (a['code'] ?? a['name'] ?? '').toString();
+        final bKey = (b['code'] ?? b['name'] ?? '').toString();
+        final cmp = getNiveauSortOrder(aKey).compareTo(getNiveauSortOrder(bKey));
+        if (cmp != 0) return cmp;
+        final aOrd = (a['display_order'] as num?)?.toInt() ?? 999;
+        final bOrd = (b['display_order'] as num?)?.toInt() ?? 999;
+        return aOrd.compareTo(bOrd);
+      });
 
     return SubjectsManagementState(
       subjects: results[0].map((s) => SubjectModel.fromJson(s)).toList(),
       assignments: results[1]
           .map((c) => SubjectAssignmentModel.fromCurriculumJson(c))
           .toList(),
-      gradeLevels: results[2].map((g) => GradeLevelModel.fromJson(g)).toList(),
+      gradeLevels: filteredGrades.map((g) => GradeLevelModel.fromJson(g)).toList(),
       sections: results[3].map((s) => SectionModel.fromJson(s)).toList(),
       semesters: results[4].map((s) => SemesterModel.fromJson(s)).toList(),
       examTypes: results[5].map((e) => ExamTypeModel.fromJson(e)).toList(),
@@ -369,8 +393,13 @@ class SubjectsManagementNotifier
     );
   }
 
-  Future<String> _getSchoolId() {
-    return SchoolContext.resolveSchoolId(Supabase.instance.client, ref);
+  Future<String> _getSchoolId() async {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      throw Exception('Session ou établissement non disponible');
+    }
+    return schoolId;
   }
 
   Future<void> refresh() async {
@@ -535,27 +564,32 @@ class SubjectsManagementNotifier
   ) async {
     try {
       final supabase = Supabase.instance.client;
+      final schoolId = await _getSchoolId();
 
-      // Get timetable slots for this subject in classes of this grade/section
-      final query = supabase
+      // Get timetable slots for this subject in classes of this school/grade/section
+      var query = supabase
           .from('timetable_slots')
           .select('''
             *,
             subject_offerings!inner(
+              school_id,
               subject_id,
               class_id,
               classes!inner(
                 id,
+                school_id,
                 niveau_id,
                 section_id
               )
             )
           ''')
+          .eq('subject_offerings.school_id', schoolId)
+          .eq('subject_offerings.classes.school_id', schoolId)
           .eq('subject_offerings.subject_id', subjectId)
           .eq('subject_offerings.classes.niveau_id', gradeId);
 
       if (sectionId != null) {
-        query.eq('subject_offerings.classes.section_id', sectionId);
+        query = query.eq('subject_offerings.classes.section_id', sectionId);
       }
 
       final response = await query;
@@ -768,7 +802,12 @@ class SubjectsManagementNotifier
     });
 
     try {
-      await Supabase.instance.client.from('subjects').delete().eq('id', id);
+      final schoolId = await _getSchoolId();
+      await Supabase.instance.client
+          .from('subjects')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -800,7 +839,8 @@ class SubjectsManagementNotifier
             includeEmptyExamTypes: includeEmptyExamTypes,
           )..['school_id'] = schoolId,
         )
-        .eq('id', id);
+        .eq('id', id)
+        .eq('school_id', schoolId);
     ref.invalidateSelf();
   }
 
@@ -816,10 +856,12 @@ class SubjectsManagementNotifier
     });
 
     try {
+      final schoolId = await _getSchoolId();
       await Supabase.instance.client
           .from('curriculum')
           .update({'is_active': false})
-          .inFilter('id', ids);
+          .inFilter('id', ids)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -828,25 +870,30 @@ class SubjectsManagementNotifier
 
   // ==================== EXAM CONFIG CRUD ====================
   Future<void> addExamConfig(SubjectExamConfig config) async {
+    final schoolId = await _getSchoolId();
     await Supabase.instance.client
         .from('subject_exam_config')
-        .insert(config.toJson());
+        .insert(config.toJson()..['school_id'] = schoolId);
     ref.invalidateSelf();
   }
 
   Future<void> updateExamConfig(String id, SubjectExamConfig config) async {
+    final schoolId = await _getSchoolId();
     await Supabase.instance.client
         .from('subject_exam_config')
-        .update(config.toJson())
-        .eq('id', id);
+        .update(config.toJson()..['school_id'] = schoolId)
+        .eq('id', id)
+        .eq('school_id', schoolId);
     ref.invalidateSelf();
   }
 
   Future<void> deleteExamConfig(String id) async {
+    final schoolId = await _getSchoolId();
     await Supabase.instance.client
         .from('subject_exam_config')
         .delete()
-        .eq('id', id);
+        .eq('id', id)
+        .eq('school_id', schoolId);
     ref.invalidateSelf();
   }
 
@@ -985,10 +1032,12 @@ class SubjectsManagementNotifier
     });
 
     try {
+      final schoolId = await _getSchoolId();
       await Supabase.instance.client
           .from('teacher_assignments')
           .delete()
-          .eq('id', id);
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

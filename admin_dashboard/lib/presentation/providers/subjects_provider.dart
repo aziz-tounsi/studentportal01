@@ -18,19 +18,28 @@ class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
   @override
   Future<SubjectsState> build() async {
     final tenant = ref.watch(authTenantProvider);
-    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
       return SubjectsState();
     }
-    return _load();
+    return _load(schoolId);
   }
 
-  Future<SubjectsState> _load() async {
-    final supabase = SupabaseConfig.client;
-    final user = supabase.auth.currentUser;
-    if (user == null) throw Exception('Non connecte');
+  String _requireSchoolId() {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      throw Exception('Session ou établissement non disponible');
+    }
+    return schoolId;
+  }
 
-    final profile = await supabase.from('users').select('school_id').eq('id', user.id).single();
-    final data = await supabase.from('subjects').select().eq('school_id', profile['school_id']).order('name');
+  Future<SubjectsState> _load(String schoolId) async {
+    final data = await SupabaseConfig.client
+        .from('subjects')
+        .select()
+        .eq('school_id', schoolId)
+        .order('name');
 
     return SubjectsState(subjects: (data as List).map((e) => SubjectModel.fromJson(e)).toList());
   }
@@ -40,16 +49,18 @@ class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
   }
 
   Future<void> create({required String name, String? code, String? description}) async {
-    final supabase = SupabaseConfig.client;
-    final user = supabase.auth.currentUser;
-    if (user == null) throw Exception('Non connecte');
-
-    final profile = await supabase.from('users').select('school_id').eq('id', user.id).single();
-    await supabase.from('subjects').insert({'school_id': profile['school_id'], 'name': name, 'code': code, 'description': description});
+    final schoolId = _requireSchoolId();
+    await SupabaseConfig.client.from('subjects').insert({
+      'school_id': schoolId,
+      'name': name,
+      'code': code,
+      'description': description,
+    });
     ref.invalidateSelf();
   }
 
   Future<void> updateSubject({required String id, required String name, String? code, String? description}) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final updated = s.subjects.map((sub) {
@@ -62,7 +73,11 @@ class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('subjects').update({'name': name, 'code': code, 'description': description}).eq('id', id);
+      await SupabaseConfig.client
+          .from('subjects')
+          .update({'name': name, 'code': code, 'description': description})
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -70,6 +85,7 @@ class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
   }
 
   Future<void> delete(String id) async {
+    final schoolId = _requireSchoolId();
     final previous = state.value;
     state.whenData((s) {
       final updated = s.subjects.where((sub) => sub.id != id).toList();
@@ -77,7 +93,11 @@ class SubjectsNotifier extends AsyncNotifier<SubjectsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('subjects').delete().eq('id', id);
+      await SupabaseConfig.client
+          .from('subjects')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

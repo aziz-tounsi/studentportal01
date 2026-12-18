@@ -436,31 +436,36 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
         .eq('id', user.id)
         .maybeSingle();
     final schoolId = resolvedSchoolId ?? profile?['school_id'] as String?;
+    if (schoolId == null || schoolId.isEmpty) {
+      throw Exception('Établissement introuvable');
+    }
     final adminName = profile?['full_name'] as String? ?? 'Admin';
 
     String? insertedId;
 
     if (scope == 'student' && targetStudentId != null) {
-      // Get student's name safely
+      // Get student's name safely within active school
       String studentName = 'Étudiant';
       try {
         final studentProfile = await supabase
             .from('users')
             .select('full_name')
             .eq('id', targetStudentId)
+            .eq('school_id', schoolId)
             .maybeSingle();
         if (studentProfile != null && studentProfile['full_name'] != null) {
           studentName = studentProfile['full_name'] as String;
         }
       } catch (_) {}
 
-      // Get student's class safely
+      // Get student's class safely within active school
       String? studentClassId;
       try {
         final enrollment = await supabase
             .from('enrollments')
             .select('class_id')
             .eq('user_id', targetStudentId)
+            .eq('school_id', schoolId)
             .order('created_at', ascending: false)
             .limit(1)
             .maybeSingle();
@@ -473,12 +478,13 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
               .from('users')
               .select('class_id')
               .eq('id', targetStudentId)
+              .eq('school_id', schoolId)
               .maybeSingle();
           studentClassId = u?['class_id'] as String?;
         } catch (_) {}
       }
 
-      if (studentClassId == null && schoolId != null) {
+      if (studentClassId == null) {
         try {
           final anyClass = await supabase
               .from('classes')
@@ -497,7 +503,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
         'title': title,
         'body': highlightedContent,
         if (studentClassId != null) 'class_id': studentClassId,
-        if (schoolId != null) 'school_id': schoolId,
+        'school_id': schoolId,
         'is_pinned': isPinned,
         'is_important': isImportant,
         'created_by': user.id,
@@ -529,7 +535,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
             'title': title,
             'body': content,
             'class_id': targetClassId,
-            if (schoolId != null) 'school_id': schoolId,
+            'school_id': schoolId,
             'is_pinned': isPinned,
             'is_important': isImportant,
             'created_by': user.id,
@@ -546,7 +552,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
           .single();
       insertedId = result['id'];
     } else {
-      if (schoolId == null || schoolId.isEmpty) {
+      if (schoolId.isEmpty) {
         throw Exception('Aucune école active sélectionnée.');
       }
       final result = await supabase

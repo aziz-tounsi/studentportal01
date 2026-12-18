@@ -2474,6 +2474,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'filière',
       itemName: section.name,
       onConfirm: () async {
+        final actionSchoolId = ref.read(authTenantProvider).schoolId;
+        if (actionSchoolId == null || actionSchoolId.isEmpty) {
+          _showError('Établissement non disponible');
+          return;
+        }
         try {
           await ref.read(gradeLevelsProvider.notifier).deleteSection(section.id);
           _showSuccess('Filière "${section.name}" supprimée');
@@ -2483,6 +2488,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression filière',
               description: 'Suppression de la filière "${section.name}"',
               undo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await SupabaseConfig.adminClient
                     .from('sections')
                     .update({'is_active': true})
@@ -2490,6 +2496,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await r.read(gradeLevelsProvider.notifier).deleteSection(section.id);
               },
             ),
@@ -2507,6 +2514,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'type d\'examen',
       itemName: examType.name,
       onConfirm: () async {
+        final actionSchoolId = ref.read(authTenantProvider).schoolId;
+        if (actionSchoolId == null || actionSchoolId.isEmpty) {
+          _showError('Établissement non disponible');
+          return;
+        }
         try {
           await ref.read(gradeLevelsProvider.notifier).deleteExamType(examType.id);
           _showSuccess('Type d\'examen "${examType.name}" supprimé');
@@ -2516,13 +2528,16 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression type d\'examen',
               description: 'Suppression du type d\'examen "${examType.name}"',
               undo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await SupabaseConfig.adminClient
                     .from('exam_types')
                     .update({'is_active': true})
-                    .eq('id', examType.id);
+                    .eq('id', examType.id)
+                    .eq('school_id', actionSchoolId);
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await r.read(gradeLevelsProvider.notifier).deleteExamType(examType.id);
               },
             ),
@@ -2556,6 +2571,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'filière(s)',
       count: count,
       onConfirm: () async {
+        final actionSchoolId = ref.read(authTenantProvider).schoolId;
+        if (actionSchoolId == null || actionSchoolId.isEmpty) {
+          _showError('Établissement non disponible');
+          return;
+        }
         setState(() => _selectedSectionIds.clear());
         try {
           await ref.read(gradeLevelsProvider.notifier).deleteSections(idsToDelete);
@@ -2566,6 +2586,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression en masse filières',
               description: 'Suppression de $namesStr',
               undo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await SupabaseConfig.adminClient
                     .from('sections')
                     .update({'is_active': true})
@@ -2573,6 +2594,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await r.read(gradeLevelsProvider.notifier).deleteSections(idsToDelete);
               },
             ),
@@ -2606,6 +2628,11 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
       itemType: 'type(s) d\'examen',
       count: count,
       onConfirm: () async {
+        final actionSchoolId = ref.read(authTenantProvider).schoolId;
+        if (actionSchoolId == null || actionSchoolId.isEmpty) {
+          _showError('Établissement non disponible');
+          return;
+        }
         setState(() => _selectedExamTypeIds.clear());
         try {
           await ref.read(gradeLevelsProvider.notifier).deleteExamTypes(idsToDelete);
@@ -2616,13 +2643,16 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               title: 'Suppression en masse types d\'examen',
               description: 'Suppression de $namesStr',
               undo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await SupabaseConfig.adminClient
                     .from('exam_types')
                     .update({'is_active': true})
+                    .eq('school_id', actionSchoolId)
                     .inFilter('id', idsToDelete);
                 r.invalidate(gradeLevelsProvider);
               },
               redo: (r) async {
+                if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                 await r.read(gradeLevelsProvider.notifier).deleteExamTypes(idsToDelete);
               },
             ),

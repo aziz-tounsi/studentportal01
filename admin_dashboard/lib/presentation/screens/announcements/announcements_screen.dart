@@ -2836,14 +2836,19 @@ class _AnnouncementComposerDialogState
   Future<void> _loadStudentInfo(AnnouncementModel? a) async {
     if (a == null) return;
     try {
+      final supabase = SupabaseConfig.client;
+      final schoolId = await SchoolContext.resolveForWidget(supabase, ref);
+      if (schoolId == null || schoolId.isEmpty) return;
+
       final targetId = a.targetStudentId ??
           a.payload['target_student_id']?.toString() ??
           a.payload['student_id']?.toString();
       if (targetId != null && targetId.isNotEmpty) {
-        final res = await SupabaseConfig.client
+        final res = await supabase
             .from('users')
             .select('id, full_name, photo_url, gender, student_code, enrollments:enrollments(class_id, classes:classes(name, niveau_id, niveaux:niveaux(name)))')
             .eq('id', targetId)
+            .eq('school_id', schoolId)
             .maybeSingle();
         if (res != null && mounted) {
           setState(() => _loadedStudentInfo = res);
@@ -2854,9 +2859,10 @@ class _AnnouncementComposerDialogState
           a.payload['target_student_name']?.toString() ??
           a.payload['student']?['full_name']?.toString();
       if (name != null && name.trim().isNotEmpty) {
-        final res = await SupabaseConfig.client
+        final res = await supabase
             .from('users')
             .select('id, full_name, photo_url, gender, student_code, enrollments:enrollments(class_id, classes:classes(name, niveau_id, niveaux:niveaux(name)))')
+            .eq('school_id', schoolId)
             .ilike('full_name', '%${name.trim()}%')
             .maybeSingle();
         if (res != null && mounted) {

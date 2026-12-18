@@ -9,6 +9,7 @@ import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/niveau_helper.dart';
 import '../../../data/models/class_model.dart';
 import '../../../data/models/academic_models.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/classes_provider.dart';
 import '../../providers/grade_levels_provider.dart';
 import '../../providers/undo_redo_provider.dart';
@@ -1500,6 +1501,8 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
               color: AppColors.error, borderRadius: BorderRadius.circular(10),
               child: InkWell(
                 onTap: () {
+                  final originalSchoolId = ref.read(authTenantProvider).schoolId;
+                  if (originalSchoolId == null || originalSchoolId.isEmpty) return;
                   final classSnapshot = cls;
                   ref.read(classesProvider.notifier).delete(cls.id);
                   Navigator.pop(ctx);
@@ -1509,18 +1512,13 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                       title: 'Suppression classe',
                       description: 'Suppression de la classe "${cls.name}"',
                       undo: (r) async {
-                        final user = SupabaseConfig.client.auth.currentUser;
-                        final profile = user != null
-                            ? await SupabaseConfig.adminClient
-                                .from('users')
-                                .select('school_id')
-                                .eq('id', user.id)
-                                .single()
-                            : null;
+                        if (r.read(authTenantProvider).schoolId != originalSchoolId) {
+                          return;
+                        }
                         await SupabaseConfig.adminClient.from('classes').insert({
                           'id': classSnapshot.id,
                           'name': classSnapshot.name,
-                          'school_id': profile?['school_id'],
+                          'school_id': originalSchoolId,
                           'niveau_id': classSnapshot.gradeLevelId,
                           'section_id': classSnapshot.sectionId,
                           'room': classSnapshot.room,
@@ -1529,6 +1527,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                         await r.read(classesProvider.notifier).refresh();
                       },
                       redo: (r) async {
+                        if (r.read(authTenantProvider).schoolId != originalSchoolId) {
+                          return;
+                        }
                         await r.read(classesProvider.notifier).delete(classSnapshot.id);
                       },
                     ),

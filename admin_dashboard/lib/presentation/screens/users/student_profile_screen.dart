@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/user_avatar.dart';
 import '../../../core/theme/app_theme.dart';
@@ -14,39 +15,49 @@ import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 
 // Comprehensive student profile provider
-final studentProfileProvider =
-    FutureProvider.family<StudentProfileData?, String>((ref, studentId) async {
+final studentProfileProvider = FutureProvider.family
+    .autoDispose<StudentProfileData?, String>((ref, studentId) async {
+      final tenant = ref.watch(authTenantProvider);
+      final schoolId = tenant.schoolId;
+      if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+        return null;
+      }
+
       final supabase = Supabase.instance.client;
 
       try {
-        // Get user basic info
+        // Get user basic info scoped to active school
         final userResponse = await supabase
             .from('users')
             .select()
             .eq('id', studentId)
+            .eq('school_id', schoolId)
             .maybeSingle();
 
         if (userResponse == null) return null;
 
-        // Get all enrollments (to calculate years at school)
+        // Get all enrollments within active school (to calculate years at school)
         final enrollments = await supabase
             .from('enrollments')
             .select('*, classes(name, level, academic_year), groups(name)')
             .eq('user_id', studentId)
+            .eq('school_id', schoolId)
             .order('created_at', ascending: false);
 
-        // Get current enrollment
+        // Get current enrollment within active school
         final currentEnrollment = await supabase
             .from('enrollments')
             .select('*, classes(name, level, academic_year), groups(name)')
             .eq('user_id', studentId)
+            .eq('school_id', schoolId)
             .maybeSingle();
 
-        // Get suggestions
+        // Get suggestions within active school
         final suggestions = await supabase
             .from('suggestions')
             .select('id, subject, status, suggestion_type, created_at')
             .eq('student_id', studentId)
+            .eq('school_id', schoolId)
             .order('created_at', ascending: false);
 
         // Collect all enrollment IDs for this student
@@ -61,7 +72,7 @@ final studentProfileProvider =
           }
         }
 
-        // Get absences specifically for this student
+        // Get absences specifically for this student in active school
         final now = DateTime.now();
         final startOfMonth = DateTime(now.year, now.month, 1);
         final endOfMonth = DateTime(now.year, now.month + 1, 0);
@@ -73,6 +84,7 @@ final studentProfileProvider =
               .from('absence_records')
               .select('id, date, hours_absent, justified, reason')
               .eq('student_id', studentId)
+              .eq('school_id', schoolId)
               .order('date', ascending: false);
           monthlyAbsences = (absResp as List).cast<Map<String, dynamic>>();
 
@@ -80,6 +92,7 @@ final studentProfileProvider =
             final fallbackResp = await supabase
                 .from('absence_records')
                 .select('id, date, hours_absent, justified, reason')
+                .eq('school_id', schoolId)
                 .inFilter('enrollment_id', enrollmentIds)
                 .order('date', ascending: false);
             monthlyAbsences = (fallbackResp as List).cast<Map<String, dynamic>>();
@@ -87,7 +100,7 @@ final studentProfileProvider =
           totalAbsences = monthlyAbsences.length;
         } catch (_) {}
 
-        // Get payment history specifically for this student
+        // Get payment history specifically for this student in active school
         List<Map<String, dynamic>> payments = [];
         double paymentAccuracy = 0;
         int onTimePayments = 0;
@@ -100,6 +113,7 @@ final studentProfileProvider =
             final pResp = await supabase
                 .from('payments')
                 .select('amount, status, due_date, paid_at, description, created_at, payment_plans!inner(enrollment_id)')
+                .eq('school_id', schoolId)
                 .inFilter('payment_plans.enrollment_id', enrollmentIds)
                 .order('created_at', ascending: false);
             payments = (pResp as List).cast<Map<String, dynamic>>();
@@ -132,13 +146,14 @@ final studentProfileProvider =
           }
         } catch (_) {}
 
-        // Get grades specifically for this student
+        // Get grades specifically for this student in active school
         List<Map<String, dynamic>> grades = [];
         try {
           if (enrollmentIds.isNotEmpty) {
             final gResp = await supabase
                 .from('grades')
                 .select('id, grade_value, status, subjects(name)')
+                .eq('school_id', schoolId)
                 .inFilter('enrollment_id', enrollmentIds)
                 .order('created_at', ascending: false)
                 .limit(20);
@@ -146,23 +161,30 @@ final studentProfileProvider =
           }
         } catch (_) {}
 
-        // Get timetable
+        // Get timetable scoped to student's enrolled class & school
         List<Map<String, dynamic>> timetable = [];
         try {
-          timetable = await supabase
-              .from('timetable_slots')
-              .select('*, subject_offerings(subjects(name))')
-              .order('day_of_week')
-              .order('start_time');
+          final classId = currentEnrollment?['class_id'] as String?;
+          if (classId != null && classId.isNotEmpty) {
+            timetable = await supabase
+                .from('timetable_slots')
+                .select('*, subject_offerings!inner(class_id, school_id, subjects(name))')
+                .eq('school_id', schoolId)
+                .eq('subject_offerings.school_id', schoolId)
+                .eq('subject_offerings.class_id', classId)
+                .order('day_of_week')
+                .order('start_time');
+          }
         } catch (_) {}
 
-        // Get class messages
+        // Get class messages within active school
         List<Map<String, dynamic>> messages = [];
         try {
           if (currentEnrollment != null) {
             messages = await supabase
                 .from('announcements_class')
                 .select('id, title, body, published_at')
+                .eq('school_id', schoolId)
                 .eq('class_id', currentEnrollment['class_id'])
                 .order('published_at', ascending: false)
                 .limit(5);

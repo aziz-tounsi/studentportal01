@@ -25,7 +25,7 @@ Future<String?> resolveAdminSchoolId(SupabaseClient supabase) async {
 class LivePendingResetCountNotifier extends Notifier<int?> {
   @override
   int? build() {
-    ref.watch(authProvider.select((s) => (s.user?.id, s.user?.schoolId)));
+    ref.watch(authTenantProvider);
     return null;
   }
 
@@ -41,8 +41,11 @@ final livePendingResetCountProvider =
 
 /// Provider for pending password reset count (updated live via Realtime Broadcast & PostgresChanges).
 final pendingPasswordResetCountProvider = FutureProvider<int>((ref) async {
+  final tenant = ref.watch(authTenantProvider);
+  if (!tenant.isAuthenticated) return 0;
+
   final supabase = Supabase.instance.client;
-  final authSchoolId = ref.watch(authProvider.select((s) => s.user?.schoolId));
+  final authSchoolId = tenant.schoolId;
 
   try {
     final schoolId = authSchoolId ?? await resolveAdminSchoolId(supabase);
@@ -88,8 +91,11 @@ final pendingPasswordResetCountProvider = FutureProvider<int>((ref) async {
 /// Provider for password reset requests - strictly tenant-isolated.
 final passwordResetRequestsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final tenant = ref.watch(authTenantProvider);
+  if (!tenant.isAuthenticated) return [];
+
   final supabase = Supabase.instance.client;
-  final authSchoolId = ref.watch(authProvider.select((s) => s.user?.schoolId));
+  final authSchoolId = tenant.schoolId;
 
   try {
     final schoolId = authSchoolId ?? await resolveAdminSchoolId(supabase);

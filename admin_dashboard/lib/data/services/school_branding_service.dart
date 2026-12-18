@@ -7,8 +7,11 @@ import '../../presentation/providers/auth_provider.dart';
 /// Shared provider exposing the current logged-in tenant school's name & logo URL.
 final currentSchoolBrandingProvider =
     FutureProvider<Map<String, dynamic>?>((ref) async {
-  final schoolId = ref.watch(authProvider.select((s) => s.user?.schoolId));
-  if (schoolId == null || schoolId.isEmpty) return null;
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return null;
+  }
 
   final resp = await Supabase.instance.client
       .from('schools')
@@ -39,7 +42,9 @@ class SchoolBrandingService {
     final ext = _extensionFromFile(image);
     final sanitizedId = (schoolId ?? 'new').replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
     final fileName = '${sanitizedId}_${DateTime.now().millisecondsSinceEpoch}.$ext';
-    final storagePath = 'logos/$fileName';
+    final storagePath = sanitizedId.isNotEmpty && sanitizedId != 'new'
+        ? 'logos/$sanitizedId/$fileName'
+        : 'logos/$fileName';
     final mimeType = image.mimeType ?? _mimeFromExtension(ext);
 
     await Supabase.instance.client.storage.from(_bucket).uploadBinary(

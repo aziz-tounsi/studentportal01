@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/config/supabase_config.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/pagination_helper.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/subjects_management_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -6849,6 +6850,11 @@ class _SubjectsManagementScreenState
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed: () async {
+                    final actionSchoolId = ref.read(authTenantProvider).schoolId;
+                    if (actionSchoolId == null || actionSchoolId.isEmpty) {
+                      _showError('Établissement non disponible');
+                      return;
+                    }
                     final subjectSnapshot = subject.toJson()..['id'] = subject.id;
                     try {
                       await ref
@@ -6862,10 +6868,18 @@ class _SubjectsManagementScreenState
                           title: 'Suppression matière',
                           description: 'Suppression de la matière "${subject.name}"',
                           undo: (r) async {
+                            final currentSchoolId = r.read(authTenantProvider).schoolId;
+                            if (currentSchoolId == null ||
+                                currentSchoolId != actionSchoolId ||
+                                (subjectSnapshot['school_id'] != null &&
+                                    subjectSnapshot['school_id'] != currentSchoolId)) {
+                              return;
+                            }
                             await SupabaseConfig.adminClient.from('subjects').insert(subjectSnapshot);
                             await r.read(subjectsManagementProvider.notifier).refresh();
                           },
                           redo: (r) async {
+                            if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                             await r.read(subjectsManagementProvider.notifier).deleteSubject(subject.id);
                           },
                         ),

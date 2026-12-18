@@ -41,6 +41,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
   bool _isLoading = true;
   bool _isSaving = false;
   String? _error;
+  String? _schoolId;
 
   // Apply to all classes in niveau option
   bool _applyToAllClasses = false;
@@ -72,7 +73,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
     try {
       final supabase = Supabase.instance.client;
 
-      // Get current user's school_id to scope exam types
+      // Get current user's school_id to scope exam types, offerings, and classes
       final userId = supabase.auth.currentUser?.id;
       String? schoolId;
       if (userId != null) {
@@ -83,31 +84,35 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
             .maybeSingle();
         schoolId = userRow?['school_id'] as String?;
       }
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+      _schoolId = schoolId;
 
       // Load available exam types scoped to this school only
-      var examTypesQuery = supabase
+      final examTypesData = await supabase
           .from('exam_types')
           .select('id, name, name_ar, name_en, code, description')
-          .eq('is_active', true);
-      if (schoolId != null) {
-        examTypesQuery = examTypesQuery.eq('school_id', schoolId);
-      }
-      final examTypesData = await examTypesQuery.order('name');
+          .eq('school_id', schoolId)
+          .eq('is_active', true)
+          .order('name');
 
       _availableExamTypes = List<Map<String, dynamic>>.from(examTypesData);
 
-      // Count affected classes if level is provided
+      // Count affected classes in this school if level is provided
       if (widget.levelId != null && widget.semesterId != null) {
         final affectedSubjectOfferings = await supabase
             .from('subject_offerings')
             .select('id, class_id')
+            .eq('school_id', schoolId)
             .eq('subject_id', widget.subjectId)
             .eq('semester_id', widget.semesterId!);
 
-        // Filter by classes in the same level (niveau_id column)
+        // Filter by classes in the same level and school
         final classesInLevel = await supabase
             .from('classes')
             .select('id')
+            .eq('school_id', schoolId)
             .eq('niveau_id', widget.levelId!);
 
         final classIds = (classesInLevel as List).map((c) => c['id']).toSet();
@@ -309,6 +314,32 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
 
     try {
       final supabase = Supabase.instance.client;
+      var schoolId = _schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        final userId = supabase.auth.currentUser?.id;
+        if (userId != null) {
+          final userRow = await supabase
+              .from('users')
+              .select('school_id')
+              .eq('id', userId)
+              .maybeSingle();
+          schoolId = userRow?['school_id'] as String?;
+        }
+      }
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+
+      // Verify target offering belongs to active school
+      final ownedOffering = await supabase
+          .from('subject_offerings')
+          .select('id')
+          .eq('id', widget.subjectOfferingId)
+          .eq('school_id', schoolId)
+          .maybeSingle();
+      if (ownedOffering == null) {
+        throw Exception('Matière introuvable dans cet établissement');
+      }
 
       // Get list of subject_offering_ids to update
       List<String> subjectOfferingIds = [widget.subjectOfferingId];
@@ -316,10 +347,11 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
       if (_applyToAllClasses &&
           widget.levelId != null &&
           widget.semesterId != null) {
-        // Get all subject_offerings for this subject in this semester for classes in this level
+        // Get all subject_offerings for this subject in this semester for classes in this school & level
         final classesInLevel = await supabase
             .from('classes')
             .select('id')
+            .eq('school_id', schoolId)
             .eq('niveau_id', widget.levelId!);
 
         final classIds = (classesInLevel as List)
@@ -330,6 +362,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
           final allSubjectOfferings = await supabase
               .from('subject_offerings')
               .select('id, class_id')
+              .eq('school_id', schoolId)
               .eq('subject_id', widget.subjectId)
               .eq('semester_id', widget.semesterId!)
               .inFilter('class_id', classIds);

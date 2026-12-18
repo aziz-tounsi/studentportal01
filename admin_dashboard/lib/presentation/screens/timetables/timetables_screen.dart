@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'dart:html' as html;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,9 +9,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 import '../../../core/config/supabase_config.dart';
-import '../../../data/models/tunisian_coefficients.dart';
+import '../../../core/services/web_export_helper.dart';
 import '../../../data/models/grading_config_model.dart';
 import '../../../data/models/building_models.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/building_provider.dart';
 import '../../providers/semesters_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -181,52 +181,79 @@ class ClassInfo {
 
 class SubjectOfferingInfo {
   final String id;
+  final String? subjectId;
   final String subjectName;
   final String? subjectCode;
   final String? teacherName;
   final double weeklyCiHours;
   final double weeklyTpHours;
+  final double coefficient;
 
   SubjectOfferingInfo({
     required this.id,
+    this.subjectId,
     required this.subjectName,
     this.subjectCode,
     this.teacherName,
     this.weeklyCiHours = 0,
     this.weeklyTpHours = 0,
+    this.coefficient = 1.0,
   });
 
   factory SubjectOfferingInfo.fromJson(Map<String, dynamic> json) =>
       SubjectOfferingInfo(
         id: json['id']?.toString() ?? '',
+        subjectId: json['subject_id']?.toString(),
         subjectName: json['subjects']?['name']?.toString() ?? 'N/A',
         subjectCode: json['subjects']?['code']?.toString(),
         teacherName: json['users']?['full_name']?.toString(),
         weeklyCiHours: (json['weekly_ci_hours'] as num?)?.toDouble() ?? 0,
         weeklyTpHours: (json['weekly_tp_hours'] as num?)?.toDouble() ?? 0,
+        coefficient: (json['coefficient'] as num?)?.toDouble() ?? 1.0,
       );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SubjectOfferingInfo) return false;
+    if (subjectId != null &&
+        subjectId!.isNotEmpty &&
+        other.subjectId != null &&
+        other.subjectId!.isNotEmpty) {
+      return subjectId == other.subjectId;
+    }
+    if (id.isNotEmpty && other.id.isNotEmpty) {
+      return id == other.id;
+    }
+    return subjectName.toLowerCase().trim() ==
+        other.subjectName.toLowerCase().trim();
+  }
+
+  @override
+  int get hashCode {
+    if (subjectId != null && subjectId!.isNotEmpty) return subjectId.hashCode;
+    if (id.isNotEmpty) return id.hashCode;
+    return subjectName.toLowerCase().trim().hashCode;
+  }
 }
 
 // ===================== PROVIDERS =====================
 
-// Selected class provider
-final selectedClassProvider = StateProvider<ClassInfo?>((ref) => null);
+// Selected class provider (auto-clears on auth/school change)
+final selectedClassProvider = StateProvider<ClassInfo?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+});
 
-// Classes list provider
+// Classes list provider strictly scoped to current authenticated school
 final classesListProvider = FutureProvider.autoDispose<List<ClassInfo>>((ref) async {
-  ref.keepAlive();
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+
   final supabase = SupabaseConfig.adminClient;
-  final user = SupabaseConfig.client.auth.currentUser;
-  if (user == null) return [];
-
-  final profile = await supabase
-      .from('users')
-      .select('school_id')
-      .eq('id', user.id)
-      .single();
-  final schoolId = profile['school_id'];
-  if (schoolId == null) return [];
-
   try {
     final data = await supabase
         .from('classes')
@@ -238,187 +265,174 @@ final classesListProvider = FutureProvider.autoDispose<List<ClassInfo>>((ref) as
 
     return (data as List).map((e) => ClassInfo.fromJson(e)).toList();
   } catch (e) {
-    // Fallback query without relations
     final data = await supabase
         .from('classes')
-        .select('id, name')
+        .select('id, name, niveau_id, section_id')
         .eq('school_id', schoolId)
         .order('name');
     return (data as List).map((e) => ClassInfo.fromJson(e)).toList();
   }
 });
 
-// Subject offerings for selected class (filtered by semester)
+// Curriculum subjects + existing offerings for selected class & semester
 final classSubjectOfferingsProvider =
-    FutureProvider.family.autoDispose<List<SubjectOfferingInfo>, (String, String?)>((ref, params) async {
-      ref.keepAlive();
-      final classId = params.$1;
-      final semesterId = params.$2;
-      final supabase = SupabaseConfig.adminClient;
+    FutureProvider.family.autoDispose<List<SubjectOfferingInfo>, (String, String?)>(
+        (ref, params) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
 
-      try {
-        // Get class info to determine niveau_id and section_id
-        final classData = await supabase
-            .from('classes')
-            .select('id, niveau_id, section_id')
-            .eq('id', classId)
-            .single();
-        
-        final niveauId = classData['niveau_id'];
-        final sectionId = classData['section_id'];
+  final classId = params.$1;
+  final semesterId = params.$2;
+  final supabase = SupabaseConfig.adminClient;
 
-        // Get curriculum for this niveau/section to get weekly_hours
-        var curriculumQuery = supabase
-            .from('curriculum')
-            .select('subject_id, weekly_hours')
-            .eq('niveau_id', niveauId);
-        
-        if (sectionId != null) {
-          curriculumQuery = curriculumQuery.eq('section_id', sectionId);
-        } else {
-          curriculumQuery = curriculumQuery.isFilter('section_id', null);
-        }
-        
-        final curriculumData = await curriculumQuery;
-        
-        // Create map of subject_id -> weekly_hours from curriculum
-        final Map<String, double> weeklyHoursMap = {};
-        for (var c in (curriculumData as List)) {
-          weeklyHoursMap[c['subject_id']?.toString() ?? ''] = 
-              (c['weekly_hours'] as num?)?.toDouble() ?? 0;
-        }
+  try {
+    // 1. Resolve class niveau & section within the authenticated school only
+    final classData = await supabase
+        .from('classes')
+        .select('id, niveau_id, section_id')
+        .eq('id', classId)
+        .eq('school_id', schoolId)
+        .maybeSingle();
+    if (classData == null) return [];
 
-        var offeringsQuery = supabase
-            .from('subject_offerings')
-            .select(
-              'id, subject_id, teacher_id, subjects(name, code), users(full_name)',
-            )
-            .eq('class_id', classId)
-            .eq('is_active', true);
+    final niveauId = classData['niveau_id']?.toString();
+    final sectionId = classData['section_id']?.toString();
 
-        if (semesterId != null) {
-          offeringsQuery = offeringsQuery.eq('semester_id', semesterId);
-        }
+    // 2. Load active curriculum assigned to this class's niveau (+ section)
+    final curriculumRows = <Map<String, dynamic>>[];
+    if (niveauId != null && niveauId.isNotEmpty) {
+      var curriculumQuery = supabase
+          .from('curriculum')
+          .select(
+            'subject_id, weekly_hours, coefficient, section_id, '
+            'subjects(id, name, code, is_active)',
+          )
+          .eq('school_id', schoolId)
+          .eq('niveau_id', niveauId)
+          .eq('is_active', true);
 
-        final data = await offeringsQuery;
+      if (sectionId != null && sectionId.isNotEmpty) {
+        curriculumQuery = curriculumQuery.or(
+          'section_id.eq.$sectionId,section_id.is.null',
+        );
+      } else {
+        curriculumQuery = curriculumQuery.isFilter('section_id', null);
+      }
 
-        return (data as List).map((e) {
-          final subjectId = e['subject_id']?.toString() ?? '';
-          final weeklyHours = weeklyHoursMap[subjectId] ?? 0;
-          
-          return SubjectOfferingInfo(
-            id: e['id']?.toString() ?? '',
-            subjectName: e['subjects']?['name']?.toString() ?? 'N/A',
-            subjectCode: e['subjects']?['code']?.toString(),
-            teacherName: e['users']?['full_name']?.toString(),
-            weeklyCiHours: weeklyHours, // From curriculum
-            weeklyTpHours: 0, // Not used anymore, all in weeklyCiHours
-          );
-        }).toList();
-      } catch (e) {
-        // Fallback: fetch without nested relations and join manually
-        debugPrint('classSubjectOfferingsProvider error: $e - using fallback');
-        try {
-          // Get class info
-          final classData = await supabase
-              .from('classes')
-              .select('id, niveau_id, section_id')
-              .eq('id', classId)
-              .single();
-          
-          final niveauId = classData['niveau_id'];
-          final sectionId = classData['section_id'];
+      curriculumRows.addAll(
+        List<Map<String, dynamic>>.from(await curriculumQuery as List),
+      );
+    }
 
-          // Get curriculum for weekly_hours
-          var curriculumQuery = supabase
-              .from('curriculum')
-              .select('subject_id, weekly_hours')
-              .eq('niveau_id', niveauId);
-          
-          if (sectionId != null) {
-            curriculumQuery = curriculumQuery.eq('section_id', sectionId);
-          } else {
-            curriculumQuery = curriculumQuery.isFilter('section_id', null);
-          }
-          
-          final curriculumData = await curriculumQuery;
-          
-          final Map<String, double> weeklyHoursMap = {};
-          for (var c in (curriculumData as List)) {
-            weeklyHoursMap[c['subject_id']?.toString() ?? ''] = 
-                (c['weekly_hours'] as num?)?.toDouble() ?? 0;
-          }
-
-          var fallbackOfferingsQuery = supabase
-              .from('subject_offerings')
-              .select('id, subject_id, teacher_id')
-              .eq('class_id', classId)
-              .eq('is_active', true);
-
-          if (semesterId != null) {
-            fallbackOfferingsQuery = fallbackOfferingsQuery.eq('semester_id', semesterId);
-          }
-
-          final offerings = await fallbackOfferingsQuery;
-
-          if ((offerings as List).isEmpty) return [];
-
-          // Fetch subjects separately
-          final subjectIds = offerings
-              .map((o) => o['subject_id'])
-              .where((id) => id != null)
-              .toSet()
-              .toList();
-          final teacherIds = offerings
-              .map((o) => o['teacher_id'])
-              .where((id) => id != null)
-              .toSet()
-              .toList();
-
-          Map<String, dynamic> subjectsMap = {};
-          Map<String, dynamic> teachersMap = {};
-
-          if (subjectIds.isNotEmpty) {
-            final subjects = await supabase
-                .from('subjects')
-                .select('id, name, code')
-                .inFilter('id', subjectIds);
-            for (var s in (subjects as List)) {
-              subjectsMap[s['id']] = s;
-            }
-          }
-
-          if (teacherIds.isNotEmpty) {
-            final teachers = await supabase
-                .from('users')
-                .select('id, full_name')
-                .inFilter('id', teacherIds);
-            for (var t in (teachers as List)) {
-              teachersMap[t['id']] = t;
-            }
-          }
-
-          return offerings.map((o) {
-            final subject = subjectsMap[o['subject_id']];
-            final teacher = teachersMap[o['teacher_id']];
-            final subjectId = o['subject_id']?.toString() ?? '';
-            final weeklyHours = weeklyHoursMap[subjectId] ?? 0;
-            
-            return SubjectOfferingInfo(
-              id: o['id']?.toString() ?? '',
-              subjectName: subject?['name']?.toString() ?? 'N/A',
-              subjectCode: subject?['code']?.toString(),
-              teacherName: teacher?['full_name']?.toString(),
-              weeklyCiHours: weeklyHours, // From curriculum
-              weeklyTpHours: 0, // Not used anymore
-            );
-          }).toList();
-        } catch (e2) {
-          debugPrint('classSubjectOfferingsProvider fallback error: $e2');
-          return [];
+    // 3. Load active teacher assignments for this class to enrich teacher names
+    final Map<String, String> teacherBySubjectId = {};
+    try {
+      final taData = await supabase
+          .from('teacher_assignments')
+          .select('subject_id, users!teacher_id(full_name)')
+          .eq('school_id', schoolId)
+          .eq('class_id', classId)
+          .eq('is_active', true);
+      for (final ta in (taData as List)) {
+        final sId = ta['subject_id']?.toString();
+        final tName = (ta['users'] as Map?)?['full_name']?.toString();
+        if (sId != null && tName != null && tName.isNotEmpty) {
+          teacherBySubjectId[sId] = tName;
         }
       }
+    } catch (_) {}
+
+    // 4. Load existing active subject_offerings for this class & semester
+    var offeringsQuery = supabase
+        .from('subject_offerings')
+        .select(
+          'id, subject_id, teacher_id, weekly_ci_hours, weekly_tp_hours, '
+          'coefficient, subjects(name, code), users(full_name)',
+        )
+        .eq('school_id', schoolId)
+        .eq('class_id', classId)
+        .eq('is_active', true);
+    if (semesterId != null && semesterId.isNotEmpty) {
+      offeringsQuery = offeringsQuery.eq('semester_id', semesterId);
+    }
+    final existingOfferings =
+        List<Map<String, dynamic>>.from(await offeringsQuery as List);
+
+    final bySubjectKey = <String, SubjectOfferingInfo>{};
+    for (final o in existingOfferings) {
+      final subjectId = o['subject_id']?.toString() ?? '';
+      final key = subjectId.isNotEmpty ? subjectId : o['id'].toString();
+      final subj = o['subjects'] as Map?;
+      final teacherName = (o['users'] as Map?)?['full_name']?.toString() ??
+          teacherBySubjectId[subjectId];
+      bySubjectKey[key] = SubjectOfferingInfo(
+        id: o['id']?.toString() ?? '',
+        subjectId: subjectId.isNotEmpty ? subjectId : null,
+        subjectName: subj?['name']?.toString() ?? 'N/A',
+        subjectCode: subj?['code']?.toString(),
+        teacherName: teacherName,
+        weeklyCiHours: (o['weekly_ci_hours'] as num?)?.toDouble() ?? 0,
+        weeklyTpHours: (o['weekly_tp_hours'] as num?)?.toDouble() ?? 0,
+        coefficient: (o['coefficient'] as num?)?.toDouble() ?? 1.0,
+      );
+    }
+
+    // 5. Merge every curriculum subject configured for this class's niveau
+    // Prefer exact section_id entries over common (section_id IS NULL) rows.
+    curriculumRows.sort((a, b) {
+      final aExact = a['section_id']?.toString() == sectionId ? 0 : 1;
+      final bExact = b['section_id']?.toString() == sectionId ? 0 : 1;
+      return aExact.compareTo(bExact);
     });
+    final seenCurrSubjectIds = <String>{};
+    for (final c in curriculumRows) {
+      final subjectId = c['subject_id']?.toString() ?? '';
+      if (subjectId.isEmpty || seenCurrSubjectIds.contains(subjectId)) continue;
+      final subj = c['subjects'] as Map?;
+      if (subj == null || subj['is_active'] == false) continue;
+      seenCurrSubjectIds.add(subjectId);
+
+      final weeklyHours = (c['weekly_hours'] as num?)?.toDouble() ?? 0;
+      final coeff = (c['coefficient'] as num?)?.toDouble() ?? 1.0;
+      final existing = bySubjectKey[subjectId];
+      if (existing != null) {
+        bySubjectKey[subjectId] = SubjectOfferingInfo(
+          id: existing.id,
+          subjectId: subjectId,
+          subjectName: subj['name']?.toString() ?? existing.subjectName,
+          subjectCode: subj['code']?.toString() ?? existing.subjectCode,
+          teacherName: existing.teacherName ?? teacherBySubjectId[subjectId],
+          weeklyCiHours: weeklyHours > 0 ? weeklyHours : existing.weeklyCiHours,
+          weeklyTpHours: existing.weeklyTpHours,
+          coefficient: coeff,
+        );
+      } else {
+        bySubjectKey[subjectId] = SubjectOfferingInfo(
+          id: '',
+          subjectId: subjectId,
+          subjectName: subj['name']?.toString() ?? 'N/A',
+          subjectCode: subj['code']?.toString(),
+          teacherName: teacherBySubjectId[subjectId],
+          weeklyCiHours: weeklyHours,
+          coefficient: coeff,
+        );
+      }
+    }
+
+    final merged = bySubjectKey.values.toList()
+      ..sort(
+        (a, b) =>
+            a.subjectName.toLowerCase().compareTo(b.subjectName.toLowerCase()),
+      );
+    return merged;
+  } catch (e) {
+    debugPrint('classSubjectOfferingsProvider error: $e');
+    return [];
+  }
+});
 
 // Timetable slots for selected class
 // Timetable slots for selected class (with semester filter)
@@ -433,6 +447,13 @@ class ClassTimetableSlotsNotifier
   }
 
   Future<void> load() async {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      state = const AsyncValue.data([]);
+      return;
+    }
+
     final supabase = SupabaseConfig.adminClient;
     final semesterId = ref.read(currentSemesterIdProvider);
     final timetableType = ref.read(timetableTypeFilterProvider);
@@ -449,6 +470,7 @@ class ClassTimetableSlotsNotifier
       var offeringsQuery = supabase
           .from('subject_offerings')
           .select('id, subject_id, teacher_id, subjects(name, code)')
+          .eq('school_id', schoolId)
           .eq('class_id', classId);
 
       if (semesterId != null) {
@@ -494,13 +516,15 @@ class ClassTimetableSlotsNotifier
         offeringSubjectIdMap[o['id'] as String] = (o['subject_id'] as String?) ?? '';
       }
 
-      // Fetch teacher_assignments to resolve teachers (subject_offerings.teacher_id may be NULL)
+      // Fetch teacher_assignments for this class and school to resolve teachers
       final Map<String, String> subjectClassTeacherMap = {};
       final Map<String, String> subjectClassTeacherPhotoMap = {};
       try {
         final teacherAssResp = await supabase
             .from('teacher_assignments')
             .select('subject_id, class_id, users!teacher_id(full_name, photo_url)')
+            .eq('school_id', schoolId)
+            .eq('class_id', classId)
             .eq('is_active', true);
 
         for (final ta in (teacherAssResp as List)) {
@@ -519,6 +543,7 @@ class ClassTimetableSlotsNotifier
           .from('classes')
           .select('id, name')
           .eq('id', classId)
+          .eq('school_id', schoolId)
           .maybeSingle();
 
       final list = slots.map((slot) {
@@ -594,15 +619,29 @@ class ClassTimetableSlotsNotifier
     });
   }
 
-  void updateSlot(String slotId, int dayOfWeek, String startTime, String endTime, String? room) {
+  void updateSlot(
+    String slotId,
+    int dayOfWeek,
+    String startTime,
+    String endTime,
+    String? room, {
+    String? subjectOfferingId,
+    String? subjectName,
+    String? subjectCode,
+    String? teacherName,
+  }) {
     state.whenData((list) {
       state = AsyncValue.data(list.map((s) {
         if (s.id == slotId) {
           return s.copyWith(
+            subjectOfferingId: subjectOfferingId ?? s.subjectOfferingId,
             dayOfWeek: dayOfWeek,
             startTime: startTime,
             endTime: endTime,
             room: room ?? s.room,
+            subjectName: subjectName ?? s.subjectName,
+            subjectCode: subjectCode ?? s.subjectCode,
+            teacherName: teacherName ?? s.teacherName,
           );
         }
         return s;
@@ -614,7 +653,7 @@ class ClassTimetableSlotsNotifier
 final classTimetableSlotsProvider = StateNotifierProvider.family
     .autoDispose<ClassTimetableSlotsNotifier, AsyncValue<List<TimetableSlotAdmin>>, String>(
   (ref, classId) {
-    ref.keepAlive();
+    ref.watch(authTenantProvider);
     // Re-create (and therefore reload) the notifier whenever the effective
     // semester / timetable type / exam period changes, so the grid always
     // matches what the semester dropdown shows (even on first open).
@@ -628,7 +667,7 @@ final classTimetableSlotsProvider = StateNotifierProvider.family
 // Provider to calculate scheduled hours per offering
 final scheduledHoursPerOfferingProvider =
     Provider.family.autoDispose<Map<String, double>, String>((ref, classId) {
-  ref.keepAlive();
+  ref.watch(authTenantProvider);
   final slots = ref.watch(classTimetableSlotsProvider(classId)).value ?? [];
 
       // Group slots by subject_offering_id and calculate total hours
@@ -723,21 +762,31 @@ Color _getSubjectColor(String code) {
 // ===================== MAIN SCREEN =====================
 
 // Search/filter provider for classes
-final classSearchQueryProvider = StateProvider<String>((ref) => '');
-final selectedNiveauFilterProvider = StateProvider<String?>((ref) => null);
+final classSearchQueryProvider = StateProvider<String>((ref) {
+  ref.watch(authTenantProvider);
+  return '';
+});
+final selectedNiveauFilterProvider = StateProvider<String?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+});
 
 // Student search result - returns class IDs of students matching search query
 final studentSearchClassIdsProvider =
-    FutureProvider.family<Set<String>, String>((ref, searchQuery) async {
+    FutureProvider.family.autoDispose<Set<String>, String>((ref, searchQuery) async {
+      final tenant = ref.watch(authTenantProvider);
+      if (!tenant.isAuthenticated || tenant.schoolId == null) return {};
       if (searchQuery.isEmpty || searchQuery.length < 2) return {};
 
       final supabase = SupabaseConfig.client;
       try {
-        // Search students by name and get their active enrollments
+        // Search students by name and get their active enrollments within the school
         final result = await supabase
             .from('users')
-            .select('id, full_name, enrollments!inner(class_id, is_active)')
+            .select('id, full_name, enrollments!inner(class_id, is_active, school_id)')
+            .eq('school_id', tenant.schoolId!)
             .eq('role', 'student')
+            .eq('enrollments.school_id', tenant.schoolId!)
             .eq('enrollments.is_active', true)
             .ilike('full_name', '%$searchQuery%')
             .limit(50);
@@ -761,15 +810,19 @@ final studentSearchClassIdsProvider =
     });
 
 // Student count per class provider
-final classStudentCountProvider = FutureProvider.family<int, String>((
+final classStudentCountProvider = FutureProvider.family.autoDispose<int, String>((
   ref,
   classId,
 ) async {
+  final tenant = ref.watch(authTenantProvider);
+  if (!tenant.isAuthenticated || tenant.schoolId == null) return 0;
+
   final supabase = SupabaseConfig.client;
   try {
     final result = await supabase
         .from('enrollments')
         .select('id')
+        .eq('school_id', tenant.schoolId!)
         .eq('class_id', classId)
         .eq('is_active', true);
     return (result as List).length;
@@ -779,16 +832,26 @@ final classStudentCountProvider = FutureProvider.family<int, String>((
 });
 
 // Timetable search/filter providers
-final timetableSearchQueryProvider = StateProvider<String>((ref) => '');
-final selectedDayFilterProvider = StateProvider<int?>(
-  (ref) => null,
-); // 1-6 for Mon-Sat
-final selectedSubjectFilterProvider = StateProvider<String?>((ref) => null);
+final timetableSearchQueryProvider = StateProvider<String>((ref) {
+  ref.watch(authTenantProvider);
+  return '';
+});
+final selectedDayFilterProvider = StateProvider<int?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+}); // 1-6 for Mon-Sat
+final selectedSubjectFilterProvider = StateProvider<String?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+});
 
 // Selected semester view/target filter for timetable:
 // null = default to current active semester
 // <id> = selected semester
-final selectedSemesterOverrideProvider = StateProvider<String?>((ref) => null);
+final selectedSemesterOverrideProvider = StateProvider<String?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+});
 
 // Effective Semester ID selected for timetable grid and slot actions
 final effectiveSemesterIdProvider = Provider<String?>((ref) {
@@ -870,8 +933,14 @@ final examPeriodsListProvider = Provider<List<ExamPeriodModel>>((ref) {
 });
 
 // Timetable type filter: 'regular' or 'exam' (used by classTimetableSlotsProvider)
-final timetableTypeFilterProvider = StateProvider<String>((ref) => 'regular');
-final selectedExamPeriodFilterProvider = StateProvider<String?>((ref) => null);
+final timetableTypeFilterProvider = StateProvider<String>((ref) {
+  ref.watch(authTenantProvider);
+  return 'regular';
+});
+final selectedExamPeriodFilterProvider = StateProvider<String?>((ref) {
+  ref.watch(authTenantProvider);
+  return null;
+});
 
 // Filtered classes provider
 final filteredClassesProvider = Provider<AsyncValue<List<ClassInfo>>>((ref) {
@@ -1051,6 +1120,18 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthTenantKey>(authTenantProvider, (prev, next) {
+      if (prev != next && mounted) {
+        setState(() {
+          _expandedNiveauId = null;
+          _expandedSectionKey = null;
+          _selectedExamPeriodId = null;
+          _timetableType = 'regular';
+          _searchController.clear();
+          _timetableSearchController.clear();
+        });
+      }
+    });
     final classesAsync = ref.watch(filteredClassesProvider);
     final selectedClass = ref.watch(selectedClassProvider);
 
@@ -1162,24 +1243,6 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
               ),
             ],
           ),
-          const Spacer(),
-          // Right: Suggested subjects button (icon only)
-          if (selectedClass != null)
-            Tooltip(
-              message: 'Matières suggérées',
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
-                  onTap: () => _showSuggestedSubjects(selectedClass),
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.lightbulb_outline, size: 20, color: Color(0xFFF59E0B)),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -3557,6 +3620,42 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       }
     });
 
+    final selectedClass = ref.read(selectedClassProvider);
+    final effSemesterId = ref.read(currentSemesterIdProvider);
+    final classOfferings = selectedClass != null
+        ? (ref
+                .read(
+                  classSubjectOfferingsProvider(
+                    (selectedClass.id, effSemesterId),
+                  ),
+                )
+                .asData
+                ?.value ??
+            <SubjectOfferingInfo>[])
+        : <SubjectOfferingInfo>[];
+
+    final currentFallbackOffering = SubjectOfferingInfo(
+      id: slot.subjectOfferingId,
+      subjectName: slot.subjectName ?? 'Matière actuelle',
+      subjectCode: slot.subjectCode,
+      teacherName: slot.teacherName,
+    );
+
+    final matchedOffering = classOfferings.firstWhereOrNull(
+      (o) =>
+          (o.id.isNotEmpty && o.id == slot.subjectOfferingId) ||
+          (slot.subjectName != null &&
+              o.subjectName.toLowerCase().trim() ==
+                  slot.subjectName!.toLowerCase().trim()),
+    );
+
+    final editableOfferings = <SubjectOfferingInfo>[
+      ...classOfferings,
+      if (matchedOffering == null) currentFallbackOffering,
+    ];
+    SubjectOfferingInfo? selectedOffering =
+        matchedOffering ?? currentFallbackOffering;
+
     showDialog(
       context: context,
       barrierDismissible: true,
@@ -3607,7 +3706,10 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                     children: [
                                       const Text('Modifier le cours', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
                                       const SizedBox(height: 3),
-                                      Text(slot.subjectName ?? 'N/A', style: const TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF))),
+                                      Text(
+                                        selectedOffering?.subjectName ?? slot.subjectName ?? 'N/A',
+                                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -3629,6 +3731,22 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Row(
+                                  children: [
+                                    Container(width: 3, height: 15, decoration: BoxDecoration(color: const Color(0xFF6366F1), borderRadius: BorderRadius.circular(2))),
+                                    const SizedBox(width: 8),
+                                    const Text('DÉTAILS DU COURS', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF4B5563), letterSpacing: 0.8)),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                const Text('MATIÈRE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF9CA3AF), letterSpacing: 0.5)),
+                                const SizedBox(height: 8),
+                                _buildSubjectDropdownField(
+                                  value: selectedOffering,
+                                  items: editableOfferings,
+                                  onChanged: (v) => setDialogState(() => selectedOffering = v),
+                                ),
+                                const SizedBox(height: 20),
                                 Row(
                                   children: [
                                     Container(width: 3, height: 15, decoration: BoxDecoration(color: const Color(0xFF6366F1), borderRadius: BorderRadius.circular(2))),
@@ -3918,6 +4036,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                         selectedStartTime,
                                         selectedEndTime,
                                         roomLabel,
+                                        selectedOffering: selectedOffering,
                                       );
                                     },
                                     style: ElevatedButton.styleFrom(
@@ -4055,8 +4174,8 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     );
   }
 
-  /// Check if a room is already used at the given day/time by another slot.
-  /// Returns a description of the conflict or null if no conflict.
+  /// Check if a room is already used at the given day/time by another slot
+  /// within the active school. Returns a description of the conflict or null.
   Future<String?> _checkRoomConflict({
     required String roomLabel,
     required int dayOfWeek,
@@ -4065,15 +4184,21 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     String? excludeSlotId,
   }) async {
     try {
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) return null;
+
       final dayEnum = _dayToEnum(dayOfWeek);
-      // Query all timetable slots for the same room + day that overlap
-      var query = SupabaseConfig.client
+      // Query timetable slots for the same room + day scoped strictly to this school
+      final results = await SupabaseConfig.adminClient
           .from('timetable_slots')
-          .select('id, start_time, end_time, room, subject_offering_id, subject_offerings(subjects(name), classes(name))')
+          .select(
+            'id, start_time, end_time, room, subject_offering_id, '
+            'subject_offerings!inner(school_id, subjects(name), classes(name))',
+          )
+          .eq('subject_offerings.school_id', schoolId)
           .eq('room', roomLabel)
           .eq('day_of_week', dayEnum);
 
-      final results = await query;
       for (final row in (results as List)) {
         if (excludeSlotId != null && row['id'] == excludeSlotId) continue;
         final existStart = (row['start_time'] as String).substring(0, 5);
@@ -4097,8 +4222,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     int dayOfWeek,
     String startTime,
     String endTime,
-    String? room,
-  ) async {
+    String? room, {
+    SubjectOfferingInfo? selectedOffering,
+  }) async {
     final selectedClass = ref.read(selectedClassProvider);
     TimetableSlotAdmin? existingSlot;
     if (selectedClass != null) {
@@ -4126,29 +4252,64 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       }
     }
 
-    if (selectedClass != null) {
-      ref.read(classTimetableSlotsProvider(selectedClass.id).notifier).updateSlot(
-        slotId,
-        dayOfWeek,
-        startTime,
-        endTime,
-        room,
-      );
-    }
-    final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length) ? _dayLabels[dayOfWeek - 1] : '';
-    final subject = existingSlot?.subjectName ?? 'Cours';
-    final details = '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
-    if (mounted) {
-      FeedbackPill.showSuccess(context, 'Cours "$subject" ($details) modifié');
-    }
-
     try {
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non identifié.');
+      }
+      final ownedSlot = await SupabaseConfig.adminClient
+          .from('timetable_slots')
+          .select('id, subject_offerings!inner(school_id)')
+          .eq('id', slotId)
+          .eq('subject_offerings.school_id', schoolId)
+          .maybeSingle();
+      if (ownedSlot == null) {
+        throw Exception('Créneau introuvable pour cet établissement.');
+      }
+
+      String? resolvedOfferingId;
+      if (selectedOffering != null && selectedClass != null) {
+        resolvedOfferingId = await _ensureSubjectOfferingId(
+          selectedOffering,
+          selectedClass.id,
+        );
+      } else if (selectedOffering != null && selectedOffering.id.isNotEmpty) {
+        resolvedOfferingId = selectedOffering.id;
+      }
+
+      if (selectedClass != null) {
+        ref.read(classTimetableSlotsProvider(selectedClass.id).notifier).updateSlot(
+          slotId,
+          dayOfWeek,
+          startTime,
+          endTime,
+          room,
+          subjectOfferingId: resolvedOfferingId,
+          subjectName: selectedOffering?.subjectName,
+          subjectCode: selectedOffering?.subjectCode,
+          teacherName: selectedOffering?.teacherName,
+        );
+      }
+
       await SupabaseConfig.adminClient.from('timetable_slots').update({
+        if (resolvedOfferingId != null && resolvedOfferingId.isNotEmpty)
+          'subject_offering_id': resolvedOfferingId,
         'day_of_week': _dayToEnum(dayOfWeek),
         'start_time': startTime,
         'end_time': endTime,
         'room': room,
       }).eq('id', slotId);
+
+      if (selectedClass != null) {
+        ref.invalidate(classTimetableSlotsProvider(selectedClass.id));
+      }
+
+      final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length) ? _dayLabels[dayOfWeek - 1] : '';
+      final subject = selectedOffering?.subjectName ?? existingSlot?.subjectName ?? 'Cours';
+      final details = '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
+      if (mounted) {
+        FeedbackPill.showSuccess(context, 'Cours "$subject" ($details) modifié');
+      }
     } catch (e) {
       if (selectedClass != null) {
         ref.invalidate(classTimetableSlotsProvider(selectedClass.id));
@@ -4181,7 +4342,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       final slotSnapshot = {
         'id': slot.id,
         'subject_offering_id': slot.subjectOfferingId,
-        'day_of_week': slot.dayOfWeek,
+        'day_of_week': _dayToEnum(slot.dayOfWeek),
         'start_time': slot.startTime,
         'end_time': slot.endTime,
         'room': slot.room,
@@ -4226,6 +4387,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
   void _showDeleteClassesDialog(ClassInfo selectedClass) async {
     List<ClassInfo> allClasses = [];
     try {
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) return;
+
       final cachedClasses = ref.read(classesListProvider).asData?.value;
       List<ClassInfo> sourceClasses = [];
       if (cachedClasses != null && cachedClasses.isNotEmpty) {
@@ -4234,6 +4398,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         final data = await SupabaseConfig.adminClient
             .from('classes')
             .select('id, name, niveau_id, niveaux(name, code, cycle, has_sections), sections(code)')
+            .eq('school_id', schoolId)
             .order('name');
         sourceClasses = (data as List).map((e) => ClassInfo.fromJson(e)).toList();
       }
@@ -4255,6 +4420,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       final offerings = await SupabaseConfig.adminClient
           .from('subject_offerings')
           .select('id, class_id')
+          .eq('school_id', schoolId)
           .inFilter('class_id', classIds);
 
       final offeringIds = (offerings as List).map((o) => o['id'].toString()).toList();
@@ -4719,7 +4885,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Aucune matière configurée pour cette classe. Configurez d\'abord les offres de matières.',
+            'Aucune matière affectée au niveau de cette classe. Configurez d\'abord le programme dans Matières.',
           ),
           backgroundColor: AppColors.warning,
         ),
@@ -4846,26 +5012,9 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                 // MATIÈRE – full width
                                 const Text('MATIÈRE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF9CA3AF), letterSpacing: 0.5)),
                                 const SizedBox(height: 8),
-                                DropdownButtonFormField<SubjectOfferingInfo>(
+                                _buildSubjectDropdownField(
                                   value: selectedOffering,
-                                  isExpanded: true,
-                                  menuMaxHeight: 300,
-                                  borderRadius: BorderRadius.circular(12),
-                                  icon: const Icon(Icons.keyboard_arrow_down, color: Color(0xFF9CA3AF), size: 20),
-                                  decoration: InputDecoration(
-                                    hintText: 'Sélectionner la matière',
-                                    hintStyle: const TextStyle(color: Color(0xFFBCC3CE), fontSize: 13),
-                                    prefixIcon: const Icon(Icons.book_outlined, size: 18, color: Color(0xFF9CA3AF)),
-                                    filled: true, fillColor: const Color(0xFFF8F9FB),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-                                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE8EAF0))),
-                                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                                  ),
-                                  items: offerings.map((o) => DropdownMenuItem<SubjectOfferingInfo>(
-                                    value: o,
-                                    child: Text('${o.subjectCode ?? ''} - ${o.subjectName}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF1F2937))),
-                                  )).toList(),
+                                  items: offerings,
                                   onChanged: (v) => setDialogState(() => selectedOffering = v),
                                 ),
                                 const SizedBox(height: 24),
@@ -5150,12 +5299,11 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                       if (!ctx.mounted) return;
                                       Navigator.pop(ctx);
                                       await _createSlot(
-                                        selectedOffering!.id,
+                                        selectedOffering!,
                                         dayIndex,
                                         selectedStartTime,
                                         selectedEndTime,
                                         roomLabel,
-                                        subjectName: selectedOffering!.subjectName,
                                       );
                                     },
                                     style: ElevatedButton.styleFrom(
@@ -5267,13 +5415,12 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
   }
 
   Future<void> _createSlot(
-    String subjectOfferingId,
+    SubjectOfferingInfo offering,
     int dayOfWeek,
     String startTime,
     String endTime,
-    String? room, {
-    String? subjectName,
-  }) async {
+    String? room,
+  ) async {
     final selectedClass = ref.read(selectedClassProvider);
     if (selectedClass != null) {
       final currentSlots = ref.read(filteredTimetableSlotsProvider(selectedClass.id)).asData?.value ?? [];
@@ -5299,8 +5446,11 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     }
 
     try {
+      final resolvedOfferingId = selectedClass != null
+          ? await _ensureSubjectOfferingId(offering, selectedClass.id)
+          : offering.id;
       final data = <String, dynamic>{
-        'subject_offering_id': subjectOfferingId,
+        'subject_offering_id': resolvedOfferingId,
         'day_of_week': _dayToEnum(dayOfWeek),
         'start_time': startTime,
         'end_time': endTime,
@@ -5311,10 +5461,14 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         data['exam_period_id'] = _selectedExamPeriodId;
       }
       await SupabaseConfig.adminClient.from('timetable_slots').insert(data);
-      ref.invalidate(classTimetableSlotsProvider);
+      if (selectedClass != null) {
+        ref.invalidate(classTimetableSlotsProvider(selectedClass.id));
+      } else {
+        ref.invalidate(classTimetableSlotsProvider);
+      }
       if (mounted) {
         final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length) ? _dayLabels[dayOfWeek - 1] : '';
-        final sName = subjectName ?? 'Cours';
+        final sName = offering.subjectName;
         final details = '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
         FeedbackPill.showSuccess(
           context,
@@ -5330,473 +5484,146 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     }
   }
 
-  void _showSuggestedSubjects(ClassInfo selectedClass) {
-    // Get suggested subjects based on niveau (grade level code)
-    List<SubjectCoefficient> suggested = [];
-    final code = selectedClass.gradeLevelCode?.toUpperCase() ?? '';
+  /// Resolves an existing active `subject_offerings.id` or creates/reactivates
+  /// one for `(schoolId, classId, semesterId, subjectId)` from the class niveau's
+  /// curriculum so slots can be scheduled directly without a manual import step.
+  Future<String> _ensureSubjectOfferingId(
+    SubjectOfferingInfo offering,
+    String classId,
+  ) async {
+    if (offering.id.isNotEmpty) return offering.id;
 
-    if (code.contains('7') || code.contains('8') || code.contains('9')) {
-      suggested = TunisianCoefficientTables.collegeSubjects;
-    } else if (code.contains('1') &&
-        (code.contains('S') || code.contains('L'))) {
-      suggested = TunisianCoefficientTables.lycee1Subjects;
-    } else if (code.contains('2')) {
-      if (code.contains('M') || code.contains('MATH')) {
-        suggested = TunisianCoefficientTables.lycee2MathSubjects;
-      } else if (code.contains('SC') || code.contains('EXP')) {
-        suggested = TunisianCoefficientTables.lycee2SciencesSubjects;
-      } else if (code.contains('T') || code.contains('TECH')) {
-        suggested = TunisianCoefficientTables.lycee2TechSubjects;
-      } else if (code.contains('E') || code.contains('ECO')) {
-        suggested = TunisianCoefficientTables.lycee2EcoSubjects;
-      } else if (code.contains('L') || code.contains('LET')) {
-        suggested = TunisianCoefficientTables.lycee2LettresSubjects;
-      } else {
-        suggested = TunisianCoefficientTables.lycee1Subjects;
-      }
-    } else {
-      suggested = TunisianCoefficientTables.collegeSubjects;
+    final subjectId = offering.subjectId;
+    if (subjectId == null || subjectId.isEmpty) {
+      throw Exception('Identifiant de matière manquant.');
     }
 
-    showGeneralDialog(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 110),
-      transitionBuilder: (ctx, a1, a2, child) {
-        final curve = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16 * a1.value, sigmaY: 16 * a1.value),
-          child: FadeTransition(
-            opacity: curve,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
-              child: child,
-            ),
-          ),
-        );
-      },
-      pageBuilder: (ctx, _, __) {
-        return Center(
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              width: 480,
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.10), blurRadius: 48, offset: const Offset(0, 16)),
-                  BoxShadow(color: const Color(0xFF6366F1).withOpacity(0.08), blurRadius: 80, offset: const Offset(0, -8)),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // ══ HEADER ══
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(28, 24, 20, 20),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20)),
-                        border: Border(bottom: BorderSide(color: Color(0xFFF0F0F5))),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Matières suggérées', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
-                                const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEEF2FF),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        selectedClass.gradeLevelCode ?? 'N/A',
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF6366F1)),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${suggested.length} matière${suggested.length > 1 ? 's' : ''}',
-                                      style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => Navigator.pop(ctx),
-                            child: Container(
-                              width: 32, height: 32,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF3F4F6),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.close, size: 16, color: Color(0xFFB0B8C8)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // ══ SUBJECT LIST ══
-                    Flexible(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                        itemCount: suggested.length,
-                        itemBuilder: (context, index) {
-                          final subject = suggested[index];
-                          final color = _getSubjectColor(subject.subjectCode);
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFF3F4F6), width: 1.5),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.015),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 40, height: 40,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: color.withOpacity(0.12),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    subject.subjectCode,
-                                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        subject.subjectName,
-                                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF1F2937)),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFF3F4F6),
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              'Coef: ${subject.coefficient}',
-                                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF6B7280)),
-                                            ),
-                                          ),
-                                          if (subject.hasPractical) ...[
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFDEF7EC),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: const Text('TP', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF03543F))),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    // ══ FOOTER ══
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        border: Border(top: BorderSide(color: Color(0xFFF0F0F5))),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 44,
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Color(0xFFE8EAF0)),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Fermer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: SizedBox(
-                              height: 44,
-                              child: ElevatedButton.icon(
-                                onPressed: () async {
-                                  Navigator.pop(ctx);
-                                  await _createSubjectOfferingsForClass(selectedClass, suggested);
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF6366F1),
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  shadowColor: const Color(0xFF6366F1).withOpacity(0.3),
-                                ),
-                                icon: const Icon(Icons.add_circle_outline, size: 17),
-                                label: const Text('Créer toutes les matières', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) {
+      throw Exception('Établissement non identifié.');
+    }
 
-  Future<void> _createSubjectOfferingsForClass(
-    ClassInfo selectedClass,
-    List<SubjectCoefficient> suggested,
-  ) async {
-    try {
-      // Show loading
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                IosLoader.small(color: Colors.white),
-                SizedBox(width: 12),
-                Text('Création des matières en cours...'),
-              ],
-            ),
-            duration: Duration(seconds: 30),
-          ),
-        );
-      }
-
-      // Get user's school_id and current semester
-      final user = SupabaseConfig.client.auth.currentUser;
-      if (user == null) throw Exception('Non connecté');
-
-      final profile = await SupabaseConfig.client
-          .from('users')
-          .select('school_id')
-          .eq('id', user.id)
-          .single();
-      final schoolId = profile['school_id'];
-
-      // Get current academic year - first try is_current=true, then fallback to most recent
-      var years = await SupabaseConfig.client
-          .from('academic_years')
+    final currentSemId = ref.read(currentSemesterIdProvider);
+    var semesterId = currentSemId;
+    if (semesterId == null || semesterId.isEmpty) {
+      final semRow = await SupabaseConfig.adminClient
+          .from('semesters')
           .select('id')
           .eq('school_id', schoolId)
-          .eq('is_current', true)
-          .limit(1);
-
-      if ((years as List).isEmpty) {
-        // Fallback: get the most recent academic year by start_date
-        years = await SupabaseConfig.client
-            .from('academic_years')
-            .select('id')
-            .eq('school_id', schoolId)
-            .order('start_date', ascending: false)
-            .limit(1);
-      }
-
-      if ((years as List).isEmpty) {
-        throw Exception(
-          'Aucune année académique trouvée. Veuillez créer une année académique.',
-        );
-      }
-      final yearId = years[0]['id'];
-
-      // Get semesters for this year
-      final semesters = await SupabaseConfig.client
-          .from('semesters')
-          .select('id, number')
-          .eq('academic_year_id', yearId)
-          .order('number');
-
-      if ((semesters as List).isEmpty) {
-        throw Exception('Aucun semestre configuré');
-      }
-
-      // Get existing subjects in the database (by code AND name for matching)
-      final existingSubjects = await SupabaseConfig.client
-          .from('subjects')
-          .select('id, code, name, normalized_name')
-          .eq('school_id', schoolId);
-
-      final subjectsByCode = <String, String>{};
-      final subjectsByNormalizedName = <String, String>{};
-      for (final s in (existingSubjects as List)) {
-        subjectsByCode[s['code'].toString().toUpperCase()] = s['id'];
-        // Also index by normalized name (lowercase, trimmed)
-        final normalizedName =
-            (s['normalized_name'] ??
-                s['name']?.toString().toLowerCase().trim()) ??
-            '';
-        if (normalizedName.isNotEmpty) {
-          subjectsByNormalizedName[normalizedName] = s['id'];
-        }
-      }
-
-      // Create missing subjects (check both code and normalized name)
-      final subjectsToCreate = <Map<String, dynamic>>[];
-      for (final s in suggested) {
-        final codeUpper = s.subjectCode.toUpperCase();
-        final normalizedName = s.subjectName.toLowerCase().trim();
-
-        // Skip if we already have this subject by code or name
-        if (subjectsByCode.containsKey(codeUpper)) continue;
-        if (subjectsByNormalizedName.containsKey(normalizedName)) {
-          // Map the code to the existing subject ID
-          subjectsByCode[codeUpper] = subjectsByNormalizedName[normalizedName]!;
-          continue;
-        }
-
-        subjectsToCreate.add({
-          'school_id': schoolId,
-          'code': s.subjectCode,
-          'name': s.subjectName,
-          'name_ar': s.subjectName,
-          'is_active': true,
-        });
-      }
-
-      if (subjectsToCreate.isNotEmpty) {
-        try {
-          final created = await SupabaseConfig.client
-              .from('subjects')
-              .insert(subjectsToCreate)
-              .select('id, code');
-          for (final s in (created as List)) {
-            subjectsByCode[s['code'].toString().toUpperCase()] = s['id'];
-          }
-        } catch (e) {
-          // If insert fails due to duplicates, re-fetch subjects
-          debugPrint('Subject insert failed (likely duplicates): $e');
-          final refreshedSubjects = await SupabaseConfig.client
-              .from('subjects')
-              .select('id, code')
-              .eq('school_id', schoolId);
-          for (final s in (refreshedSubjects as List)) {
-            subjectsByCode[s['code'].toString().toUpperCase()] = s['id'];
-          }
-        }
-      }
-
-      // Get existing offerings for this class
-      final existingOfferings = await SupabaseConfig.client
-          .from('subject_offerings')
-          .select('semester_id, subject_id')
-          .eq('class_id', selectedClass.id);
-
-      final existingKeys = <String>{};
-      for (final o in (existingOfferings as List)) {
-        existingKeys.add('${o['semester_id']}_${o['subject_id']}');
-      }
-
-      // Create subject_offerings for each semester
-      int totalCreated = 0;
-      for (final semester in semesters) {
-        final offeringsToCreate = <Map<String, dynamic>>[];
-
-        for (final s in suggested) {
-          final subjectId = subjectsByCode[s.subjectCode.toUpperCase()];
-          if (subjectId != null) {
-            // Skip if already exists
-            final key = '${semester['id']}_$subjectId';
-            if (existingKeys.contains(key)) continue;
-
-            offeringsToCreate.add({
-              'semester_id': semester['id'],
-              'class_id': selectedClass.id,
-              'subject_id': subjectId,
-              'coefficient': s.coefficient,
-              'total_hours': 28,
-              'weekly_ci_hours': s.hasPractical ? 1.5 : 2.0,
-              'weekly_tp_hours': s.hasPractical ? 0.5 : 0.0,
-              'weeks': 14,
-              'is_active': true,
-            });
-          }
-        }
-
-        if (offeringsToCreate.isNotEmpty) {
-          await SupabaseConfig.client
-              .from('subject_offerings')
-              .insert(offeringsToCreate);
-          totalCreated += offeringsToCreate.length;
-        }
-      }
-
-      // Clear snackbar and show success
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '$totalCreated offres de matières créées pour ${semesters.length} semestre(s)',
-            ),
-            backgroundColor: AppColors.success,
-          ),
-        );
-      }
-
-      // Refresh the offerings list
-      final semesterId = ref.read(currentSemesterIdProvider);
-      ref.invalidate(
-        classSubjectOfferingsProvider((selectedClass.id, semesterId)),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-        );
-      }
+          .order('is_current', ascending: false)
+          .order('number', ascending: true)
+          .limit(1)
+          .maybeSingle();
+      semesterId = semRow?['id']?.toString();
     }
+    if (semesterId == null || semesterId.isEmpty) {
+      throw Exception('Aucune période académique configurée.');
+    }
+
+    final existing = await SupabaseConfig.adminClient
+        .from('subject_offerings')
+        .select('id, is_active')
+        .eq('school_id', schoolId)
+        .eq('class_id', classId)
+        .eq('semester_id', semesterId)
+        .eq('subject_id', subjectId)
+        .maybeSingle();
+
+    if (existing != null) {
+      final existingId = existing['id'].toString();
+      if (existing['is_active'] != true) {
+        await SupabaseConfig.adminClient
+            .from('subject_offerings')
+            .update({'is_active': true})
+            .eq('id', existingId)
+            .eq('school_id', schoolId);
+      }
+      ref.invalidate(classSubjectOfferingsProvider((classId, currentSemId)));
+      return existingId;
+    }
+
+    final created = await SupabaseConfig.adminClient
+        .from('subject_offerings')
+        .insert({
+          'school_id': schoolId,
+          'semester_id': semesterId,
+          'class_id': classId,
+          'subject_id': subjectId,
+          'coefficient': offering.coefficient,
+          'weekly_ci_hours': offering.weeklyCiHours,
+          'weekly_tp_hours': 0,
+          'total_hours': (offering.weeklyCiHours * 14).round(),
+          'weeks': 14,
+          'is_active': true,
+        })
+        .select('id')
+        .single();
+
+    ref.invalidate(classSubjectOfferingsProvider((classId, currentSemId)));
+    return created['id'].toString();
+  }
+
+  Widget _buildSubjectDropdownField({
+    required SubjectOfferingInfo? value,
+    required List<SubjectOfferingInfo> items,
+    required ValueChanged<SubjectOfferingInfo?> onChanged,
+  }) {
+    final matchingValue = value == null
+        ? null
+        : items.firstWhereOrNull((o) => o == value);
+    return DropdownButtonFormField<SubjectOfferingInfo>(
+      value: matchingValue,
+      isExpanded: true,
+      menuMaxHeight: 300,
+      borderRadius: BorderRadius.circular(12),
+      icon: const Icon(
+        Icons.keyboard_arrow_down,
+        color: Color(0xFF9CA3AF),
+        size: 20,
+      ),
+      decoration: InputDecoration(
+        hintText: 'Sélectionner la matière',
+        hintStyle: const TextStyle(color: Color(0xFFBCC3CE), fontSize: 13),
+        prefixIcon: const Icon(
+          Icons.book_outlined,
+          size: 18,
+          color: Color(0xFF9CA3AF),
+        ),
+        filled: true,
+        fillColor: const Color(0xFFF8F9FB),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE8EAF0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+      ),
+      items: items
+          .map(
+            (o) => DropdownMenuItem<SubjectOfferingInfo>(
+              value: o,
+              child: Text(
+                (o.subjectCode != null && o.subjectCode!.isNotEmpty)
+                    ? '${o.subjectCode} - ${o.subjectName}'
+                    : o.subjectName,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: Color(0xFF1F2937)),
+              ),
+            ),
+          )
+          .toList(),
+      onChanged: onChanged,
+    );
   }
 
   void _showBulkUploadDialog(
@@ -5852,10 +5679,11 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
 
         allSubjects = List<Map<String, dynamic>>.from(subData);
 
-        // Fetch all rooms
+        // Fetch all rooms for the current school
         final roomData = await SupabaseConfig.client
             .from('rooms')
             .select('id, name, room_type')
+            .eq('school_id', profile['school_id'])
             .order('name');
 
         allRooms = List<Map<String, dynamic>>.from(roomData);
@@ -6004,12 +5832,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                           csv.writeln('FRANCAIS,2,08:00,09:30,Salle 2');
                                           csv.writeln('PHYS,3,10:00,11:30,Labo 5');
                                           final bytes = utf8.encode(csv.toString());
-                                          final blob = [bytes];
-                                          final url = html.Url.createObjectUrlFromBlob(html.Blob(blob, 'text/csv'));
-                                          html.AnchorElement(href: url)
-                                            ..setAttribute('download', 'emploi_modele.csv')
-                                            ..click();
-                                          html.Url.revokeObjectUrl(url);
+                                          downloadBytesAsFile(bytes, 'emploi_modele.csv', 'text/csv');
                                           if (mounted) {
                                             ScaffoldMessenger.of(context).showSnackBar(
                                               const SnackBar(content: Text('Modèle CSV téléchargé'), backgroundColor: AppColors.success),
@@ -6368,12 +6191,18 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
           .toSet()
           .toList();
 
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non identifié');
+      }
+
       // Create subject_offerings for missing subjects
       if (subjectCodesToCreate.isNotEmpty) {
-        // Find subject IDs by code or name
+        // Find subject IDs by code or name within the current school only
         final subjectsData = await SupabaseConfig.client
             .from('subjects')
-            .select('id, code, name');
+            .select('id, code, name')
+            .eq('school_id', schoolId);
 
         final subjectsMap = <String, Map<String, dynamic>>{};
         for (final s in (subjectsData as List)) {
@@ -6389,6 +6218,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
           final subject = subjectsMap[code.toUpperCase()];
           if (subject != null) {
             offeringsToInsert.add({
+              'school_id': schoolId,
               'semester_id': semesterId,
               'class_id': classId,
               'subject_id': subject['id'],
@@ -6415,6 +6245,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         final newOfferings = await SupabaseConfig.client
             .from('subject_offerings')
             .select('id, subjects(code, name)')
+            .eq('school_id', schoolId)
             .eq('class_id', classId)
             .eq('semester_id', semesterId);
 
@@ -6446,6 +6277,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       final allOfferingsForClassSem = await SupabaseConfig.client
           .from('subject_offerings')
           .select('id')
+          .eq('school_id', schoolId)
           .eq('class_id', classId)
           .eq('semester_id', semesterId);
 

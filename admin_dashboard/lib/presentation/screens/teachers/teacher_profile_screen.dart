@@ -17,6 +17,7 @@ import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/admin_sort_dropdown.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/feedback_pill.dart';
 import '../../widgets/modern_animated_switch.dart';
@@ -116,17 +117,30 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     _hireDate = '-';
 
     final supabase = SupabaseConfig.adminClient;
+    final activeSchoolId = ref.read(authTenantProvider).schoolId;
+    if (activeSchoolId == null || activeSchoolId.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+
     try {
       _user = await supabase
           .from('users')
           .select('id, full_name, email, phone, photo_url, role, is_active, visible_in_student_app, created_at, gender, nationality, school_id')
           .eq('id', widget.teacherId)
+          .eq('school_id', activeSchoolId)
           .maybeSingle();
+
+      if (_user == null) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
 
       final raw = await supabase
           .from('teacher_assignments')
           .select('id, subject_id, class_id, niveau_id, subjects(name, code), niveaux(id, name, code), classes(id, name, room, capacity, niveau_id, section_id, niveaux(name, code), sections:section_id(name, code))')
           .eq('teacher_id', widget.teacherId)
+          .eq('school_id', activeSchoolId)
           .eq('is_active', true);
       _assignments = List<Map<String, dynamic>>.from(raw as List);
 
@@ -138,7 +152,11 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           .toList();
       for (final cId in classIds) {
         try {
-          final countResp = await supabase.from('enrollments').select('id').eq('class_id', cId!);
+          final countResp = await supabase
+              .from('enrollments')
+              .select('id')
+              .eq('class_id', cId!)
+              .eq('school_id', activeSchoolId);
           final classRow = _assignments.firstWhere((a) => a['class_id'] == cId, orElse: () => {});
           final cls = classRow['classes'] as Map<String, dynamic>?;
           final assignmentNiveau = classRow['niveaux'] as Map<String, dynamic>?;
@@ -162,7 +180,8 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
         final directOfferings = await supabase
             .from('subject_offerings')
             .select('id')
-            .eq('teacher_id', widget.teacherId);
+            .eq('teacher_id', widget.teacherId)
+            .eq('school_id', activeSchoolId);
         for (final o in (directOfferings as List)) {
           final oid = o['id']?.toString();
           if (oid != null) offeringIds.add(oid);
@@ -177,6 +196,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           final classOfferings = await supabase
               .from('subject_offerings')
               .select('id, subject_id, class_id')
+              .eq('school_id', activeSchoolId)
               .inFilter('class_id', classIds.cast<String>());
           for (final o in (classOfferings as List)) {
             final key = '${o['subject_id']}_${o['class_id']}';
@@ -194,6 +214,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           final slotsResp = await supabase
               .from('timetable_slots')
               .select('*, subject_offerings(subject_id, class_id, subjects(name, code), classes(name))')
+              .eq('school_id', activeSchoolId)
               .inFilter('subject_offering_id', offeringIds.toList())
               .order('start_time');
           for (final s in (slotsResp as List)) {
@@ -207,13 +228,14 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
           }
         }
 
-        // Also match by teacher_name if any slot references teacher name directly
+        // Also match by teacher_name ONLY within the active school
         final teacherName = (_user?['full_name'] as String?)?.trim() ?? '';
         if (teacherName.isNotEmpty) {
           try {
             final namedSlotsResp = await supabase
                 .from('timetable_slots')
                 .select('*, subject_offerings(subject_id, class_id, subjects(name, code), classes(name))')
+                .eq('school_id', activeSchoolId)
                 .ilike('teacher_name', teacherName)
                 .order('start_time');
             for (final s in (namedSlotsResp as List)) {
@@ -815,10 +837,15 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
   Future<void> _executeToggleActive(bool newActive) async {
     final String fullName = _user?['full_name']?.toString() ?? 'Enseignant';
     try {
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
       await SupabaseConfig.adminClient
           .from('users')
           .update({'is_active': newActive})
-          .eq('id', widget.teacherId);
+          .eq('id', widget.teacherId)
+          .eq('school_id', activeSchoolId);
 
       if (mounted) {
         setState(() {
@@ -837,10 +864,12 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
             title: newActive ? 'Activation professeur' : 'Désactivation professeur',
             description: newActive ? 'Activation de $fullName' : 'Désactivation de $fullName',
             undo: (r) async {
+              if (r.read(authTenantProvider).schoolId != activeSchoolId) return;
               await SupabaseConfig.adminClient
                   .from('users')
                   .update({'is_active': !newActive})
-                  .eq('id', widget.teacherId);
+                  .eq('id', widget.teacherId)
+                  .eq('school_id', activeSchoolId);
               if (mounted) {
                 setState(() {
                   _user = Map<String, dynamic>.from(_user ?? {})..[ 'is_active'] = !newActive;
@@ -849,10 +878,12 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
               r.invalidate(professorsProvider);
             },
             redo: (r) async {
+              if (r.read(authTenantProvider).schoolId != activeSchoolId) return;
               await SupabaseConfig.adminClient
                   .from('users')
                   .update({'is_active': newActive})
-                  .eq('id', widget.teacherId);
+                  .eq('id', widget.teacherId)
+                  .eq('school_id', activeSchoolId);
               if (mounted) {
                 setState(() {
                   _user = Map<String, dynamic>.from(_user ?? {})..[ 'is_active'] = newActive;
@@ -2694,9 +2725,13 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
       final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 512, maxHeight: 512, imageQuality: 85);
       if (picked == null) return;
 
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
       final bytes = await picked.readAsBytes();
       final ext = picked.name.split('.').last.toLowerCase();
-      final path = 'avatars/${widget.teacherId}.$ext';
+      final path = 'avatars/$activeSchoolId/${widget.teacherId}.$ext';
 
       await SupabaseConfig.adminClient.storage.from('avatars').uploadBinary(
         path, bytes,
@@ -2704,7 +2739,11 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
       );
       final url = SupabaseConfig.adminClient.storage.from('avatars').getPublicUrl(path);
 
-      await SupabaseConfig.adminClient.from('users').update({'photo_url': url}).eq('id', widget.teacherId);
+      await SupabaseConfig.adminClient
+          .from('users')
+          .update({'photo_url': url})
+          .eq('id', widget.teacherId)
+          .eq('school_id', activeSchoolId);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2751,10 +2790,16 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
     List<Map<String, dynamic>> allSubjects = [];
     String? schoolId;
     try {
+      final activeSchoolId = ref.read(authTenantProvider).schoolId;
+      if (activeSchoolId == null || activeSchoolId.isEmpty) return;
       final schoolResp = await SupabaseConfig.adminClient
-          .from('users').select('school_id').eq('id', widget.teacherId).maybeSingle();
+          .from('users')
+          .select('school_id')
+          .eq('id', widget.teacherId)
+          .eq('school_id', activeSchoolId)
+          .maybeSingle();
       schoolId = schoolResp?['school_id']?.toString();
-      if (schoolId != null) {
+      if (schoolId != null && schoolId == activeSchoolId) {
         final nResp = await SupabaseConfig.adminClient
             .from('niveaux')
             .select('id, name, code, has_sections, cycle, display_order')
@@ -3354,6 +3399,15 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                         setDialogState(() => saving = true);
                                         try {
                                           final supabase = SupabaseConfig.adminClient;
+                                          final candidateSchoolId = schoolId;
+                                          final resolvedSchoolId = (candidateSchoolId != null && candidateSchoolId.isNotEmpty)
+                                              ? candidateSchoolId
+                                              : (_user?['school_id']?.toString() ??
+                                                  ref.read(authTenantProvider).schoolId ??
+                                                  '');
+                                          if (resolvedSchoolId.isEmpty) {
+                                            throw Exception('Établissement introuvable');
+                                          }
 
                                           // 1. Update user profile fields
                                           final updates = <String, dynamic>{};
@@ -3367,7 +3421,11 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                           if (visibleInStudentApp != prevVisible) updates['visible_in_student_app'] = visibleInStudentApp;
 
                                           if (updates.isNotEmpty) {
-                                            await supabase.from('users').update(updates).eq('id', widget.teacherId);
+                                            await supabase
+                                                .from('users')
+                                                .update(updates)
+                                                .eq('id', widget.teacherId)
+                                                .eq('school_id', resolvedSchoolId);
                                             ref.invalidate(professorsProvider);
                                           }
 
@@ -3389,7 +3447,8 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                               await supabase
                                                   .from('teacher_assignments')
                                                   .update({'is_active': false})
-                                                  .eq('id', aId);
+                                                  .eq('id', aId)
+                                                  .eq('school_id', resolvedSchoolId);
                                             }
                                           }
 
@@ -3402,7 +3461,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                                   'subject_id': sId,
                                                   'niveau_id': null,
                                                   'class_id': null,
-                                                  'school_id': schoolId,
+                                                  'school_id': resolvedSchoolId,
                                                   'is_active': true,
                                                 });
                                               }
@@ -3417,7 +3476,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                                       'subject_id': sId,
                                                       'niveau_id': nId,
                                                       'class_id': null,
-                                                      'school_id': schoolId,
+                                                      'school_id': resolvedSchoolId,
                                                       'is_active': true,
                                                     });
                                                   } else {
@@ -3427,7 +3486,7 @@ class _TeacherProfileScreenState extends ConsumerState<TeacherProfileScreen> {
                                                         'subject_id': sId,
                                                         'niveau_id': nId,
                                                         'class_id': cId,
-                                                        'school_id': schoolId,
+                                                        'school_id': resolvedSchoolId,
                                                         'is_active': true,
                                                       });
                                                     }

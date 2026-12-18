@@ -1,7 +1,30 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/config/supabase_config.dart';
 import 'auth_provider.dart';
+
+/// Editable draft entry for manual vacation periods and exam periods.
+typedef SpecialPeriodDraft = ({
+  String? id,
+  DateTime start,
+  DateTime end,
+  String? name,
+});
+
+/// Returns true when date range [aStart, aEnd] overlaps [bStart, bEnd] (inclusive, date-only).
+bool specialPeriodOverlapsRange(
+  DateTime aStart,
+  DateTime aEnd,
+  DateTime bStart,
+  DateTime bEnd,
+) {
+  final a0 = DateTime(aStart.year, aStart.month, aStart.day);
+  final a1 = DateTime(aEnd.year, aEnd.month, aEnd.day);
+  final b0 = DateTime(bStart.year, bStart.month, bStart.day);
+  final b1 = DateTime(bEnd.year, bEnd.month, bEnd.day);
+  return !a0.isAfter(b1) && !a1.isBefore(b0);
+}
 
 class SemesterModel {
   final String id;
@@ -465,6 +488,173 @@ class SemestersState {
 class SemestersNotifier extends AsyncNotifier<SemestersState> {
   bool _isMutating = false;
   bool get isMutating => _isMutating;
+  Completer<void>? _activeMutationCompleter;
+
+  /// Awaits any in-flight save/update on academic periods before logging out.
+  Future<void> waitForPendingMutation() async {
+    final active = _activeMutationCompleter;
+    if (active != null && !active.isCompleted) {
+      await active.future.catchError((_) {});
+    }
+  }
+
+  Future<T> _runMutation<T>(
+    Future<T> Function() action, {
+    String busyMessage =
+        'Une opération est déjà en cours. Veuillez patienter.',
+  }) async {
+    if (_isMutating) {
+      throw Exception(busyMessage);
+    }
+    _isMutating = true;
+    final completer = Completer<void>();
+    _activeMutationCompleter = completer;
+    try {
+      return await action();
+    } finally {
+      _isMutating = false;
+      if (!completer.isCompleted) completer.complete();
+      if (identical(_activeMutationCompleter, completer)) {
+        _activeMutationCompleter = null;
+      }
+    }
+  }
+
+  Future<String> _resolveAuthorizedSchoolId() async {
+    final user = SupabaseConfig.client.auth.currentUser;
+    if (user == null) throw Exception('Non connecté');
+
+    final tenantSchoolId = ref.read(authTenantProvider).schoolId;
+    final admin = SupabaseConfig.adminClient;
+    final profile = await admin
+        .from('users')
+        .select('school_id')
+        .eq('id', user.id)
+        .maybeSingle();
+    final dbSchoolId = profile?['school_id']?.toString();
+    final resolved = (tenantSchoolId != null && tenantSchoolId.isNotEmpty)
+        ? tenantSchoolId
+        : dbSchoolId;
+    if (resolved == null || resolved.isEmpty) {
+      throw Exception('Établissement introuvable pour cet utilisateur.');
+    }
+    if (dbSchoolId != null && dbSchoolId.isNotEmpty && dbSchoolId != resolved) {
+      throw Exception('Conflit de locataire détecté.');
+    }
+    return resolved;
+  }
+
+  /// Synchronizes `vacation_periods` (manual) or `exam_periods` for a school
+  /// and academic year without breaking existing row IDs unless deleted.
+  /// When [scopeStart] and [scopeEnd] are provided, only rows overlapping that
+  /// date window are managed; entries outside the window stay untouched.
+  Future<void> _syncSpecialPeriodTable({
+    required String table,
+    required String schoolId,
+    required String academicYearId,
+    required List<SpecialPeriodDraft> drafts,
+    required String defaultName,
+    String? fixedType,
+    DateTime? scopeStart,
+    DateTime? scopeEnd,
+  }) async {
+    final admin = SupabaseConfig.adminClient;
+
+    // Validate all drafts up front
+    for (var i = 0; i < drafts.length; i++) {
+      final d = drafts[i];
+      final dStart = SemestersState.stripTime(d.start);
+      final dEnd = SemestersState.stripTime(d.end);
+      if (dStart.isAfter(dEnd)) {
+        throw Exception(
+          'La date de début ne peut pas être postérieure à la date de fin (${defaultName.toLowerCase()} #${i + 1}).',
+        );
+      }
+      if (scopeStart != null && scopeEnd != null) {
+        final s0 = SemestersState.stripTime(scopeStart);
+        final s1 = SemestersState.stripTime(scopeEnd);
+        if (dStart.isBefore(s0) || dEnd.isAfter(s1)) {
+          throw Exception(
+            'Chaque ${defaultName.toLowerCase()} de cette période doit rester entre le ${DateFormat('d MMMM yyyy', 'fr_FR').format(s0)} et le ${DateFormat('d MMMM yyyy', 'fr_FR').format(s1)}.',
+          );
+        }
+      }
+    }
+
+    var existingQuery = admin
+        .from(table)
+        .select('id, start_date, end_date, name')
+        .eq('school_id', schoolId)
+        .eq('academic_year_id', academicYearId);
+    if (fixedType != null) {
+      existingQuery = existingQuery.eq('type', fixedType);
+    }
+
+    final existingRaw = List<Map<String, dynamic>>.from(await existingQuery as List);
+    final inScopeRows = existingRaw.where((row) {
+      if (scopeStart == null || scopeEnd == null) return true;
+      final rStart = DateTime.parse(row['start_date'].toString());
+      final rEnd = DateTime.parse(row['end_date'].toString());
+      return specialPeriodOverlapsRange(rStart, rEnd, scopeStart, scopeEnd);
+    }).toList();
+
+    final keptIds = drafts
+        .map((d) => d.id)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet();
+
+    final idsToDelete = inScopeRows
+        .map((r) => r['id']?.toString())
+        .whereType<String>()
+        .where((id) => !keptIds.contains(id))
+        .toList();
+
+    if (idsToDelete.isNotEmpty) {
+      await admin
+          .from(table)
+          .delete()
+          .eq('school_id', schoolId)
+          .inFilter('id', idsToDelete);
+    }
+
+    final toInsert = <Map<String, dynamic>>[];
+    for (final d in drafts) {
+      final startStr =
+          SemestersState.stripTime(d.start).toIso8601String().split('T')[0];
+      final endStr =
+          SemestersState.stripTime(d.end).toIso8601String().split('T')[0];
+      final effectiveName =
+          (d.name != null && d.name!.trim().isNotEmpty)
+              ? d.name!.trim()
+              : defaultName;
+
+      if (d.id != null && d.id!.isNotEmpty) {
+        await admin
+            .from(table)
+            .update({
+              'name': effectiveName,
+              'start_date': startStr,
+              'end_date': endStr,
+            })
+            .eq('id', d.id!)
+            .eq('school_id', schoolId);
+      } else {
+        toInsert.add({
+          'school_id': schoolId,
+          'academic_year_id': academicYearId,
+          'name': effectiveName,
+          'start_date': startStr,
+          'end_date': endStr,
+          if (fixedType != null) 'type': fixedType,
+        });
+      }
+    }
+
+    if (toInsert.isNotEmpty) {
+      await admin.from(table).insert(toInsert);
+    }
+  }
 
   @override
   Future<SemestersState> build() async {
@@ -477,15 +667,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
 
   Future<SemestersState> _load() async {
     final admin = SupabaseConfig.adminClient;
-    final user = SupabaseConfig.client.auth.currentUser;
-    if (user == null) throw Exception('Non connecté');
-
-    final profile = await admin
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'];
+    final schoolId = await _resolveAuthorizedSchoolId();
 
     // Auto-detect and refresh current semester based on today's date BEFORE loading
     await _refreshCurrentSemester(schoolId);
@@ -798,7 +980,8 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
       await admin
           .from('academic_years')
           .update({'is_current': true})
-          .eq('id', current.id);
+          .eq('id', current.id)
+          .eq('school_id', schoolId);
       return current.copyWith(isCurrent: true);
     }
 
@@ -835,24 +1018,15 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
     required List<({DateTime start, DateTime end})> ranges,
     List<({DateTime start, DateTime end})> manualVacations = const [],
     List<({DateTime start, DateTime end})> examPeriods = const [],
-  }) async {
-    if (_isMutating) {
-      throw Exception('Une création de période est déjà en cours. Veuillez patienter.');
-    }
-    _isMutating = true;
-    final previousState = state.asData?.value;
-    state = const AsyncLoading();
-    try {
-      final admin = SupabaseConfig.adminClient;
-      final user = SupabaseConfig.client.auth.currentUser;
-      if (user == null) throw Exception('Non connecté');
-
-      final profile = await admin
-          .from('users')
-          .select('school_id')
-          .eq('id', user.id)
-          .single();
-      final schoolId = profile['school_id'];
+    List<SpecialPeriodDraft>? manualVacationDrafts,
+    List<SpecialPeriodDraft>? examPeriodDrafts,
+  }) =>
+      _runMutation(() async {
+        final previousState = state.asData?.value;
+        state = const AsyncLoading();
+        try {
+          final admin = SupabaseConfig.adminClient;
+          final schoolId = await _resolveAuthorizedSchoolId();
 
       var currentYear = previousState?.selectedAcademicYear ?? previousState?.currentAcademicYear;
       currentYear ??= previousState?.academicYears.where((y) => y.isCurrent).firstOrNull ?? previousState?.academicYears.firstOrNull;
@@ -880,6 +1054,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
           .from('academic_years')
           .select('id, name, start_date, end_date')
           .eq('id', activeYear.id)
+          .eq('school_id', schoolId)
           .single();
       final yearStart = SemestersState.stripTime(DateTime.parse(yearRes['start_date']));
       final yearEnd = SemestersState.stripTime(DateTime.parse(yearRes['end_date']));
@@ -984,41 +1159,35 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
         await admin.from('semesters').insert(rows);
       }
 
-      // Save manual vacations (delete existing manual ones first to avoid duplicates)
-      await admin
-          .from('vacation_periods')
-          .delete()
-          .eq('academic_year_id', activeYear.id)
-          .eq('type', 'manual');
+      final vacationDrafts = manualVacationDrafts ??
+          manualVacations
+              .map<SpecialPeriodDraft>(
+                (v) => (id: null, start: v.start, end: v.end, name: null),
+              )
+              .toList();
+      final examDrafts = examPeriodDrafts ??
+          examPeriods
+              .map<SpecialPeriodDraft>(
+                (e) => (id: null, start: e.start, end: e.end, name: null),
+              )
+              .toList();
 
-      if (manualVacations.isNotEmpty) {
-        final vacationRows = manualVacations.map((v) => {
-          'school_id': schoolId,
-          'academic_year_id': activeYear.id,
-          'name': 'Vacances',
-          'start_date': v.start.toIso8601String().split('T')[0],
-          'end_date': v.end.toIso8601String().split('T')[0],
-          'type': 'manual',
-        }).toList();
-        await admin.from('vacation_periods').insert(vacationRows);
-      }
+      await _syncSpecialPeriodTable(
+        table: 'vacation_periods',
+        schoolId: schoolId,
+        academicYearId: activeYear.id,
+        drafts: vacationDrafts,
+        defaultName: 'Vacances',
+        fixedType: 'manual',
+      );
 
-      // Save exam periods (delete existing ones first to avoid duplicates)
-      await admin
-          .from('exam_periods')
-          .delete()
-          .eq('academic_year_id', activeYear.id);
-
-      if (examPeriods.isNotEmpty) {
-        final examRows = examPeriods.map((e) => {
-          'school_id': schoolId,
-          'academic_year_id': activeYear.id,
-          'name': 'Période d\'examens',
-          'start_date': e.start.toIso8601String().split('T')[0],
-          'end_date': e.end.toIso8601String().split('T')[0],
-        }).toList();
-        await admin.from('exam_periods').insert(examRows);
-      }
+      await _syncSpecialPeriodTable(
+        table: 'exam_periods',
+        schoolId: schoolId,
+        academicYearId: activeYear.id,
+        drafts: examDrafts,
+        defaultName: 'Période d\'examens',
+      );
 
       // Rebuild auto-gap vacations for this academic year from database
       await _rebuildAutoGapVacations(schoolId, activeYear.id);
@@ -1031,10 +1200,8 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
         state = AsyncData(previousState);
       }
       rethrow;
-    } finally {
-      _isMutating = false;
     }
-  }
+  }, busyMessage: 'Une création de période est déjà en cours. Veuillez patienter.');
 
   Future<void> _rebuildAutoGapVacations(
     String schoolId,
@@ -1045,6 +1212,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
         .from('academic_years')
         .select('*')
         .eq('id', yearId)
+        .eq('school_id', schoolId)
         .maybeSingle();
     if (yearRes == null) return;
 
@@ -1056,6 +1224,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
         .from('semesters')
         .select('*')
         .eq('academic_year_id', yearId)
+        .eq('school_id', schoolId)
         .order('start_date', ascending: true);
 
     final sortedSemesters = (semestersData as List)
@@ -1070,6 +1239,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
         .from('vacation_periods')
         .delete()
         .eq('academic_year_id', yearId)
+        .eq('school_id', schoolId)
         .eq('type', 'auto_gap');
 
     if (sortedSemesters.isEmpty) return;
@@ -1139,15 +1309,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
     state = const AsyncLoading();
     try {
       final admin = SupabaseConfig.adminClient;
-      final user = SupabaseConfig.client.auth.currentUser;
-      if (user == null) throw Exception('Non connecté');
-
-      final profile = await admin
-          .from('users')
-          .select('school_id')
-          .eq('id', user.id)
-          .single();
-      final schoolId = profile['school_id'];
+      final schoolId = await _resolveAuthorizedSchoolId();
 
       final sStart = SemestersState.stripTime(startDate);
       final sEnd = SemestersState.stripTime(endDate);
@@ -1161,6 +1323,7 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
           .from('academic_years')
           .select('start_date, end_date')
           .eq('id', academicYearId)
+          .eq('school_id', schoolId)
           .single();
       final yStart = SemestersState.stripTime(DateTime.parse(yearRes['start_date']));
       final yEnd = SemestersState.stripTime(DateTime.parse(yearRes['end_date']));
@@ -1224,109 +1387,240 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
     required int number,
     required DateTime startDate,
     required DateTime endDate,
-  }) async {
-    if (_isMutating) {
-      throw Exception('Une opération est déjà en cours. Veuillez patienter.');
-    }
-    _isMutating = true;
-    try {
-      final admin = SupabaseConfig.adminClient;
-      final user = SupabaseConfig.client.auth.currentUser;
-      if (user == null) throw Exception('Non connecté');
+    List<SpecialPeriodDraft>? manualVacations,
+    List<SpecialPeriodDraft>? examPeriods,
+  }) =>
+      _runMutation(() async {
+        final admin = SupabaseConfig.adminClient;
+        final schoolId = await _resolveAuthorizedSchoolId();
 
-      final semester = await admin
-          .from('semesters')
-          .select('school_id, academic_year_id')
-          .eq('id', id)
-          .single();
-      final schoolId = semester['school_id'];
-      final yearId = semester['academic_year_id'];
+        final semester = await admin
+            .from('semesters')
+            .select('school_id, academic_year_id, start_date, end_date')
+            .eq('id', id)
+            .eq('school_id', schoolId)
+            .single();
+        final yearId = semester['academic_year_id'].toString();
+        final oldStart = SemestersState.stripTime(
+          DateTime.parse(semester['start_date'].toString()),
+        );
+        final oldEnd = SemestersState.stripTime(
+          DateTime.parse(semester['end_date'].toString()),
+        );
 
-      final sStart = SemestersState.stripTime(startDate);
-      final sEnd = SemestersState.stripTime(endDate);
+        final sStart = SemestersState.stripTime(startDate);
+        final sEnd = SemestersState.stripTime(endDate);
 
-      if (!sStart.isBefore(sEnd)) {
-        throw Exception('La date de début doit être strictement antérieure à la date de fin.');
-      }
-
-      // Check academic year bounds
-      final yearRes = await admin
-          .from('academic_years')
-          .select('start_date, end_date')
-          .eq('id', yearId)
-          .single();
-      final yStart = SemestersState.stripTime(DateTime.parse(yearRes['start_date']));
-      final yEnd = SemestersState.stripTime(DateTime.parse(yearRes['end_date']));
-
-      if (sStart.isBefore(yStart) || sEnd.isAfter(yEnd)) {
-        throw Exception('La période doit être comprise dans les limites de l\'année scolaire (du ${DateFormat('d MMMM yyyy', 'fr_FR').format(yStart)} au ${DateFormat('d MMMM yyyy', 'fr_FR').format(yEnd)}).');
-      }
-
-      // Check live database against other semesters
-      final otherSemesters = await admin
-          .from('semesters')
-          .select('id, name, start_date, end_date')
-          .eq('school_id', schoolId)
-          .eq('academic_year_id', yearId)
-          .neq('id', id);
-
-      for (final existing in (otherSemesters as List)) {
-        final existStart = SemestersState.stripTime(DateTime.parse(existing['start_date']));
-        final existEnd = SemestersState.stripTime(DateTime.parse(existing['end_date']));
-        final existName = existing['name'] ?? '';
-
-        if (sStart == existStart && sEnd == existEnd) {
-          throw Exception('Une autre période a déjà exactement ces dates : "$existName".');
+        if (!sStart.isBefore(sEnd)) {
+          throw Exception(
+            'La date de début doit être strictement antérieure à la date de fin.',
+          );
         }
 
-        if (!sStart.isAfter(existEnd) && !sEnd.isBefore(existStart)) {
-          throw Exception('La période chevauche avec la période existante "$existName" (du ${DateFormat('d MMMM yyyy', 'fr_FR').format(existStart)} au ${DateFormat('d MMMM yyyy', 'fr_FR').format(existEnd)}).');
+        // Check academic year bounds
+        final yearRes = await admin
+            .from('academic_years')
+            .select('start_date, end_date')
+            .eq('id', yearId)
+            .eq('school_id', schoolId)
+            .single();
+        final yStart =
+            SemestersState.stripTime(DateTime.parse(yearRes['start_date']));
+        final yEnd =
+            SemestersState.stripTime(DateTime.parse(yearRes['end_date']));
+
+        if (sStart.isBefore(yStart) || sEnd.isAfter(yEnd)) {
+          throw Exception(
+            'La période doit être comprise dans les limites de l\'année scolaire (du ${DateFormat('d MMMM yyyy', 'fr_FR').format(yStart)} au ${DateFormat('d MMMM yyyy', 'fr_FR').format(yEnd)}).',
+          );
         }
 
-        if ((existName as String).trim().toLowerCase() == name.trim().toLowerCase()) {
-          throw Exception('Une autre période avec le nom "$name" existe déjà pour cette année scolaire.');
-        }
-      }
+        // Check live database against other semesters
+        final otherSemesters = await admin
+            .from('semesters')
+            .select('id, name, start_date, end_date')
+            .eq('school_id', schoolId)
+            .eq('academic_year_id', yearId)
+            .neq('id', id);
 
-      final previous = state.value;
-      state.whenData((s) {
-        final updated = s.semesters.map((sem) {
-          if (sem.id == id) {
-            return sem.copyWith(
-              name: name.trim(),
-              number: number,
-              startDate: startDate,
-              endDate: endDate,
+        for (final existing in (otherSemesters as List)) {
+          final existStart =
+              SemestersState.stripTime(DateTime.parse(existing['start_date']));
+          final existEnd =
+              SemestersState.stripTime(DateTime.parse(existing['end_date']));
+          final existName = existing['name'] ?? '';
+
+          if (sStart == existStart && sEnd == existEnd) {
+            throw Exception(
+              'Une autre période a déjà exactement ces dates : "$existName".',
             );
           }
-          return sem;
-        }).toList();
-        state = AsyncData(s.copyWith(semesters: updated));
+
+          if (!sStart.isAfter(existEnd) && !sEnd.isBefore(existStart)) {
+            throw Exception(
+              'La période chevauche avec la période existante "$existName" (du ${DateFormat('d MMMM yyyy', 'fr_FR').format(existStart)} au ${DateFormat('d MMMM yyyy', 'fr_FR').format(existEnd)}).',
+            );
+          }
+
+          if ((existName as String).trim().toLowerCase() ==
+              name.trim().toLowerCase()) {
+            throw Exception(
+              'Une autre période avec le nom "$name" existe déjà pour cette année scolaire.',
+            );
+          }
+        }
+
+        final previous = state.value;
+        state.whenData((s) {
+          final updated = s.semesters.map((sem) {
+            if (sem.id == id) {
+              return sem.copyWith(
+                name: name.trim(),
+                number: number,
+                startDate: startDate,
+                endDate: endDate,
+              );
+            }
+            return sem;
+          }).toList();
+          state = AsyncData(s.copyWith(semesters: updated));
+        });
+
+        try {
+          await admin
+              .from('semesters')
+              .update({
+                'name': name.trim(),
+                'number': number,
+                'start_date': sStart.toIso8601String().split('T')[0],
+                'end_date': sEnd.toIso8601String().split('T')[0],
+              })
+              .eq('id', id)
+              .eq('school_id', schoolId);
+
+          final deletionWindowStart =
+              oldStart.isBefore(sStart) ? oldStart : sStart;
+          final deletionWindowEnd = oldEnd.isAfter(sEnd) ? oldEnd : sEnd;
+
+          if (manualVacations != null) {
+            await _validateSpecialPeriodsInsidePartition(
+              drafts: manualVacations,
+              partStart: sStart,
+              partEnd: sEnd,
+              kindLabel: 'vacances',
+            );
+            await _syncSpecialPeriodTable(
+              table: 'vacation_periods',
+              schoolId: schoolId,
+              academicYearId: yearId,
+              drafts: manualVacations,
+              defaultName: 'Vacances',
+              fixedType: 'manual',
+              scopeStart: deletionWindowStart,
+              scopeEnd: deletionWindowEnd,
+            );
+          }
+
+          if (examPeriods != null) {
+            await _validateSpecialPeriodsInsidePartition(
+              drafts: examPeriods,
+              partStart: sStart,
+              partEnd: sEnd,
+              kindLabel: 'période d\'examens',
+            );
+            await _syncSpecialPeriodTable(
+              table: 'exam_periods',
+              schoolId: schoolId,
+              academicYearId: yearId,
+              drafts: examPeriods,
+              defaultName: 'Période d\'examens',
+              scopeStart: deletionWindowStart,
+              scopeEnd: deletionWindowEnd,
+            );
+          }
+
+          await _rebuildAutoGapVacations(schoolId, yearId);
+          await _refreshCurrentSemester(schoolId);
+          final fresh = await _load();
+          state = AsyncData(fresh);
+        } catch (e) {
+          if (previous != null) state = AsyncData(previous);
+          rethrow;
+        }
       });
 
-      try {
-        await admin
-            .from('semesters')
-            .update({
-              'name': name.trim(),
-              'number': number,
-              'start_date': startDate.toIso8601String().split('T')[0],
-              'end_date': endDate.toIso8601String().split('T')[0],
-            })
-            .eq('id', id);
-
-        await _rebuildAutoGapVacations(schoolId, yearId);
-        await _refreshCurrentSemester(schoolId);
-        final fresh = await _load();
-        state = AsyncData(fresh);
-      } catch (e) {
-        if (previous != null) state = AsyncData(previous);
-        rethrow;
+  Future<void> _validateSpecialPeriodsInsidePartition({
+    required List<SpecialPeriodDraft> drafts,
+    required DateTime partStart,
+    required DateTime partEnd,
+    required String kindLabel,
+  }) async {
+    for (var i = 0; i < drafts.length; i++) {
+      final dStart = SemestersState.stripTime(drafts[i].start);
+      final dEnd = SemestersState.stripTime(drafts[i].end);
+      if (dStart.isAfter(dEnd)) {
+        throw Exception(
+          'La date de début doit précéder la date de fin ($kindLabel #${i + 1}).',
+        );
       }
-    } finally {
-      _isMutating = false;
+      if (dStart.isBefore(partStart) || dEnd.isAfter(partEnd)) {
+        throw Exception(
+          'Chaque $kindLabel de cette période doit rester entre le ${DateFormat('d MMMM yyyy', 'fr_FR').format(partStart)} et le ${DateFormat('d MMMM yyyy', 'fr_FR').format(partEnd)}.',
+        );
+      }
     }
   }
+
+  /// Synchronizes manual vacations and/or exam periods for an entire academic
+  /// year (works even when regular semesters already cover 100% of the year).
+  Future<void> syncAcademicYearSpecialPeriods({
+    required String academicYearId,
+    List<SpecialPeriodDraft>? manualVacations,
+    List<SpecialPeriodDraft>? examPeriods,
+  }) =>
+      _runMutation(() async {
+        final admin = SupabaseConfig.adminClient;
+        final schoolId = await _resolveAuthorizedSchoolId();
+
+        final yearRes = await admin
+            .from('academic_years')
+            .select('start_date, end_date')
+            .eq('id', academicYearId)
+            .eq('school_id', schoolId)
+            .single();
+        final yStart =
+            SemestersState.stripTime(DateTime.parse(yearRes['start_date']));
+        final yEnd =
+            SemestersState.stripTime(DateTime.parse(yearRes['end_date']));
+
+        if (manualVacations != null) {
+          await _syncSpecialPeriodTable(
+            table: 'vacation_periods',
+            schoolId: schoolId,
+            academicYearId: academicYearId,
+            drafts: manualVacations,
+            defaultName: 'Vacances',
+            fixedType: 'manual',
+            scopeStart: yStart,
+            scopeEnd: yEnd,
+          );
+        }
+
+        if (examPeriods != null) {
+          await _syncSpecialPeriodTable(
+            table: 'exam_periods',
+            schoolId: schoolId,
+            academicYearId: academicYearId,
+            drafts: examPeriods,
+            defaultName: 'Période d\'examens',
+            scopeStart: yStart,
+            scopeEnd: yEnd,
+          );
+        }
+
+        final fresh = await _load();
+        state = AsyncData(fresh);
+      });
 
   Future<void> delete(String id) async {
     final previous = state.value;
@@ -1335,24 +1629,24 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
       state = AsyncData(s.copyWith(semesters: updated));
     });
 
-    final admin = SupabaseConfig.adminClient;
-    final user = SupabaseConfig.client.auth.currentUser;
-    if (user == null) {
-      if (previous != null) state = AsyncData(previous);
-      throw Exception('Non connecté');
-    }
-
     try {
+      final admin = SupabaseConfig.adminClient;
+      final schoolId = await _resolveAuthorizedSchoolId();
+
       final semester = await admin
           .from('semesters')
           .select('school_id, academic_year_id')
           .eq('id', id)
+          .eq('school_id', schoolId)
           .maybeSingle();
 
-      await admin.from('semesters').delete().eq('id', id);
+      await admin
+          .from('semesters')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
 
       if (semester != null) {
-        final schoolId = semester['school_id'];
         final yearId = semester['academic_year_id'];
         await _rebuildAutoGapVacations(schoolId, yearId);
         await _refreshCurrentSemester(schoolId);
@@ -1375,7 +1669,12 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
 
     try {
       final admin = SupabaseConfig.adminClient;
-      await admin.from('vacation_periods').delete().eq('id', id);
+      final schoolId = await _resolveAuthorizedSchoolId();
+      await admin
+          .from('vacation_periods')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
       final fresh = await _load();
       state = AsyncData(fresh);
     } catch (e) {
@@ -1393,7 +1692,12 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
 
     try {
       final admin = SupabaseConfig.adminClient;
-      await admin.from('exam_periods').delete().eq('id', id);
+      final schoolId = await _resolveAuthorizedSchoolId();
+      await admin
+          .from('exam_periods')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
       final fresh = await _load();
       state = AsyncData(fresh);
     } catch (e) {
@@ -1402,25 +1706,22 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
     }
   }
 
-  Future<void> addManualVacation({
+  Future<void> _addSingleSpecialPeriod({
+    required String table,
     required DateTime startDate,
     required DateTime endDate,
+    required String defaultName,
     String? name,
+    String? fixedType,
   }) async {
     final admin = SupabaseConfig.adminClient;
-    final user = SupabaseConfig.client.auth.currentUser;
-    if (user == null) throw Exception('Non connecté');
-
-    final profile = await admin
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'];
+    final schoolId = await _resolveAuthorizedSchoolId();
 
     final currentState = state.asData?.value;
-    var year = currentState?.selectedAcademicYear ?? currentState?.currentAcademicYear;
-    year ??= currentState?.academicYears.where((y) => y.isCurrent).firstOrNull ?? currentState?.academicYears.firstOrNull;
+    var year =
+        currentState?.selectedAcademicYear ?? currentState?.currentAcademicYear;
+    year ??= currentState?.academicYears.where((y) => y.isCurrent).firstOrNull ??
+        currentState?.academicYears.firstOrNull;
     if (year == null) {
       final yearRes = await admin
           .from('academic_years')
@@ -1435,65 +1736,45 @@ class SemestersNotifier extends AsyncNotifier<SemestersState> {
       }
     }
     if (year == null) throw Exception('Aucune année scolaire active');
-    final activeYear = year;
 
-    await admin.from('vacation_periods').insert({
+    await admin.from(table).insert({
       'school_id': schoolId,
-      'academic_year_id': activeYear.id,
-      'name': name ?? 'Vacances',
+      'academic_year_id': year.id,
+      'name': name ?? defaultName,
       'start_date': startDate.toIso8601String().split('T')[0],
       'end_date': endDate.toIso8601String().split('T')[0],
-      'type': 'manual',
+      if (fixedType != null) 'type': fixedType,
     });
     final fresh = await _load();
     state = AsyncData(fresh);
   }
+
+  Future<void> addManualVacation({
+    required DateTime startDate,
+    required DateTime endDate,
+    String? name,
+  }) =>
+      _addSingleSpecialPeriod(
+        table: 'vacation_periods',
+        startDate: startDate,
+        endDate: endDate,
+        defaultName: 'Vacances',
+        name: name,
+        fixedType: 'manual',
+      );
 
   Future<void> addExamPeriod({
     required DateTime startDate,
     required DateTime endDate,
     String? name,
-  }) async {
-    final admin = SupabaseConfig.adminClient;
-    final user = SupabaseConfig.client.auth.currentUser;
-    if (user == null) throw Exception('Non connecté');
-
-    final profile = await admin
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'];
-
-    final currentState = state.asData?.value;
-    var year = currentState?.selectedAcademicYear ?? currentState?.currentAcademicYear;
-    year ??= currentState?.academicYears.where((y) => y.isCurrent).firstOrNull ?? currentState?.academicYears.firstOrNull;
-    if (year == null) {
-      final yearRes = await admin
-          .from('academic_years')
-          .select('id, name, start_date, end_date, is_current')
-          .eq('school_id', schoolId)
-          .order('is_current', ascending: false)
-          .order('start_date', ascending: false)
-          .limit(1)
-          .maybeSingle();
-      if (yearRes != null) {
-        year = AcademicYearModel.fromJson(yearRes);
-      }
-    }
-    if (year == null) throw Exception('Aucune année scolaire active');
-    final activeYear = year;
-
-    await admin.from('exam_periods').insert({
-      'school_id': schoolId,
-      'academic_year_id': activeYear.id,
-      'name': name ?? 'Examen',
-      'start_date': startDate.toIso8601String().split('T')[0],
-      'end_date': endDate.toIso8601String().split('T')[0],
-    });
-    final fresh = await _load();
-    state = AsyncData(fresh);
-  }
+  }) =>
+      _addSingleSpecialPeriod(
+        table: 'exam_periods',
+        startDate: startDate,
+        endDate: endDate,
+        defaultName: 'Examen',
+        name: name,
+      );
 }
 
 final semestersProvider =

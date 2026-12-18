@@ -355,7 +355,13 @@ class ClassTimetableSlot {
 // ═══════════════════════════════════════════════════════════════
 
 final classTimetableTodayProvider =
-    FutureProvider.family<List<ClassTimetableSlot>, String>((ref, classId) async {
+    FutureProvider.family.autoDispose<List<ClassTimetableSlot>, String>((ref, classId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+
   final supabase = SupabaseConfig.adminClient;
   final now = DateTime.now();
   int dow = now.weekday;
@@ -363,10 +369,11 @@ final classTimetableTodayProvider =
   final dayName = dayNames[dow - 1];
 
   try {
-    // Get all subject_offerings for this class with subject details
+    // Get all subject_offerings for this class within the active school
     final offeringsResp = await supabase
         .from('subject_offerings')
         .select('id, subject_id, teacher_id, subjects(name, code), users(full_name, photo_url)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId);
 
     final offerings = offeringsResp as List;
@@ -398,6 +405,8 @@ final classTimetableTodayProvider =
       final teacherAssResp = await supabase
           .from('teacher_assignments')
           .select('subject_id, class_id, users!teacher_id(full_name, photo_url)')
+          .eq('school_id', schoolId)
+          .eq('class_id', classId)
           .eq('is_active', true);
 
       for (final ta in (teacherAssResp as List)) {
@@ -488,12 +497,19 @@ class ClassTeacherInfo {
 }
 
 final classMainTeacherProvider =
-    FutureProvider.family<ClassTeacherInfo?, String>((ref, classId) async {
+    FutureProvider.family.autoDispose<ClassTeacherInfo?, String>((ref, classId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return null;
+  }
+
   final supabase = SupabaseConfig.adminClient;
   try {
     final assignments = await supabase
         .from('teacher_assignments')
         .select('teacher_id, users(id, full_name, email, phone, photo_url)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId)
         .limit(1);
 
@@ -510,10 +526,11 @@ final classMainTeacherProvider =
       }
     }
 
-    // Fallback: first subject_offering teacher
+    // Fallback: first subject_offering teacher within active school
     final offerings = await supabase
         .from('subject_offerings')
         .select('teacher_id, users(id, full_name, email, phone, photo_url)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId)
         .not('teacher_id', 'is', null)
         .limit(1);
@@ -566,8 +583,14 @@ class ClassTeacherWithSubject {
   });
 }
 
-final classAllTeachersProvider =
-    FutureProvider.family<List<ClassTeacherWithSubject>, String>((ref, classId) async {
+final classAllTeachersProvider = FutureProvider.family
+    .autoDispose<List<ClassTeacherWithSubject>, String>((ref, classId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+
   final supabase = SupabaseConfig.adminClient;
   final seen = <String>{};
   final teachers = <ClassTeacherWithSubject>[];
@@ -579,6 +602,7 @@ final classAllTeachersProvider =
     final assignments = await supabase
         .from('teacher_assignments')
         .select('teacher_id, subjects(name, code), users(id, full_name, email, photo_url, phone, is_active, created_at)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId)
         .eq('is_active', true);
 
@@ -624,6 +648,7 @@ final classAllTeachersProvider =
     final offerings = await supabase
         .from('subject_offerings')
         .select('teacher_id, subjects(name, code), users(id, full_name, email, photo_url, is_active)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId)
         .not('teacher_id', 'is', null);
 
@@ -677,12 +702,19 @@ class StudentPreview {
 
 /// Fetches up to [limit] students for the given class (name, photo, gender only).
 final classStudentPreviewsProvider =
-    FutureProvider.family<List<StudentPreview>, String>((ref, classId) async {
+    FutureProvider.family.autoDispose<List<StudentPreview>, String>((ref, classId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return [];
+  }
+
   final supabase = SupabaseConfig.adminClient;
   try {
     final rows = await supabase
         .from('enrollments')
         .select('user_id, users!inner(id, full_name, photo_url, gender)')
+        .eq('school_id', schoolId)
         .eq('class_id', classId)
         .eq('is_active', true)
         .limit(4);

@@ -511,7 +511,8 @@ class TeachersBulkImportView extends StatelessWidget {
           await SupabaseConfig.adminClient
               .from('users')
               .update(updates)
-              .eq('id', newTeacherId);
+              .eq('id', newTeacherId)
+              .eq('school_id', schoolId);
         } catch (_) {}
 
         // Resolve subjects
@@ -840,13 +841,16 @@ class ClassesBulkImportView extends StatelessWidget {
 
     onStatus('Chargement des niveaux et filières...');
     final client = Supabase.instance.client;
+    final signalFuture = SchoolNiveauxScope.loadSignal(client, schoolId);
     final results = await Future.wait<dynamic>([
       client.from('niveaux').select('id, code, name'),
       client.from('sections').select('id, code, name'),
       client.from('classes').select('id, name').eq('school_id', schoolId),
     ]);
+    final signal = await signalFuture;
 
-    final niveaux = List<Map<String, dynamic>>.from(results[0] as List);
+    final rawNiveaux = List<Map<String, dynamic>>.from(results[0] as List);
+    final niveaux = SchoolNiveauxScope.filterRawNiveaux(rawNiveaux, signal);
     final sections = List<Map<String, dynamic>>.from(results[1] as List);
     final existingClasses = List<Map<String, dynamic>>.from(results[2] as List);
 
@@ -1157,7 +1161,7 @@ class SubjectsBulkImportView extends StatelessWidget {
             if (categoryRaw.isNotEmpty) 'category': categoryRaw,
             if (nameArRaw.isNotEmpty) 'name_ar': nameArRaw,
             'is_active': true,
-          }).eq('id', existingId);
+          }).eq('id', existingId).eq('school_id', schoolId);
         } else {
           await client.from('subjects').insert({
             'school_id': schoolId,
@@ -1727,6 +1731,7 @@ class ResultsBulkImportView extends StatelessWidget {
           .from('semesters')
           .select('id, name, number')
           .eq('academic_year_id', currentYearId)
+          .eq('school_id', schoolId)
           .order('number');
       semesters = List<Map<String, dynamic>>.from(semResp as List);
     }

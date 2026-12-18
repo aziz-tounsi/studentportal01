@@ -37,6 +37,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   final ValueNotifier<String> _selectedIntervalNotifier = ValueNotifier('Mensuel');
   final ValueNotifier<int?> _selectedChartIndexNotifier = ValueNotifier(null);
   final ValueNotifier<int?> _selectedFiliereIndexNotifier = ValueNotifier(null);
+  final ValueNotifier<String> _distributionViewModeNotifier = ValueNotifier('niveaux');
   final ValueNotifier<int?> _selectedCategoryIndexNotifier = ValueNotifier(null);
 
   @override
@@ -67,6 +68,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     _selectedIntervalNotifier.dispose();
     _selectedChartIndexNotifier.dispose();
     _selectedFiliereIndexNotifier.dispose();
+    _distributionViewModeNotifier.dispose();
     _selectedCategoryIndexNotifier.dispose();
     super.dispose();
   }
@@ -1469,260 +1471,363 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  // ░░░  FILIÈRE DONUT CARD (NO GREY PILLS, STYLED THREE DOTS)    ░░░
+  // ░░░  NIVEAUX & FILIÈRES DONUT CARD                             ░░░
   // ═══════════════════════════════════════════════════════════════════
 
   Widget _buildFiliereDonutCard(BuildContext context, DashboardState state) {
-    final filieres = state.filieres;
+    final hasFilieres = state.hasFilieres;
+    final niveauItems = state.niveauDistribution.isNotEmpty
+        ? state.niveauDistribution
+        : (!hasFilieres ? state.filieres : const <FiliereDistributionItem>[]);
+    final filiereItems = state.filieres;
     final totalStudents = state.kpis.totalStudents;
 
     return RepaintBoundary(
-      child: ValueListenableBuilder<int?>(
-        valueListenable: _selectedFiliereIndexNotifier,
-        builder: (context, selectedFiliereIndex, _) {
-          return Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFF1F5F9)),
-              boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row with styled 3-dots
-          Row(
-            children: [
-              InkWell(
-                onTap: () => context.go('/grade-levels'),
-                borderRadius: BorderRadius.circular(8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text(
-                      'Répartition par Filière',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                        letterSpacing: -0.3,
-                      ),
+      child: ValueListenableBuilder<String>(
+        valueListenable: _distributionViewModeNotifier,
+        builder: (context, viewMode, _) {
+          final isFiliereMode = hasFilieres && viewMode == 'filieres';
+          final items = isFiliereMode ? filiereItems : niveauItems;
+          final cardTitle = hasFilieres
+              ? 'Répartition par Niveaux et Filières'
+              : 'Répartition par Niveaux';
+          final emptyText = isFiliereMode
+              ? 'Aucune classe ou filière configurée'
+              : 'Aucun élève réparti par niveau';
+
+          return ValueListenableBuilder<int?>(
+            valueListenable: _selectedFiliereIndexNotifier,
+            builder: (context, selectedIndex, _) {
+              return Container(
+                key: const ValueKey('dashboard-distribution-card'),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF1F5F9)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.02),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
                     ),
-                    SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
                   ],
                 ),
-              ),
-              const Spacer(),
-              _buildDashboardThreeDots(
-                items: [
-                  _buildPopupItem('view', Icons.visibility_outlined, 'Voir les niveaux', const Color(0xFF6D4CF6)),
-                  _buildPopupItem('refresh', Icons.sync_rounded, 'Actualiser', const Color(0xFF10B981)),
-                ],
-                onSelected: (val) {
-                  if (val == 'view') context.go('/grade-levels');
-                  if (val == 'refresh') ref.read(dashboardProvider.notifier).refresh();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Donut Chart
-          SizedBox(
-            height: 155,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                PieChart(
-                  PieChartData(
-                    pieTouchData: PieTouchData(
-                      mouseCursorResolver: (event, response) =>
-                          response?.touchedSection != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-                      touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                          if (!event.isInterestedForInteractions ||
-                              pieTouchResponse == null ||
-                              pieTouchResponse.touchedSection == null) {
-                            return;
-                          }
-                          if (event is FlTapUpEvent) {
-                            final idx = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                            if (idx >= 0 && idx < filieres.length) {
-                              _selectedFiliereIndexNotifier.value =
-                                  (selectedFiliereIndex == idx) ? null : idx;
-                            }
-                          }
-                        },
-                      ),
-                      sectionsSpace: 3,
-                      centerSpaceRadius: 46,
-                      startDegreeOffset: -90,
-                      sections: filieres.isEmpty
-                          ? [
-                              PieChartSectionData(
-                                value: 100,
-                                color: const Color(0xFFF1F5F9),
-                                radius: 16,
-                                showTitle: false,
-                              )
-                            ]
-                          : filieres.asMap().entries.map((entry) {
-                              final idx = entry.key;
-                              final f = entry.value;
-                              final isSelected = selectedFiliereIndex == idx;
-                              final hasSelection = selectedFiliereIndex != null;
-
-                              return PieChartSectionData(
-                                value: f.percentage > 0 ? f.percentage : 1,
-                                color: isSelected
-                                    ? Color(f.colorValue)
-                                    : (hasSelection
-                                        ? Color(f.colorValue).withValues(alpha: 0.35)
-                                        : Color(f.colorValue)),
-                                radius: isSelected ? 22 : 16, // Zooms in when clicked!
-                                borderSide: isSelected
-                                    ? const BorderSide(color: Colors.white, width: 2.5)
-                                    : BorderSide.none,
-                                showTitle: false,
-                              );
-                            }).toList(),
-                    ),
-                    duration: const Duration(milliseconds: 100),
-                  ),
-
-                // Center Text (Shows selected partition value & info on click)
-                SizedBox(
-                  width: 76,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (selectedFiliereIndex != null &&
-                          selectedFiliereIndex < filieres.length) ...[
-                        Text(
-                          '${filieres[selectedFiliereIndex].count}',
-                          style: TextStyle(
-                            fontSize: 18,
-                            height: 1.0,
-                            fontWeight: FontWeight.w800,
-                            color: Color(filieres[selectedFiliereIndex].colorValue),
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${filieres[selectedFiliereIndex].percentage.toInt()}%',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: Text(
-                            filieres[selectedFiliereIndex].label,
-                            style: const TextStyle(
-                              fontSize: 9,
-                              height: 1.05,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header Row with styled 3-dots
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => context.go('/grade-levels'),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    cardTitle,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0F172A),
+                                      letterSpacing: -0.3,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
+                              ],
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
                           ),
                         ),
-                      ] else ...[
-                        Text(
-                          filieres.isNotEmpty
-                              ? '${filieres.fold<int>(0, (sum, f) => sum + f.count)}'
-                              : '$totalStudents',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            height: 1.0,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F172A),
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Élèves',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            height: 1.0,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Responsive List with clean items
-          if (filieres.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  'Aucune classe ou filière configurée',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                ),
-              ),
-            )
-          else
-            Column(
-              children: [
-                for (int i = 0; i < filieres.length; i += 2) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildCleanFiliereItem(
-                          filieres[i],
-                          isSelected: selectedFiliereIndex == i,
-                          onTap: () {
-                            _selectedFiliereIndexNotifier.value =
-                                (selectedFiliereIndex == i) ? null : i;
+                        const SizedBox(width: 6),
+                        _buildDashboardThreeDots(
+                          items: [
+                            _buildPopupItem('view', Icons.visibility_outlined, 'Voir les niveaux', const Color(0xFF6D4CF6)),
+                            _buildPopupItem('refresh', Icons.sync_rounded, 'Actualiser', const Color(0xFF10B981)),
+                          ],
+                          onSelected: (val) {
+                            if (val == 'view') context.go('/grade-levels');
+                            if (val == 'refresh') ref.read(dashboardProvider.notifier).refresh();
                           },
                         ),
+                      ],
+                    ),
+                    if (hasFilieres) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildDistributionTogglePill(
+                                label: 'Niveaux',
+                                active: !isFiliereMode,
+                                onTap: () {
+                                  if (_distributionViewModeNotifier.value != 'niveaux') {
+                                    _selectedFiliereIndexNotifier.value = null;
+                                    _distributionViewModeNotifier.value = 'niveaux';
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: _buildDistributionTogglePill(
+                                label: 'Filières',
+                                active: isFiliereMode,
+                                onTap: () {
+                                  if (_distributionViewModeNotifier.value != 'filieres') {
+                                    _selectedFiliereIndexNotifier.value = null;
+                                    _distributionViewModeNotifier.value = 'filieres';
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      if (i + 1 < filieres.length) ...[
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _buildCleanFiliereItem(
-                            filieres[i + 1],
-                            isSelected: selectedFiliereIndex == (i + 1),
-                            onTap: () {
-                              _selectedFiliereIndexNotifier.value =
-                                  (selectedFiliereIndex == (i + 1)) ? null : (i + 1);
-                            },
+                    ],
+                    const SizedBox(height: 14),
+
+                    // Donut Chart
+                    SizedBox(
+                      height: 155,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          PieChart(
+                            PieChartData(
+                              pieTouchData: PieTouchData(
+                                mouseCursorResolver: (event, response) =>
+                                    response?.touchedSection != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                                touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                                  if (!event.isInterestedForInteractions ||
+                                      pieTouchResponse == null ||
+                                      pieTouchResponse.touchedSection == null) {
+                                    return;
+                                  }
+                                  if (event is FlTapUpEvent) {
+                                    final idx = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                                    if (idx >= 0 && idx < items.length) {
+                                      _selectedFiliereIndexNotifier.value =
+                                          (selectedIndex == idx) ? null : idx;
+                                    }
+                                  }
+                                },
+                              ),
+                              sectionsSpace: 3,
+                              centerSpaceRadius: 46,
+                              startDegreeOffset: -90,
+                              sections: items.isEmpty
+                                  ? [
+                                      PieChartSectionData(
+                                        value: 100,
+                                        color: const Color(0xFFF1F5F9),
+                                        radius: 16,
+                                        showTitle: false,
+                                      )
+                                    ]
+                                  : items.asMap().entries.map((entry) {
+                                      final idx = entry.key;
+                                      final f = entry.value;
+                                      final isSelected = selectedIndex == idx;
+                                      final hasSelection = selectedIndex != null;
+
+                                      return PieChartSectionData(
+                                        value: f.percentage > 0 ? f.percentage : 1,
+                                        color: isSelected
+                                            ? Color(f.colorValue)
+                                            : (hasSelection
+                                                ? Color(f.colorValue).withValues(alpha: 0.35)
+                                                : Color(f.colorValue)),
+                                        radius: isSelected ? 22 : 16,
+                                        borderSide: isSelected
+                                            ? const BorderSide(color: Colors.white, width: 2.5)
+                                            : BorderSide.none,
+                                        showTitle: false,
+                                      );
+                                    }).toList(),
+                            ),
+                            duration: const Duration(milliseconds: 100),
+                          ),
+
+                          // Center Text
+                          SizedBox(
+                            width: 76,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (selectedIndex != null && selectedIndex < items.length) ...[
+                                  Text(
+                                    '${items[selectedIndex].count}',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(items[selectedIndex].colorValue),
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${items[selectedIndex].percentage.toInt()}%',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                                    child: Text(
+                                      items[selectedIndex].label,
+                                      style: const TextStyle(
+                                        fontSize: 9,
+                                        height: 1.05,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ] else ...[
+                                  Text(
+                                    items.isNotEmpty
+                                        ? '${items.fold<int>(0, (sum, f) => sum + f.count)}'
+                                        : '$totalStudents',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0F172A),
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    'Élèves',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w500,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Responsive List with clean items
+                    if (items.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Center(
+                          child: Text(
+                            emptyText,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                  if (i + 2 < filieres.length) const SizedBox(height: 4),
-                ],
-              ],
-            ),
-              ],
-            ),
+                      )
+                    else
+                      Column(
+                        children: [
+                          for (int i = 0; i < items.length; i += 2) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildCleanFiliereItem(
+                                    items[i],
+                                    isSelected: selectedIndex == i,
+                                    onTap: () {
+                                      _selectedFiliereIndexNotifier.value =
+                                          (selectedIndex == i) ? null : i;
+                                    },
+                                  ),
+                                ),
+                                if (i + 1 < items.length) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: _buildCleanFiliereItem(
+                                      items[i + 1],
+                                      isSelected: selectedIndex == (i + 1),
+                                      onTap: () {
+                                        _selectedFiliereIndexNotifier.value =
+                                            (selectedIndex == (i + 1)) ? null : (i + 1);
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (i + 2 < items.length) const SizedBox(height: 4),
+                          ],
+                        ],
+                      ),
+                  ],
+                ),
+              );
+            },
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildDistributionTogglePill({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          decoration: BoxDecoration(
+            color: active ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? const Color(0xFF6D4CF6) : const Color(0xFF64748B),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

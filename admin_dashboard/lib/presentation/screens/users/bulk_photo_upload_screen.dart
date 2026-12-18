@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/utils/error_messages.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/ios_loader.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../../data/models/user_model.dart';
 
@@ -44,7 +45,10 @@ class BulkPhotoUploadState {
 
 class BulkPhotoUploadNotifier extends Notifier<BulkPhotoUploadState> {
   @override
-  BulkPhotoUploadState build() => const BulkPhotoUploadState();
+  BulkPhotoUploadState build() {
+    ref.watch(authTenantProvider);
+    return const BulkPhotoUploadState();
+  }
 
   void setFiles(List<PlatformFile> files) {
     state = state.copyWith(files: files, matchedFiles: {}, uploadStatus: {});

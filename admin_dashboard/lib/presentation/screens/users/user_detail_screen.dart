@@ -2,57 +2,69 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../widgets/admin_sidebar.dart';
-import '../../widgets/user_avatar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../widgets/admin_sidebar.dart';
+import '../../widgets/user_avatar.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/ios_loader.dart';
 
 // User detail provider
-final userDetailProvider = FutureProvider.family<UserDetailData?, String>((ref, userId) async {
+final userDetailProvider = FutureProvider.family
+    .autoDispose<UserDetailData?, String>((ref, userId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return null;
+  }
+
   final supabase = Supabase.instance.client;
   
   try {
-    // Get user basic info
+    // Get user basic info scoped to active school
     final userResponse = await supabase
         .from('users')
         .select()
         .eq('id', userId)
+        .eq('school_id', schoolId)
         .maybeSingle();
     
     if (userResponse == null) return null;
     
-    // Get enrollment info (for students)
+    // Get enrollment info (for students) within active school
     Map<String, dynamic>? enrollment;
     if (userResponse['role'] == 'student') {
       enrollment = await supabase
           .from('enrollments')
           .select('*, classes(name, level, academic_year)')
           .eq('student_id', userId)
+          .eq('school_id', schoolId)
           .eq('is_active', true)
           .maybeSingle();
     }
     
-    // Get suggestions count (excluding bug reports)
+    // Get suggestions count within active school (excluding bug reports)
     final suggestionsCount = await supabase
         .from('suggestions')
         .select('id')
         .eq('student_id', userId)
+        .eq('school_id', schoolId)
         .neq('suggestion_type', 'bug_report')
         .not('subject', 'ilike', '%[BUG REPORT%')
         .count();
     
-    // Get recent suggestions (excluding bug reports)
+    // Get recent suggestions within active school (excluding bug reports)
     final recentSuggestions = await supabase
         .from('suggestions')
         .select('id, subject, status, suggestion_type, created_at')
         .eq('student_id', userId)
+        .eq('school_id', schoolId)
         .neq('suggestion_type', 'bug_report')
         .not('subject', 'ilike', '%[BUG REPORT%')
         .order('created_at', ascending: false)
         .limit(5);
     
-    // Get grades summary (for students)
+    // Get grades summary (for students) within active school
     List<Map<String, dynamic>>? grades;
     if (userResponse['role'] == 'student') {
       try {
@@ -60,12 +72,13 @@ final userDetailProvider = FutureProvider.family<UserDetailData?, String>((ref, 
             .from('grades')
             .select('value, subjects(name)')
             .eq('student_id', userId)
+            .eq('school_id', schoolId)
             .order('created_at', ascending: false)
             .limit(10);
       } catch (_) {}
     }
     
-    // Get absences count (for students)
+    // Get absences count (for students; studentId verified in active school)
     int absencesCount = 0;
     if (userResponse['role'] == 'student') {
       try {
@@ -78,7 +91,7 @@ final userDetailProvider = FutureProvider.family<UserDetailData?, String>((ref, 
       } catch (_) {}
     }
     
-    // Get payments info (for students)
+    // Get payments info (for students) within active school
     List<Map<String, dynamic>>? payments;
     double totalPaid = 0;
     double totalDue = 0;
@@ -88,6 +101,7 @@ final userDetailProvider = FutureProvider.family<UserDetailData?, String>((ref, 
             .from('payments')
             .select('amount, status, payment_date, description')
             .eq('student_id', userId)
+            .eq('school_id', schoolId)
             .order('payment_date', ascending: false)
             .limit(5);
         

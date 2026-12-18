@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/school_context.dart';
 import '../../core/utils/error_messages.dart';
+import '../../core/utils/niveau_helper.dart';
 import '../../data/models/dashboard_models.dart';
 import 'auth_provider.dart';
 
@@ -16,7 +17,9 @@ class DashboardState {
   final CashflowIntervalData monthlyCashflow;
   final CashflowIntervalData annualCashflow;
   final List<CategoryBreakdownItem> categories;
+  final List<FiliereDistributionItem> niveauDistribution;
   final List<FiliereDistributionItem> filieres;
+  final bool hasFilieres;
   final List<DashboardCalendarEvent> events;
   final List<AttendanceLevelItem> attendanceLevels;
   final List<AtRiskStudent> atRiskStudents;
@@ -30,7 +33,9 @@ class DashboardState {
     CashflowIntervalData? monthlyCashflow,
     CashflowIntervalData? annualCashflow,
     this.categories = const [],
+    this.niveauDistribution = const [],
     this.filieres = const [],
+    this.hasFilieres = false,
     this.events = const [],
     this.attendanceLevels = const [],
     this.atRiskStudents = const [],
@@ -49,7 +54,9 @@ class DashboardState {
     CashflowIntervalData? monthlyCashflow,
     CashflowIntervalData? annualCashflow,
     List<CategoryBreakdownItem>? categories,
+    List<FiliereDistributionItem>? niveauDistribution,
     List<FiliereDistributionItem>? filieres,
+    bool? hasFilieres,
     List<DashboardCalendarEvent>? events,
     List<AttendanceLevelItem>? attendanceLevels,
     List<AtRiskStudent>? atRiskStudents,
@@ -63,7 +70,9 @@ class DashboardState {
         monthlyCashflow: monthlyCashflow ?? this.monthlyCashflow,
         annualCashflow: annualCashflow ?? this.annualCashflow,
         categories: categories ?? this.categories,
+        niveauDistribution: niveauDistribution ?? this.niveauDistribution,
         filieres: filieres ?? this.filieres,
+        hasFilieres: hasFilieres ?? this.hasFilieres,
         events: events ?? this.events,
         attendanceLevels: attendanceLevels ?? this.attendanceLevels,
         atRiskStudents: atRiskStudents ?? this.atRiskStudents,
@@ -186,6 +195,7 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'timetable_slots',
+            filter: schoolFilter,
             callback: (_) => _scheduleRealtimeRefresh(),
           )
           .subscribe();
@@ -225,7 +235,7 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
       _loadKpis(schoolId),
       _loadCashflows(schoolId),
       _loadCategoryBreakdown(schoolId),
-      _loadFiliereDistribution(schoolId),
+      _loadClassDistribution(schoolId),
       _loadCalendarEvents(schoolId),
       _loadAttendanceLevels(schoolId),
     ]);
@@ -233,7 +243,7 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
     final kpis = results[0] as DashboardKpis;
     final cashflows = results[1] as Map<String, CashflowIntervalData>;
     final categories = results[2] as List<CategoryBreakdownItem>;
-    final filieres = results[3] as List<FiliereDistributionItem>;
+    final distribution = results[3] as ClassDistributionResult;
     final events = results[4] as List<DashboardCalendarEvent>;
     final attendance = results[5] as List<AttendanceLevelItem>;
 
@@ -243,7 +253,9 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
       monthlyCashflow: cashflows['monthly'],
       annualCashflow: cashflows['annual'],
       categories: categories,
-      filieres: filieres,
+      niveauDistribution: distribution.niveauDistribution,
+      filieres: distribution.filieres,
+      hasFilieres: distribution.hasFilieres,
       events: events,
       attendanceLevels: attendance,
       isLoading: false,
@@ -732,7 +744,7 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
     return const [];
   }
 
-  Future<List<FiliereDistributionItem>> _loadFiliereDistribution(String schoolId) async {
+  Future<ClassDistributionResult> _loadClassDistribution(String schoolId) async {
     try {
       final classesResp = await _supabase
           .from('classes')
@@ -740,118 +752,58 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
           .eq('school_id', schoolId);
 
       final classList = List<Map<String, dynamic>>.from(classesResp as List);
-      if (classList.isEmpty) return const [];
+      if (classList.isEmpty) {
+        return (
+          niveauDistribution: const <FiliereDistributionItem>[],
+          filieres: const <FiliereDistributionItem>[],
+          hasFilieres: false,
+        );
+      }
 
       final classIds = classList.map((c) => c['id'].toString()).toList();
       final enrollmentsResp = await _supabase
           .from('enrollments')
-          .select('class_id')
+          .select('class_id, is_active')
           .inFilter('class_id', classIds);
 
       final Map<String, int> classEnrollmentCounts = {};
-      int totalEnrolled = 0;
       for (final e in (enrollmentsResp as List)) {
+        if (e['is_active'] == false) continue;
         final cid = e['class_id']?.toString();
         if (cid != null) {
           classEnrollmentCounts[cid] = (classEnrollmentCounts[cid] ?? 0) + 1;
-          totalEnrolled++;
         }
       }
 
-      if (totalEnrolled == 0) return const [];
-
-      final Map<String, int> counts = {};
-
-      for (final c in classList) {
-        final sec = c['sections'] as Map<String, dynamic>?;
-        final niv = c['niveaux'] as Map<String, dynamic>?;
-
-        final label = sec?['name'] ?? (niv?['cycle'] == 'base' ? 'Cycle de Base' : 'Tronc Commun');
-        final cid = c['id']?.toString() ?? '';
-        final classCount = classEnrollmentCounts[cid] ?? 0;
-
-        if (classCount > 0) {
-          counts[label] = (counts[label] ?? 0) + classCount;
-        }
-      }
-
-      final grandTotal = counts.values.fold<int>(0, (a, b) => a + b);
-      if (grandTotal > 0) {
-        int getFiliereColor(String name, int index) {
-          final lower = name.toLowerCase();
-          if (lower.contains('math')) return 0xFF6D4CF6; // Mathématiques: Royal Purple
-          if (lower.contains('expérimentale') || lower.contains('science exp') || lower.contains('svt')) {
-            return 0xFF10B981; // Sciences Expérimentales: Emerald Green
-          }
-          if (lower.contains('informatique') || lower.contains('info')) {
-            return 0xFF0284C7; // Informatique: Sky Blue
-          }
-          if (lower.contains('économie') || lower.contains('gestion') || lower.contains('éco')) {
-            return 0xFFF59E0B; // Éco & Gestion: Amber Orange
-          }
-          if (lower.contains('lettre') || lower.contains('littéraire')) {
-            return 0xFFEC4899; // Lettres: Rose Pink
-          }
-          if (lower.contains('technique') || lower.contains('techno')) {
-            return 0xFF8B5CF6; // Sciences Techniques: Violet
-          }
-          if (lower.contains('base') || lower.contains('collège')) {
-            return 0xFF06B6D4; // Cycle de Base: Cyan / Teal
-          }
-          if (lower.contains('commun') || lower.contains('tronc')) {
-            return 0xFF64748B; // Tronc Commun: Slate Grey
-          }
-
-          const distinctColors = [
-            0xFF6D4CF6, // Purple
-            0xFF10B981, // Emerald Green
-            0xFF0284C7, // Ocean Blue
-            0xFFF59E0B, // Amber Orange
-            0xFFEC4899, // Rose Pink
-            0xFF8B5CF6, // Violet
-            0xFF06B6D4, // Cyan
-            0xFF64748B, // Slate
-            0xFFE11D48, // Crimson
-            0xFF84CC16, // Lime
-          ];
-          return distinctColors[index % distinctColors.length];
-        }
-
-        int cIdx = 0;
-        final sorted = counts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-
-        return sorted.map((entry) {
-          final color = getFiliereColor(entry.key, cIdx);
-          cIdx++;
-          final pct = (entry.value / grandTotal * 100).roundToDouble();
-          return FiliereDistributionItem(
-            label: entry.key,
-            count: entry.value,
-            percentage: pct,
-            colorValue: color,
-          );
-        }).toList();
-      }
+      return computeSchoolClassDistribution(classList, classEnrollmentCounts);
     } catch (e) {
-      debugPrint('Error loading real filiere distribution: $e');
+      debugPrint('Error loading class distribution: $e');
+      return (
+        niveauDistribution: const <FiliereDistributionItem>[],
+        filieres: const <FiliereDistributionItem>[],
+        hasFilieres: false,
+      );
     }
-
-    return const [];
   }
 
   Future<List<DashboardCalendarEvent>> _loadCalendarEvents(String schoolId) async {
     try {
       final slots = await _supabase
           .from('timetable_slots')
-          .select('id, day_of_week, start_time, end_time, room, teacher_name, timetable_type, subject_offerings(id, class_id, classes(id, name, school_id), subjects(name), users(full_name))')
+          .select(
+            'id, day_of_week, start_time, end_time, room, teacher_name, timetable_type, '
+            'subject_offerings!inner(id, school_id, class_id, classes(id, name, school_id), subjects(name), users(full_name))',
+          )
+          .eq('subject_offerings.school_id', schoolId)
           .limit(50);
 
       final events = <DashboardCalendarEvent>[];
       for (final s in (slots as List)) {
         final off = s['subject_offerings'] as Map<String, dynamic>?;
         final cls = off?['classes'] as Map<String, dynamic>?;
-        if (cls?['school_id'] != null && cls?['school_id'] != schoolId) continue;
+        if (off?['school_id'] != schoolId || cls?['school_id'] != schoolId) {
+          continue;
+        }
 
         final subj = off?['subjects'] as Map<String, dynamic>?;
         final usr = off?['users'] as Map<String, dynamic>?;
@@ -1051,7 +1003,9 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
         peakX: 0,
       ),
       categories: const [],
+      niveauDistribution: const [],
       filieres: const [],
+      hasFilieres: false,
       events: const [],
       attendanceLevels: const [],
       isLoading: false,
@@ -1121,4 +1075,203 @@ class DashboardNotifier extends AsyncNotifier<DashboardState> {
       state = AsyncData(fresh);
     }
   }
+}
+
+typedef ClassDistributionResult = ({
+  List<FiliereDistributionItem> niveauDistribution,
+  List<FiliereDistributionItem> filieres,
+  bool hasFilieres,
+});
+
+const List<int> _kDashboardDistributionPalette = [
+  0xFF6D4CF6, // Royal Purple
+  0xFF10B981, // Emerald Green
+  0xFF0284C7, // Ocean Blue
+  0xFFF59E0B, // Amber Orange
+  0xFFEC4899, // Rose Pink
+  0xFF8B5CF6, // Violet
+  0xFF06B6D4, // Cyan
+  0xFF64748B, // Slate
+  0xFFE11D48, // Crimson
+  0xFF84CC16, // Lime
+];
+
+int? _parseHexColorInt(dynamic raw) {
+  if (raw == null) return null;
+  var s = raw.toString().trim();
+  if (s.isEmpty) return null;
+  if (s.startsWith('#')) {
+    s = s.substring(1);
+  } else if (s.startsWith('0x') || s.startsWith('0X')) {
+    s = s.substring(2);
+  }
+  if (s.length == 6) s = 'FF$s';
+  if (s.length != 8) return null;
+  return int.tryParse(s, radix: 16);
+}
+
+int _getFiliereColorValue(String name, int index, {int? explicitColor}) {
+  if (explicitColor != null) return explicitColor;
+  final lower = name.toLowerCase();
+  if (lower.contains('math')) return 0xFF6D4CF6;
+  if (lower.contains('expérimentale') ||
+      lower.contains('science exp') ||
+      lower.contains('svt')) {
+    return 0xFF10B981;
+  }
+  if (lower.contains('informatique') || lower.contains('info')) {
+    return 0xFF0284C7;
+  }
+  if (lower.contains('économie') ||
+      lower.contains('gestion') ||
+      lower.contains('éco')) {
+    return 0xFFF59E0B;
+  }
+  if (lower.contains('lettre') || lower.contains('littéraire')) {
+    return 0xFFEC4899;
+  }
+  if (lower.contains('technique') || lower.contains('techno')) {
+    return 0xFF8B5CF6;
+  }
+  if (lower.contains('base') || lower.contains('collège')) {
+    return 0xFF06B6D4;
+  }
+  if (lower.contains('commun') || lower.contains('tronc')) {
+    return 0xFF64748B;
+  }
+  return _kDashboardDistributionPalette[
+      index % _kDashboardDistributionPalette.length];
+}
+
+/// Computes enrolled student breakdowns by niveau (always) and by filière
+/// (only when at least one class in [classList] is associated with a section).
+ClassDistributionResult computeSchoolClassDistribution(
+  List<Map<String, dynamic>> classList,
+  Map<String, int> classEnrollmentCounts,
+) {
+  if (classList.isEmpty) {
+    return (
+      niveauDistribution: const <FiliereDistributionItem>[],
+      filieres: const <FiliereDistributionItem>[],
+      hasFilieres: false,
+    );
+  }
+
+  final hasFilieres = classList.any(
+    (c) =>
+        c['sections'] != null ||
+        (c['section_id'] != null && c['section_id'].toString().trim().isNotEmpty),
+  );
+
+  final Map<String, ({String label, int sortKey, int displayOrder, int count})>
+      niveauBuckets = {};
+  final Map<String, ({int count, int? explicitColor})> filiereBuckets = {};
+
+  for (final c in classList) {
+    final cid = c['id']?.toString() ?? '';
+    final classCount = classEnrollmentCounts[cid] ?? 0;
+    if (classCount <= 0) continue;
+
+    final niv = c['niveaux'] as Map<String, dynamic>?;
+    final nivCode = niv?['code']?.toString();
+    final nivName = niv?['name']?.toString();
+    final label = formatNiveauCodeShort(nivCode) ??
+        ((nivName != null && nivName.trim().isNotEmpty)
+            ? shortenNiveauLabel(nivName)
+            : 'Autre');
+    final orderHint =
+        (nivCode != null && nivCode.trim().isNotEmpty) ? nivCode : (nivName ?? label);
+    final sortKey = getNiveauSortOrder(orderHint);
+    final displayOrder = (niv?['display_order'] as num?)?.toInt() ?? 999;
+
+    final existingNiv = niveauBuckets[label];
+    if (existingNiv == null) {
+      niveauBuckets[label] = (
+        label: label,
+        sortKey: sortKey,
+        displayOrder: displayOrder,
+        count: classCount,
+      );
+    } else {
+      niveauBuckets[label] = (
+        label: label,
+        sortKey: math.min(existingNiv.sortKey, sortKey),
+        displayOrder: math.min(existingNiv.displayOrder, displayOrder),
+        count: existingNiv.count + classCount,
+      );
+    }
+
+    if (hasFilieres) {
+      final sec = c['sections'] as Map<String, dynamic>?;
+      final secName = sec?['name']?.toString().trim();
+      final filiereLabel = (secName != null && secName.isNotEmpty)
+          ? secName
+          : (niv?['cycle'] == 'base' ? 'Cycle de Base' : 'Tronc Commun');
+      final parsedColor = _parseHexColorInt(sec?['color']);
+      final existingFil = filiereBuckets[filiereLabel];
+      filiereBuckets[filiereLabel] = (
+        count: (existingFil?.count ?? 0) + classCount,
+        explicitColor: existingFil?.explicitColor ?? parsedColor,
+      );
+    }
+  }
+
+  final nivTotal = niveauBuckets.values.fold<int>(0, (s, b) => s + b.count);
+  final List<FiliereDistributionItem> niveauItems;
+  if (nivTotal > 0) {
+    final sortedNiveaux = niveauBuckets.values.toList()
+      ..sort((a, b) {
+        final c1 = a.sortKey.compareTo(b.sortKey);
+        if (c1 != 0) return c1;
+        final c2 = a.displayOrder.compareTo(b.displayOrder);
+        if (c2 != 0) return c2;
+        return b.count.compareTo(a.count);
+      });
+    var idx = 0;
+    niveauItems = sortedNiveaux.map((entry) {
+      final color = _kDashboardDistributionPalette[
+          idx % _kDashboardDistributionPalette.length];
+      idx++;
+      final pct = (entry.count / nivTotal * 100).roundToDouble();
+      return FiliereDistributionItem(
+        label: entry.label,
+        count: entry.count,
+        percentage: pct,
+        colorValue: color,
+      );
+    }).toList();
+  } else {
+    niveauItems = const [];
+  }
+
+  final filTotal = filiereBuckets.values.fold<int>(0, (s, b) => s + b.count);
+  final List<FiliereDistributionItem> filiereItems;
+  if (hasFilieres && filTotal > 0) {
+    final sortedFilieres = filiereBuckets.entries.toList()
+      ..sort((a, b) => b.value.count.compareTo(a.value.count));
+    var idx = 0;
+    filiereItems = sortedFilieres.map((entry) {
+      final color = _getFiliereColorValue(
+        entry.key,
+        idx,
+        explicitColor: entry.value.explicitColor,
+      );
+      idx++;
+      final pct = (entry.value.count / filTotal * 100).roundToDouble();
+      return FiliereDistributionItem(
+        label: entry.key,
+        count: entry.value.count,
+        percentage: pct,
+        colorValue: color,
+      );
+    }).toList();
+  } else {
+    filiereItems = const [];
+  }
+
+  return (
+    niveauDistribution: niveauItems,
+    filieres: filiereItems,
+    hasFilieres: hasFilieres,
+  );
 }

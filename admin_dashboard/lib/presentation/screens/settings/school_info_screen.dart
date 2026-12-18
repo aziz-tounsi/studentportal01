@@ -5,6 +5,7 @@ import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../data/services/school_branding_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/feedback_pill.dart';
 import '../../widgets/ios_loader.dart';
@@ -14,10 +15,18 @@ import '../../widgets/skeleton_loader.dart';
 class SchoolInfoNotifier extends AsyncNotifier<Map<String, dynamic>> {
   @override
   Future<Map<String, dynamic>> build() async {
+    final tenant = ref.watch(authTenantProvider);
+    if (!tenant.isAuthenticated || tenant.schoolId == null) {
+      return {'id': null, 'name': '', 'logo_url': null, 'bio': ''};
+    }
     return await _loadSchool();
   }
 
   Future<String?> _getSchoolId() async {
+    final tenantSchoolId = ref.read(authTenantProvider).schoolId;
+    if (tenantSchoolId != null && tenantSchoolId.isNotEmpty) {
+      return tenantSchoolId;
+    }
     final supabase = Supabase.instance.client;
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) return null;

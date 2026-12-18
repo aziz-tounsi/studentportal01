@@ -28,13 +28,12 @@ class SupabaseConfig {
   /// Main client for user auth and normal operations
   static SupabaseClient get client => Supabase.instance.client;
   
-  /// Admin operations are securely executed through Edge Functions.
-  /// For backward compatibility with existing screen queries, this returns the authenticated
-  /// client governed by tenant-isolated RLS. If an explicit environment key is supplied
-  /// during local testing, it uses it.
+  /// Admin operations execute through Edge Functions and tenant-isolated RLS.
+  /// Web and release builds always use the authenticated session client so no
+  /// service_role privilege ever exists in client bundles.
   static SupabaseClient? _adminClient;
   static SupabaseClient get adminClient {
-    if (serviceRoleKey.isNotEmpty) {
+    if (kDebugMode && !kIsWeb && serviceRoleKey.isNotEmpty) {
       _adminClient ??= SupabaseClient(url, serviceRoleKey);
       return _adminClient!;
     }

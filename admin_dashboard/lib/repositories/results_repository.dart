@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/utils/school_niveaux_scope.dart';
 import '../data/models/grading_config_model.dart';
 import '../data/models/student_result_model.dart';
 import '../data/models/tunisian_coefficients.dart';
@@ -8,13 +9,31 @@ class ResultsRepository {
 
   ResultsRepository(this._client);
 
-  /// Get all academic years (optionally filtered by schoolId)
-  Future<List<Map<String, dynamic>>> getAcademicYears({String? schoolId}) async {
-    var query = _client.from('academic_years').select();
-    if (schoolId != null && schoolId.isNotEmpty) {
-      query = query.eq('school_id', schoolId);
+  Future<String> _resolveSchoolId([String? explicitSchoolId]) async {
+    if (explicitSchoolId != null && explicitSchoolId.isNotEmpty) {
+      return explicitSchoolId;
     }
-    final response = await query
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw Exception('Non connecté');
+    final row = await _client
+        .from('users')
+        .select('school_id')
+        .eq('id', uid)
+        .maybeSingle();
+    final sid = row?['school_id']?.toString();
+    if (sid == null || sid.isEmpty) {
+      throw Exception('Établissement non disponible');
+    }
+    return sid;
+  }
+
+  /// Get all academic years (filtered by schoolId)
+  Future<List<Map<String, dynamic>>> getAcademicYears({String? schoolId}) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    final response = await _client
+        .from('academic_years')
+        .select()
+        .eq('school_id', resolvedSchoolId)
         .order('is_current', ascending: false)
         .order('start_date', ascending: false);
     return List<Map<String, dynamic>>.from(response);
@@ -25,15 +44,14 @@ class ResultsRepository {
     String? academicYearId, {
     String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     var query = _client
         .from('semesters')
-        .select('id, name, number, start_date, end_date, academic_year_id, is_current');
+        .select('id, name, number, start_date, end_date, academic_year_id, is_current')
+        .eq('school_id', resolvedSchoolId);
 
     if (academicYearId != null && academicYearId.isNotEmpty) {
       query = query.eq('academic_year_id', academicYearId);
-    }
-    if (schoolId != null && schoolId.isNotEmpty) {
-      query = query.eq('school_id', schoolId);
     }
 
     final response = await query.order('number', ascending: true);
@@ -42,25 +60,34 @@ class ResultsRepository {
 
   /// Get semesters for a specific academic year only
   Future<List<Map<String, dynamic>>> getSemestersForYear(
-    String academicYearId,
-  ) async {
+    String academicYearId, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     final response = await _client
         .from('semesters')
         .select('id, name, number, start_date, end_date, academic_year_id, is_current')
+        .eq('school_id', resolvedSchoolId)
         .eq('academic_year_id', academicYearId)
         .order('number', ascending: true);
 
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Get all niveaux (grade levels)
-  Future<List<Map<String, dynamic>>> getNiveaux() async {
+  /// Get all niveaux (grade levels scoped to active school)
+  Future<List<Map<String, dynamic>>> getNiveaux({String? schoolId}) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    final signalFuture = SchoolNiveauxScope.loadSignal(_client, resolvedSchoolId);
     final response = await _client
         .from('niveaux')
         .select('id, name, code, display_order, is_active, has_sections')
         .eq('is_active', true)
         .order('display_order');
-    return List<Map<String, dynamic>>.from(response);
+    final signal = await signalFuture;
+    return SchoolNiveauxScope.filterRawNiveaux(
+      List<Map<String, dynamic>>.from(response),
+      signal,
+    );
   }
 
   /// Get sections for a niveau (field/section)
@@ -82,37 +109,43 @@ class ResultsRepository {
         .toList();
   }
 
-  /// Get all classes
+  /// Get all classes scoped to active school
   Future<List<Map<String, dynamic>>> getClasses({String? schoolId}) async {
-    var query = _client
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    final response = await _client
         .from('classes')
         .select(
           'id, name, niveau_id, section_id, school_id, is_active, niveaux(id, name, code), sections(id, name, code)',
         )
-        .eq('is_active', true);
-    if (schoolId != null) {
-      query = query.eq('school_id', schoolId);
-    }
-    final response = await query.order('name');
+        .eq('school_id', resolvedSchoolId)
+        .eq('is_active', true)
+        .order('name');
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Get groups for a class
-  Future<List<Map<String, dynamic>>> getGroups(String classId) async {
+  /// Get groups for a class scoped to active school
+  Future<List<Map<String, dynamic>>> getGroups(
+    String classId, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     final response = await _client
         .from('groups')
         .select()
+        .eq('school_id', resolvedSchoolId)
         .eq('class_id', classId)
         .order('name');
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Get students enrolled in a class for the current academic year
+  /// Get students enrolled in a class for the current academic year scoped to active school
   Future<List<Map<String, dynamic>>> getEnrolledStudents({
     String? academicYearId,
     String? classId,
     String? searchQuery,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     var query = _client
         .from('enrollments')
         .select('''
@@ -144,6 +177,7 @@ class ResultsRepository {
             sections (id, name, code)
           )
         ''')
+        .eq('school_id', resolvedSchoolId)
         .eq('is_active', true);
 
     // Filter by academic year if provided
@@ -221,11 +255,13 @@ class ResultsRepository {
     return results;
   }
 
-  /// Get subject offerings for a class and semester
+  /// Get subject offerings for a class and semester scoped to active school
   Future<List<Map<String, dynamic>>> getSubjectOfferings({
     required String classId,
     required String semesterId,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     final response = await _client
         .from('subject_offerings')
         .select('''
@@ -246,16 +282,19 @@ class ResultsRepository {
             weight_percent
           )
         ''')
+        .eq('school_id', resolvedSchoolId)
         .eq('class_id', classId)
         .eq('semester_id', semesterId);
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Get grades for a student enrollment
+  /// Get grades for a student enrollment scoped to active school
   Future<List<Map<String, dynamic>>> getStudentGrades({
     required String enrollmentId,
     String? semesterId,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     var query = _client
         .from('grades')
         .select('''
@@ -275,6 +314,7 @@ class ResultsRepository {
           ),
           subject_offerings!inner (
             id,
+            school_id,
             coefficient,
             semester_id,
             subjects!inner (
@@ -284,7 +324,8 @@ class ResultsRepository {
             )
           )
         ''')
-        .eq('enrollment_id', enrollmentId);
+        .eq('enrollment_id', enrollmentId)
+        .eq('subject_offerings.school_id', resolvedSchoolId);
 
     if (semesterId != null) {
       query = query.eq('subject_offerings.semester_id', semesterId);
@@ -294,17 +335,20 @@ class ResultsRepository {
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Get all grades for a class
+  /// Get all grades for a class scoped to active school
   Future<List<Map<String, dynamic>>> getClassGrades({
     required String classId,
     required String academicYearId,
     String? semesterId,
     String? groupId,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     // First get all enrollments
     var enrollmentQuery = _client
         .from('enrollments')
         .select('id, user_id, student_code')
+        .eq('school_id', resolvedSchoolId)
         .eq('class_id', classId)
         .eq('academic_year_id', academicYearId)
         .eq('is_active', true);
@@ -320,7 +364,7 @@ class ResultsRepository {
 
     if (enrollmentIds.isEmpty) return [];
 
-    // Get all grades for these enrollments
+    // Get all grades for these enrollments scoped to active school
     var gradesQuery = _client
         .from('grades')
         .select('''
@@ -337,8 +381,9 @@ class ResultsRepository {
             name,
             weight_percent
           ),
-          subject_offerings (
+          subject_offerings!inner (
             id,
+            school_id,
             coefficient,
             semester_id,
             subjects (
@@ -348,13 +393,14 @@ class ResultsRepository {
             )
           )
         ''')
+        .eq('subject_offerings.school_id', resolvedSchoolId)
         .inFilter('enrollment_id', enrollmentIds);
 
     final response = await gradesQuery;
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Save or update a grade
+  /// Save or update a grade (verifying enrollment and offering belong to active school)
   Future<void> saveGrade({
     required String enrollmentId,
     required String studentId,
@@ -362,7 +408,29 @@ class ResultsRepository {
     required String componentId,
     required double? value,
     required String status,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    final enrollmentCheck = await _client
+        .from('enrollments')
+        .select('id')
+        .eq('id', enrollmentId)
+        .eq('school_id', resolvedSchoolId)
+        .maybeSingle();
+    if (enrollmentCheck == null) {
+      throw Exception('Inscription introuvable pour cet établissement.');
+    }
+
+    final offeringCheck = await _client
+        .from('subject_offerings')
+        .select('id')
+        .eq('id', subjectOfferingId)
+        .eq('school_id', resolvedSchoolId)
+        .maybeSingle();
+    if (offeringCheck == null) {
+      throw Exception('Matière introuvable pour cet établissement.');
+    }
+
     // Check if grade exists
     final existing = await _client
         .from('grades')
@@ -400,7 +468,11 @@ class ResultsRepository {
   }
 
   /// Save multiple grades at once
-  Future<void> saveBulkGrades(List<Map<String, dynamic>> grades) async {
+  Future<void> saveBulkGrades(
+    List<Map<String, dynamic>> grades, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     for (final grade in grades) {
       await saveGrade(
         enrollmentId: grade['enrollment_id'],
@@ -409,15 +481,18 @@ class ResultsRepository {
         componentId: grade['component_id'],
         value: grade['grade_value'],
         status: grade['status'] ?? 'graded',
+        schoolId: resolvedSchoolId,
       );
     }
   }
 
-  /// Calculate student result
+  /// Calculate student result scoped to active school
   Future<StudentResult> calculateStudentResult({
     required String enrollmentId,
     required GradingConfiguration config,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     // Get enrollment details
     final enrollment = await _client
         .from('enrollments')
@@ -447,6 +522,7 @@ class ResultsRepository {
           )
         ''')
         .eq('id', enrollmentId)
+        .eq('school_id', resolvedSchoolId)
         .single();
 
     final user = enrollment['users'] as Map<String, dynamic>;
@@ -455,7 +531,7 @@ class ResultsRepository {
     final yearData = enrollment['academic_years'] as Map<String, dynamic>;
 
     // Get semesters
-    final semesters = await getSemesters(yearData['id']);
+    final semesters = await getSemesters(yearData['id'], schoolId: resolvedSchoolId);
 
     // Build semester results
     final semesterResults = <SemesterResult>[];
@@ -465,12 +541,14 @@ class ResultsRepository {
       final offerings = await getSubjectOfferings(
         classId: classData['id'],
         semesterId: semester['id'],
+        schoolId: resolvedSchoolId,
       );
 
       // Get grades for this enrollment
       final grades = await getStudentGrades(
         enrollmentId: enrollmentId,
         semesterId: semester['id'],
+        schoolId: resolvedSchoolId,
       );
 
       // Build subject results
@@ -532,30 +610,36 @@ class ResultsRepository {
     required String classId,
     required String academicYearId,
     required GradingConfiguration config,
+    String? schoolId,
   }) async {
-    // Get class details
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    // Get class details within active school
     final classData = await _client
         .from('classes')
         .select()
         .eq('id', classId)
+        .eq('school_id', resolvedSchoolId)
         .single();
 
     final yearData = await _client
         .from('academic_years')
         .select()
         .eq('id', academicYearId)
+        .eq('school_id', resolvedSchoolId)
         .single();
 
-    // Get all enrollments
+    // Get all enrollments within active school
     var enrollments = await getEnrolledStudents(
       academicYearId: academicYearId,
       classId: classId,
+      schoolId: resolvedSchoolId,
     );
 
     if (enrollments.isEmpty) {
       enrollments = await getEnrolledStudents(
         academicYearId: null,
         classId: classId,
+        schoolId: resolvedSchoolId,
       );
     }
 
@@ -588,24 +672,50 @@ class ResultsRepository {
     );
   }
 
-  /// Save grading configuration
-  Future<void> saveGradingConfiguration(GradingConfiguration config) async {
-    await _client.from('app_settings').upsert({
-      'key': 'grading_config_${config.id}',
+  /// Save grading configuration scoped to school
+  Future<void> saveGradingConfiguration(
+    GradingConfiguration config, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    final key = 'grading_config_${config.id}';
+    final existing = await _client
+        .from('app_settings')
+        .select('id')
+        .eq('school_id', resolvedSchoolId)
+        .eq('key', key)
+        .maybeSingle();
+
+    final payload = {
+      'school_id': resolvedSchoolId,
+      'key': key,
       'value': config.toJson(),
       'description':
           'Grading configuration for ${config.level.label} ${config.section?.label ?? ''}',
       'updated_at': DateTime.now().toIso8601String(),
-    }, onConflict: 'key');
+    };
+
+    if (existing != null) {
+      await _client
+          .from('app_settings')
+          .update(payload)
+          .eq('id', existing['id'])
+          .eq('school_id', resolvedSchoolId);
+    } else {
+      await _client.from('app_settings').insert(payload);
+    }
   }
 
-  /// Load grading configuration
+  /// Load grading configuration scoped to school
   Future<GradingConfiguration?> loadGradingConfiguration(
-    String configId,
-  ) async {
+    String configId, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
     final result = await _client
         .from('app_settings')
         .select('value')
+        .eq('school_id', resolvedSchoolId)
         .eq('key', 'grading_config_$configId')
         .maybeSingle();
 
@@ -613,13 +723,18 @@ class ResultsRepository {
     return GradingConfiguration.fromJson(result['value']);
   }
 
-  /// Get or create default configuration for a class
-  Future<GradingConfiguration> getConfigurationForClass(String classId) async {
-    // Get class details
+  /// Get or create default configuration for a class scoped to school
+  Future<GradingConfiguration> getConfigurationForClass(
+    String classId, {
+    String? schoolId,
+  }) async {
+    final resolvedSchoolId = await _resolveSchoolId(schoolId);
+    // Get class details within active school
     final classData = await _client
         .from('classes')
         .select('*, niveaux(code, cycle)')
         .eq('id', classId)
+        .eq('school_id', resolvedSchoolId)
         .single();
 
     final year = classData['year'] as int?;
@@ -678,7 +793,10 @@ class ResultsRepository {
 
     // Try to load saved config
     final configId = '${level.name}_${academicSection?.name ?? 'default'}';
-    final savedConfig = await loadGradingConfiguration(configId);
+    final savedConfig = await loadGradingConfiguration(
+      configId,
+      schoolId: resolvedSchoolId,
+    );
 
     if (savedConfig != null) {
       return savedConfig;

@@ -71,9 +71,29 @@ final adminContextProvider = FutureProvider<AdminContext?>((ref) async {
 
 class SubjectOfferingsSyncService {
   final SupabaseClient _client;
+  final String? _schoolId;
 
-  SubjectOfferingsSyncService([SupabaseClient? client])
+  SubjectOfferingsSyncService([SupabaseClient? client, this._schoolId])
       : _client = client ?? Supabase.instance.client;
+
+  Future<String> _requireSchoolId([String? explicitSchoolId]) async {
+    final direct = explicitSchoolId ?? _schoolId;
+    if (direct != null && direct.isNotEmpty) return direct;
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('Session non authentifiée');
+    }
+    final row = await _client
+        .from('users')
+        .select('school_id')
+        .eq('id', userId)
+        .maybeSingle();
+    final resolved = row?['school_id']?.toString();
+    if (resolved == null || resolved.isEmpty) {
+      throw StateError('Établissement non disponible');
+    }
+    return resolved;
+  }
 
   /// Sync subject offerings for a specific class and semester
   /// Uses the curriculum for the class's niveau/section as the source
@@ -114,7 +134,9 @@ class SubjectOfferingsSyncService {
   Future<List<Map<String, dynamic>>> getOfferingsForClass({
     required String classId,
     required String semesterId,
+    String? schoolId,
   }) async {
+    final resolvedSchoolId = await _requireSchoolId(schoolId);
     final response = await _client
         .from('subject_offerings')
         .select('''
@@ -135,6 +157,7 @@ class SubjectOfferingsSyncService {
             color
           )
         ''')
+        .eq('school_id', resolvedSchoolId)
         .eq('class_id', classId)
         .eq('semester_id', semesterId)
         .eq('is_active', true)
@@ -145,7 +168,8 @@ class SubjectOfferingsSyncService {
 }
 
 final subjectOfferingsSyncServiceProvider = Provider<SubjectOfferingsSyncService>((ref) {
-  return SubjectOfferingsSyncService();
+  final tenant = ref.watch(authTenantProvider);
+  return SubjectOfferingsSyncService(Supabase.instance.client, tenant.schoolId);
 });
 
 // ============================================================

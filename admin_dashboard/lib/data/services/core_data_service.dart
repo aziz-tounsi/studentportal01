@@ -752,24 +752,27 @@ class CoreDataService {
     bool justified = false,
     String? reason,
   }) async {
-    // Validate that subject_offering.class_id matches enrollment.class_id
+    // Validate that subject_offering belongs to the same class & school as enrollment
     final enrollment = await _client
         .from('enrollments')
-        .select('class_id, user_id')
+        .select('class_id, user_id, school_id')
         .eq('id', enrollmentId)
         .single();
     
     final offering = await _client
         .from('subject_offerings')
-        .select('class_id')
+        .select('class_id, school_id')
         .eq('id', subjectOfferingId)
         .single();
     
-    if (enrollment['class_id'] != offering['class_id']) {
-      throw Exception('Subject offering class does not match enrollment class');
+    if (enrollment['class_id'] != offering['class_id'] ||
+        enrollment['school_id'] == null ||
+        enrollment['school_id'] != offering['school_id']) {
+      throw Exception('Subject offering class or school does not match enrollment');
     }
 
     await _client.from('absence_records').insert({
+      'school_id': enrollment['school_id'],
       'enrollment_id': enrollmentId,
       'subject_offering_id': subjectOfferingId,
       'student_id': enrollment['user_id'],
@@ -788,25 +791,28 @@ class CoreDataService {
     required String componentId,
     required double gradeValue,
   }) async {
-    // Validate
+    // Validate class and school alignment
     final enrollment = await _client
         .from('enrollments')
-        .select('class_id, user_id')
+        .select('class_id, user_id, school_id')
         .eq('id', enrollmentId)
         .single();
     
     final offering = await _client
         .from('subject_offerings')
-        .select('class_id')
+        .select('class_id, school_id')
         .eq('id', subjectOfferingId)
         .single();
     
-    if (enrollment['class_id'] != offering['class_id']) {
-      throw Exception('Subject offering class does not match enrollment class');
+    if (enrollment['class_id'] != offering['class_id'] ||
+        enrollment['school_id'] == null ||
+        enrollment['school_id'] != offering['school_id']) {
+      throw Exception('Subject offering class or school does not match enrollment');
     }
 
     // Upsert grade
     await _client.from('grades').upsert({
+      'school_id': enrollment['school_id'],
       'enrollment_id': enrollmentId,
       'subject_offering_id': subjectOfferingId,
       'component_id': componentId,

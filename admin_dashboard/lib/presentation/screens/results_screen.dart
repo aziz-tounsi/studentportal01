@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/niveau_helper.dart';
 import '../../core/utils/pagination_helper.dart';
+import '../providers/auth_provider.dart';
 import '../providers/results_provider.dart';
 import '../providers/semesters_provider.dart';
 import '../widgets/results/grading_config_dialog.dart';
@@ -195,16 +196,20 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) {
-        final provider = ResultsProvider(Supabase.instance.client);
-        provider.initialize();
-        return provider;
-      },
-      child: rp.Consumer(
-        builder: (context, ref, _) {
-          final activeSemesterId = ref.watch(currentActiveSemesterIdProvider);
-          return Consumer<ResultsProvider>(
+    return rp.Consumer(
+      builder: (context, ref, _) {
+        final tenant = ref.watch(authTenantProvider);
+        final activeSemesterId = ref.watch(currentActiveSemesterIdProvider);
+        return ChangeNotifierProvider(
+          key: ValueKey('results_${tenant.dataEpoch}_${tenant.schoolId ?? 'none'}'),
+          create: (_) {
+            final provider = ResultsProvider(Supabase.instance.client);
+            if (tenant.schoolId != null && tenant.schoolId!.isNotEmpty) {
+              provider.initialize();
+            }
+            return provider;
+          },
+          child: Consumer<ResultsProvider>(
             builder: (context, provider, _) {
               providerRef = provider;
               if (activeSemesterId != null && provider.selectedSemesterId != activeSemesterId) {
@@ -297,9 +302,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
               ),
               );
             },
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 

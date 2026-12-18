@@ -203,14 +203,7 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
           'exam_types',
         )
       else
-        safeList(
-          supabase
-              .from('exam_types')
-              .select()
-              .eq('is_active', true)
-              .order('name'),
-          'exam_types',
-        ),
+        Future.value(const []),
     ]);
     final signal = await signalFuture;
 
@@ -623,7 +616,11 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       final admin = SupabaseConfig.adminClient;
       final payload = examType.toJson();
       if (payload['school_id'] == null || payload['school_id'].toString().isEmpty) {
-        payload['school_id'] = await _getSchoolId(admin);
+        final schoolId = await _getSchoolId(admin);
+        if (schoolId == null || schoolId.isEmpty) {
+          throw Exception('Établissement introuvable');
+        }
+        payload['school_id'] = schoolId;
       }
       final row = await admin.from('exam_types').insert(payload).select().single();
       final saved = ExamTypeModel.fromJson(Map<String, dynamic>.from(row));
@@ -647,10 +644,17 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     });
 
     try {
-      await SupabaseConfig.adminClient
+      final admin = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(admin);
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement introuvable');
+      }
+      final payload = examType.toJson()..['school_id'] = schoolId;
+      await admin
           .from('exam_types')
-          .update(examType.toJson())
-          .eq('id', id);
+          .update(payload)
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -669,10 +673,16 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     });
 
     try {
-      await SupabaseConfig.adminClient
+      final admin = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(admin);
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement introuvable');
+      }
+      await admin
           .from('exam_types')
           .update({'is_active': false})
-          .inFilter('id', ids);
+          .inFilter('id', ids)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -751,10 +761,13 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     });
     try {
       final admin = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(admin);
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement introuvable');
+      }
       final data = <String, dynamic>{};
       if (trimmedName != null) {
-        final schoolId = await _getSchoolId(admin);
-        if (schoolId != null && trimmedName.isNotEmpty) {
+        if (trimmedName.isNotEmpty) {
           await ClassNameHelper.ensureUniqueInSchool(
             admin,
             schoolId: schoolId,
@@ -766,7 +779,13 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
       }
       if (sectionId != null) data['section_id'] = sectionId;
 
-      await admin.from('classes').update(data).eq('id', id);
+      if (data.isNotEmpty) {
+        await admin
+            .from('classes')
+            .update(data)
+            .eq('id', id)
+            .eq('school_id', schoolId);
+      }
       state = AsyncData(await _load());
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
@@ -785,7 +804,16 @@ class GradeLevelsNotifier extends AsyncNotifier<GradeLevelsState> {
     });
 
     try {
-      await SupabaseConfig.adminClient.from('classes').delete().eq('id', id);
+      final admin = SupabaseConfig.adminClient;
+      final schoolId = await _getSchoolId(admin);
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement introuvable');
+      }
+      await admin
+          .from('classes')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
       ref.invalidate(curriculumProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);

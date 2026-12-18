@@ -122,8 +122,14 @@ class AdminApp extends ConsumerWidget {
                     Expanded(child: _buildGuardedBody(content, authState)),
                   ],
                 ),
-                if (awaitingStartupVerification)
-                  const Positioned.fill(child: AdminStartupGuardScreen()),
+                if (awaitingStartupVerification || authState.isLoggingOut)
+                  Positioned.fill(
+                    child: AdminStartupGuardScreen(
+                      message: authState.isLoggingOut
+                          ? 'Enregistrement et déconnexion...'
+                          : null,
+                    ),
+                  ),
               ],
             ),
           ),

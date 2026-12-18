@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 /// Opening splash/guard screen shown while verifying the admin session.
 class AdminStartupGuardScreen extends StatelessWidget {
-  const AdminStartupGuardScreen({super.key});
+  final String? message;
+
+  const AdminStartupGuardScreen({super.key, this.message});
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +35,17 @@ class AdminStartupGuardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             const StartupPillLoader(),
+            if (message != null && message!.trim().isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                message!,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+            ],
           ],
         ),
       ),

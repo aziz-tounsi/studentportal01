@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/pagination_helper.dart';
 import '../../providers/absences_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
@@ -1613,6 +1614,9 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
 
   // ==================== ACTIONS ====================
   Future<void> _toggleJustified(AbsenceModel absence) async {
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+
     final nextJustified = !absence.justified;
     ref.read(studentAbsencesProvider(widget.studentId).notifier).toggleJustified(absence.id, nextJustified);
 
@@ -1632,7 +1636,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
       await SupabaseConfig.adminClient
           .from('absence_records')
           .update({'justified': nextJustified})
-          .eq('id', absence.id);
+          .eq('id', absence.id)
+          .eq('school_id', schoolId);
 
       ref.read(undoRedoProvider.notifier).recordAction(
         AppAction(
@@ -1640,17 +1645,21 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
           title: nextJustified ? 'Justifier absence' : 'Non-justifier absence',
           description: nextJustified ? 'Absence $absDetail justifiée' : 'Absence $absDetail non justifiée',
           undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .update({'justified': absence.justified})
-                .eq('id', absence.id);
+                .eq('id', absence.id)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).toggleJustified(absence.id, absence.justified);
           },
           redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .update({'justified': nextJustified})
-                .eq('id', absence.id);
+                .eq('id', absence.id)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).toggleJustified(absence.id, nextJustified);
           },
         ),
@@ -1736,6 +1745,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
     );
 
     if (confirmed != true) return;
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
 
     ref.read(studentAbsencesProvider(widget.studentId).notifier).removeAbsence(absence.id);
     setState(() => _selectedAbsences.remove(absence.id));
@@ -1753,7 +1764,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
       await SupabaseConfig.adminClient
           .from('absence_records')
           .delete()
-          .eq('id', absence.id);
+          .eq('id', absence.id)
+          .eq('school_id', schoolId);
 
       ref.read(undoRedoProvider.notifier).recordAction(
         AppAction(
@@ -1761,8 +1773,10 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
           title: 'Suppression absence',
           description: 'Suppression de l\'absence $absDetail',
           undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient.from('absence_records').insert({
               'id': absence.id,
+              'school_id': schoolId,
               'enrollment_id': absence.enrollmentId,
               'subject_offering_id': absence.subjectOfferingId,
               'student_id': absence.studentId,
@@ -1775,10 +1789,12 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             r.read(studentAbsencesProvider(widget.studentId).notifier).load();
           },
           redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .delete()
-                .eq('id', absence.id);
+                .eq('id', absence.id)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).removeAbsence(absence.id);
           },
         ),
@@ -1794,6 +1810,9 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
   // ==================== BULK ACTIONS ====================
   Future<void> _bulkToggleJustified(bool justified) async {
     if (_selectedAbsences.isEmpty) return;
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+
     final ids = _selectedAbsences.toList();
     final count = ids.length;
     final sName = ref.read(studentAbsencesProvider(widget.studentId)).value?.user['full_name'] as String? ?? 'Étudiant';
@@ -1812,7 +1831,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
       await SupabaseConfig.adminClient
           .from('absence_records')
           .update({'justified': justified})
-          .inFilter('id', ids);
+          .inFilter('id', ids)
+          .eq('school_id', schoolId);
 
       ref.read(undoRedoProvider.notifier).recordAction(
         AppAction(
@@ -1822,17 +1842,21 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
               ? '$count absence(s) de "$sName" justifiée(s)'
               : '$count absence(s) de "$sName" non justifiée(s)',
           undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .update({'justified': !justified})
-                .inFilter('id', ids);
+                .inFilter('id', ids)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).bulkToggleJustified(ids, !justified);
           },
           redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .update({'justified': justified})
-                .inFilter('id', ids);
+                .inFilter('id', ids)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).bulkToggleJustified(ids, justified);
           },
         ),
@@ -1920,6 +1944,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
     );
 
     if (confirmed != true) return;
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
 
     final ids = _selectedAbsences.toList();
     final absencesList = ref.read(studentAbsencesProvider(widget.studentId)).value?.absences ?? [];
@@ -1937,7 +1963,8 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
       await SupabaseConfig.adminClient
           .from('absence_records')
           .delete()
-          .inFilter('id', ids);
+          .inFilter('id', ids)
+          .eq('school_id', schoolId);
 
       ref.read(undoRedoProvider.notifier).recordAction(
         AppAction(
@@ -1945,8 +1972,10 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
           title: 'Suppression en masse',
           description: 'Suppression de $count absence(s) de "$sName"',
           undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             final insertRows = toDelete.map((a) => {
               'id': a.id,
+              'school_id': schoolId,
               'enrollment_id': a.enrollmentId,
               'subject_offering_id': a.subjectOfferingId,
               'student_id': a.studentId,
@@ -1962,10 +1991,12 @@ class _StudentAbsencesScreenState extends ConsumerState<StudentAbsencesScreen> {
             r.read(studentAbsencesProvider(widget.studentId).notifier).load();
           },
           redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
             await SupabaseConfig.adminClient
                 .from('absence_records')
                 .delete()
-                .inFilter('id', ids);
+                .inFilter('id', ids)
+                .eq('school_id', schoolId);
             r.read(studentAbsencesProvider(widget.studentId).notifier).bulkRemove(ids);
           },
         ),

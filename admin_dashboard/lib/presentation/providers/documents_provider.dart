@@ -621,7 +621,15 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('documents').delete().eq('id', id);
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+      await SupabaseConfig.client
+          .from('documents')
+          .delete()
+          .eq('id', id)
+          .eq('school_id', schoolId);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -638,7 +646,15 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     });
 
     try {
-      await SupabaseConfig.client.from('documents').delete().filter('id', 'in', ids);
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non disponible');
+      }
+      await SupabaseConfig.client
+          .from('documents')
+          .delete()
+          .eq('school_id', schoolId)
+          .filter('id', 'in', ids);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

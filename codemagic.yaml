@@ -1,0 +1,82 @@
+workflows:
+  ios-appstore:
+    name: Talim iOS App Store Release
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.studentportal.studentPortal
+      vars:
+        BUNDLE_ID: "com.studentportal.studentPortal"
+        XCODE_WORKSPACE: "studentportal01/ios/Runner.xcworkspace"
+        XCODE_SCHEME: "Runner"
+        # Optional: fill the Apple ID (numeric) from App Store Connect -> App Information
+        # so Codemagic auto-increments strictly above the latest uploaded TestFlight build.
+        APP_STORE_APPLE_ID: ""
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events:
+        - push
+        - tag
+      branch_patterns:
+        - pattern: 'main'
+          include: true
+          source: true
+        - pattern: 'saas-upgrade'
+          include: true
+          source: true
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+      when:
+        changeset:
+          includes:
+            - 'studentportal01/**'
+            - 'codemagic.yaml'
+    scripts:
+      - name: Configure Flutter & inspect toolchain
+        script: |
+          flutter config --no-enable-swift-package-manager
+          flutter --version
+          xcodebuild -version
+      - name: Get Flutter dependencies & run static checks
+        script: |
+          cd studentportal01
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Install iOS CocoaPods dependencies
+        script: |
+          cd studentportal01/ios
+          pod install --repo-update
+      - name: Apply App Store provisioning profiles to Xcode project
+        script: |
+          xcode-project use-profiles --project studentportal01/ios/Runner.xcodeproj
+      - name: Build signed Release IPA for App Store Connect
+        script: |
+          set -euo pipefail
+          cd studentportal01
+          if [ -n "${APP_STORE_APPLE_ID:-}" ]; then
+            LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo "0")
+            BUILD_NUMBER=$((LATEST_BUILD_NUMBER + 1))
+          else
+            BUILD_NUMBER=$(( $(date +%s) - 1700000000 ))
+          fi
+          echo "Using iOS build number: $BUILD_NUMBER"
+          flutter build ipa --release \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - studentportal01/build/ios/ipa/*.ipa
+      - studentportal01/build/ios/archive/*.xcarchive/**/*.dSYM
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

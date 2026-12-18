@@ -29,7 +29,10 @@ class _FakeLogoutAuthNotifier extends AuthNotifier {
       );
 
   @override
-  Future<void> signOut({bool global = false}) async {
+  Future<void> signOut({
+    bool global = false,
+    Future<void> Function()? onFlushPendingWork,
+  }) async {
     signOutCalled = true;
     state = AdminAuthState(accessVerified: true);
   }

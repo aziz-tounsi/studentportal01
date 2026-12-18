@@ -55,66 +55,110 @@ class TimetableNotifier extends AsyncNotifier<TimetableState> {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Non connecte');
 
-    final profile = await supabase.from('users').select('school_id').eq('id', user.id).single();
-    
-    try {
-      final data = await supabase.from('timetable_slots').select('*, subject_offerings(subject_id, class_id, teacher_id, subjects(name), classes(name, school_id), users(full_name))').order('day_of_week').order('start_time');
+    var schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) {
+      final profile = await supabase
+          .from('users')
+          .select('school_id')
+          .eq('id', user.id)
+          .maybeSingle();
+      schoolId = profile?['school_id']?.toString();
+    }
+    if (schoolId == null || schoolId.isEmpty) return TimetableState(slots: []);
 
-      final slots = (data as List).map((e) => TimetableSlot.fromJson(e)).where((s) => s.className != null).toList();
+    try {
+      final data = await supabase
+          .from('timetable_slots')
+          .select(
+            '*, subject_offerings!inner(school_id, subject_id, class_id, teacher_id, '
+            'subjects(name), classes(name, school_id), users(full_name))',
+          )
+          .eq('subject_offerings.school_id', schoolId)
+          .order('day_of_week')
+          .order('start_time');
+
+      final slots = (data as List)
+          .map((e) => TimetableSlot.fromJson(e))
+          .where((s) => s.className != null)
+          .toList();
       return TimetableState(slots: slots);
     } catch (e) {
       debugPrint('TimetableNotifier error: $e - using fallback');
-      // Fallback: fetch slots without nested relations
+      // Fallback: load this school's offerings first so timetable_slots stay tenant-isolated
       try {
-        final slots = await supabase.from('timetable_slots').select('*').order('day_of_week').order('start_time');
-        
-        if ((slots as List).isEmpty) return TimetableState(slots: []);
-        
-        // Get unique subject_offering_ids
-        final offeringIds = slots.map((s) => s['subject_offering_id']).where((id) => id != null).toSet().toList();
-        if (offeringIds.isEmpty) return TimetableState(slots: []);
-        
-        final offerings = await supabase.from('subject_offerings').select('id, subject_id, class_id, teacher_id').inFilter('id', offeringIds);
-        
-        Map<String, dynamic> offeringsMap = {};
-        for (var o in (offerings as List)) {
-          offeringsMap[o['id']] = o;
+        final offerings = await supabase
+            .from('subject_offerings')
+            .select('id, subject_id, class_id, teacher_id')
+            .eq('school_id', schoolId);
+
+        if ((offerings as List).isEmpty) return TimetableState(slots: []);
+
+        final Map<String, dynamic> offeringsMap = {};
+        final offeringIds = <String>[];
+        for (var o in offerings) {
+          final id = o['id']?.toString();
+          if (id != null && id.isNotEmpty) {
+            offeringsMap[id] = o;
+            offeringIds.add(id);
+          }
         }
-        
-        // Get subjects, classes, teachers
-        final subjectIds = (offerings).map((o) => o['subject_id']).where((id) => id != null).toSet().toList();
-        final classIds = (offerings).map((o) => o['class_id']).where((id) => id != null).toSet().toList();
-        final teacherIds = (offerings).map((o) => o['teacher_id']).where((id) => id != null).toSet().toList();
-        
+        if (offeringIds.isEmpty) return TimetableState(slots: []);
+
+        final slots = await supabase
+            .from('timetable_slots')
+            .select('*')
+            .inFilter('subject_offering_id', offeringIds)
+            .order('day_of_week')
+            .order('start_time');
+
+        if ((slots as List).isEmpty) return TimetableState(slots: []);
+
+        // Get subjects, classes, teachers within this school only
+        final subjectIds = offerings.map((o) => o['subject_id']).where((id) => id != null).toSet().toList();
+        final classIds = offerings.map((o) => o['class_id']).where((id) => id != null).toSet().toList();
+        final teacherIds = offerings.map((o) => o['teacher_id']).where((id) => id != null).toSet().toList();
+
         Map<String, dynamic> subjectsMap = {};
         Map<String, dynamic> classesMap = {};
         Map<String, dynamic> teachersMap = {};
-        
+
         if (subjectIds.isNotEmpty) {
-          final subjects = await supabase.from('subjects').select('id, name').inFilter('id', subjectIds);
+          final subjects = await supabase
+              .from('subjects')
+              .select('id, name')
+              .eq('school_id', schoolId)
+              .inFilter('id', subjectIds);
           for (var s in (subjects as List)) {
             subjectsMap[s['id']] = s;
           }
         }
         if (classIds.isNotEmpty) {
-          final classes = await supabase.from('classes').select('id, name, school_id').inFilter('id', classIds);
+          final classes = await supabase
+              .from('classes')
+              .select('id, name, school_id')
+              .eq('school_id', schoolId)
+              .inFilter('id', classIds);
           for (var c in (classes as List)) {
             classesMap[c['id']] = c;
           }
         }
         if (teacherIds.isNotEmpty) {
-          final teachers = await supabase.from('users').select('id, full_name').inFilter('id', teacherIds);
+          final teachers = await supabase
+              .from('users')
+              .select('id, full_name')
+              .eq('school_id', schoolId)
+              .inFilter('id', teacherIds);
           for (var t in (teachers as List)) {
             teachersMap[t['id']] = t;
           }
         }
-        
+
         final result = slots.map((slot) {
           final offering = offeringsMap[slot['subject_offering_id']];
           final subject = offering != null ? subjectsMap[offering['subject_id']] : null;
           final cls = offering != null ? classesMap[offering['class_id']] : null;
           final teacher = offering != null ? teachersMap[offering['teacher_id']] : null;
-          
+
           return TimetableSlot(
             id: slot['id']?.toString() ?? '',
             subjectOfferingId: slot['subject_offering_id']?.toString() ?? '',
@@ -127,7 +171,7 @@ class TimetableNotifier extends AsyncNotifier<TimetableState> {
             teacherName: teacher?['full_name']?.toString(),
           );
         }).where((s) => s.className != null).toList();
-        
+
         return TimetableState(slots: result);
       } catch (e2) {
         debugPrint('TimetableNotifier fallback error: $e2');

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/utils/error_messages.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/ios_loader.dart';
 
 /// Permission categories and their permissions
@@ -57,10 +58,25 @@ const Map<String, List<Map<String, String>>> permissionCategories = {
 };
 
 /// Provider for user permissions
-final userPermissionsProvider = FutureProvider.family<Set<String>, String>((ref, userId) async {
+final userPermissionsProvider = FutureProvider.family
+    .autoDispose<Set<String>, String>((ref, userId) async {
+  final tenant = ref.watch(authTenantProvider);
+  final schoolId = tenant.schoolId;
+  if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+    return <String>{};
+  }
+
   final supabase = Supabase.instance.client;
   
   try {
+    final targetUser = await supabase
+        .from('users')
+        .select('id')
+        .eq('id', userId)
+        .eq('school_id', schoolId)
+        .maybeSingle();
+    if (targetUser == null) return <String>{};
+
     final response = await supabase
         .from('user_permissions')
         .select('permission_key')
@@ -100,9 +116,20 @@ class _ManagerPermissionsDialogState extends ConsumerState<ManagerPermissionsDia
   }
 
   Future<void> _loadPermissions() async {
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+
     setState(() => _isLoading = true);
     try {
       final supabase = Supabase.instance.client;
+      final targetUser = await supabase
+          .from('users')
+          .select('id')
+          .eq('id', widget.userId)
+          .eq('school_id', schoolId)
+          .maybeSingle();
+      if (targetUser == null) return;
+
       final response = await supabase
           .from('user_permissions')
           .select('permission_key')
@@ -120,6 +147,9 @@ class _ManagerPermissionsDialogState extends ConsumerState<ManagerPermissionsDia
   }
 
   Future<void> _savePermissions() async {
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final userId = widget.userId;
@@ -135,6 +165,15 @@ class _ManagerPermissionsDialogState extends ConsumerState<ManagerPermissionsDia
 
     try {
       final supabase = Supabase.instance.client;
+      final targetUser = await supabase
+          .from('users')
+          .select('id')
+          .eq('id', userId)
+          .eq('school_id', schoolId)
+          .maybeSingle();
+      if (targetUser == null) {
+        throw Exception('Utilisateur introuvable dans cet établissement');
+      }
       
       // Delete all existing permissions for this user
       await supabase.from('user_permissions').delete().eq('user_id', userId);

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'auth_provider.dart';
 
 typedef UndoRedoAsyncCallback = Future<void> Function(Ref ref);
 
@@ -128,7 +129,10 @@ class UndoRedoNotifier extends Notifier<UndoRedoState> {
   static const int _maxHistory = 50;
 
   @override
-  UndoRedoState build() => UndoRedoState();
+  UndoRedoState build() {
+    ref.watch(authTenantProvider);
+    return UndoRedoState();
+  }
 
   /// Pushes a new action onto the undo stack and clears redo stack
   void recordAction(AppAction action) {

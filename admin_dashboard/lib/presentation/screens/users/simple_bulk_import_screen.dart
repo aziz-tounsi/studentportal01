@@ -1682,7 +1682,8 @@ class _SimpleBulkImportScreenState
             await adminClient
                 .from('users')
                 .update({'niveau_id': niveauId})
-                .eq('id', newUserId);
+                .eq('id', newUserId)
+                .eq('school_id', schoolId);
           } catch (_) {}
         }
 
@@ -1695,6 +1696,7 @@ class _SimpleBulkImportScreenState
             final existingEnroll = await adminClient
                 .from('enrollments')
                 .select('id')
+                .eq('school_id', schoolId)
                 .eq('user_id', newUserId)
                 .eq('academic_year_id', academicYearId)
                 .maybeSingle();

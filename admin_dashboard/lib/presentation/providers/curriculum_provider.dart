@@ -122,16 +122,18 @@ class CurriculumNotifier extends AsyncNotifier<CurriculumState> {
 
   Future<CurriculumState> loadAll({String? schoolId}) async {
     final effectiveSchoolId = schoolId ?? ref.read(authTenantProvider).schoolId;
+    if (effectiveSchoolId == null || effectiveSchoolId.isEmpty) {
+      return CurriculumState();
+    }
     try {
-      final subjectsQuery = effectiveSchoolId != null
-          ? _supabase.from('subjects').select().eq('school_id', effectiveSchoolId)
-          : _supabase.from('subjects').select();
-      final curriculumQuery = effectiveSchoolId != null
-          ? _supabase
-              .from('curriculum')
-              .select('*, subjects(*)')
-              .eq('school_id', effectiveSchoolId)
-          : _supabase.from('curriculum').select('*, subjects(*)');
+      final subjectsQuery = _supabase
+          .from('subjects')
+          .select()
+          .eq('school_id', effectiveSchoolId);
+      final curriculumQuery = _supabase
+          .from('curriculum')
+          .select('*, subjects(*)')
+          .eq('school_id', effectiveSchoolId);
 
       // Load all data + per-school niveau signals in parallel
       final results = await Future.wait<dynamic>([

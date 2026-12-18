@@ -70,9 +70,12 @@ class UserManagementService {
       final errorMsg = response.data is Map ? response.data['error'] : 'Status ${response.status}';
       throw Exception(errorMsg ?? 'Failed to invoke manage-users function');
     } catch (e) {
+      if (e is FunctionException && e.status >= 400 && e.status < 500 && e.status != 404) {
+        rethrow;
+      }
       debugPrint('UserManagementService: Edge function failed ($e). Checking local fallback...');
-      // Fallback only if serviceRoleKey was explicitly supplied in environment for local dev
-      if (SupabaseConfig.serviceRoleKey.isNotEmpty) {
+      // Fallback only if serviceRoleKey was explicitly supplied in local non-web debug dev
+      if (kDebugMode && !kIsWeb && SupabaseConfig.serviceRoleKey.isNotEmpty) {
         debugPrint('UserManagementService: Executing direct serviceRole fallback for local dev.');
         final authClient = SupabaseConfig.adminClient;
         var resolvedEmail = email.trim().toLowerCase();
@@ -303,91 +306,68 @@ class UserManagementService {
     }
 
     try {
-      await _client.from('users').update({
-        'visible_in_student_app': visibleInStudentApp,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).inFilter('id', userIds);
+      final callerId = _client.auth.currentUser?.id;
+      String? callerSchoolId;
+      if (callerId != null) {
+        final callerRow = await _client
+            .from('users')
+            .select('school_id')
+            .eq('id', callerId)
+            .maybeSingle();
+        callerSchoolId = callerRow?['school_id'] as String?;
+      }
+      if (callerSchoolId == null || callerSchoolId.isEmpty) {
+        return false;
+      }
+
+      await _client
+          .from('users')
+          .update({
+            'visible_in_student_app': visibleInStudentApp,
+            'updated_at': DateTime.now().toIso8601String(),
+          })
+          .eq('school_id', callerSchoolId)
+          .inFilter('id', userIds);
       return true;
     } catch (e) {
       debugPrint('UserManagementService.setTeacherVisibility fallback warning: $e');
-    }
-
-    if (SupabaseConfig.serviceRoleKey.isNotEmpty) {
-      try {
-        await SupabaseConfig.adminClient.from('users').update({
-          'visible_in_student_app': visibleInStudentApp,
-          'updated_at': DateTime.now().toIso8601String(),
-        }).inFilter('id', userIds);
-        return true;
-      } catch (e) {
-        debugPrint('UserManagementService.setTeacherVisibility admin fallback error: $e');
-      }
     }
     return false;
   }
 
   /// Deletes a user by ID
   static Future<bool> deleteUser(String userId) async {
-    try {
-      final response = await _client.functions.invoke(
-        'manage-users',
-        body: {
-          'action': 'delete_user',
-          'user_id': userId,
-        },
-      );
+    final response = await _client.functions.invoke(
+      'manage-users',
+      body: {
+        'action': 'delete_user',
+        'user_id': userId,
+      },
+    );
 
-      if (response.status == 200) {
-        return true;
-      }
-      final errorMsg = response.data is Map ? response.data['error'] : 'Status ${response.status}';
-      throw Exception(errorMsg ?? 'Delete user failed');
-    } catch (e) {
-      if (SupabaseConfig.serviceRoleKey.isNotEmpty) {
-        final authClient = SupabaseConfig.adminClient;
-        try {
-          await authClient.auth.admin.deleteUser(userId);
-        } catch (_) {}
-        await authClient.from('users').delete().eq('id', userId);
-        return true;
-      }
-      rethrow;
+    if (response.status == 200) {
+      return true;
     }
+    final errorMsg = response.data is Map ? response.data['error'] : 'Status ${response.status}';
+    throw Exception(errorMsg ?? 'Delete user failed');
   }
 
   /// Resets a user's password
   static Future<String> resetPassword(String userId, {String? newPassword}) async {
-    try {
-      final response = await _client.functions.invoke(
-        'manage-users',
-        body: {
-          'action': 'reset_password',
-          'user_id': userId,
-          'new_password': newPassword,
-        },
-      );
+    final response = await _client.functions.invoke(
+      'manage-users',
+      body: {
+        'action': 'reset_password',
+        'user_id': userId,
+        'new_password': newPassword,
+      },
+    );
 
-      if (response.status == 200 && response.data != null) {
-        return response.data['password'] as String;
-      }
-      final errorMsg = response.data is Map ? response.data['error'] : 'Status ${response.status}';
-      throw Exception(errorMsg ?? 'Password reset failed');
-    } catch (e) {
-      if (SupabaseConfig.serviceRoleKey.isNotEmpty) {
-        final pass = newPassword ?? 'Pass@${DateTime.now().millisecondsSinceEpoch}';
-        final authClient = SupabaseConfig.adminClient;
-        await authClient.auth.admin.updateUserById(
-          userId,
-          attributes: AdminUserAttributes(password: pass),
-        );
-        await authClient.from('users').update({
-          'initial_password': pass,
-          'updated_at': DateTime.now().toIso8601String(),
-        }).eq('id', userId);
-        return pass;
-      }
-      rethrow;
+    if (response.status == 200 && response.data != null) {
+      return response.data['password'] as String;
     }
+    final errorMsg = response.data is Map ? response.data['error'] : 'Status ${response.status}';
+    throw Exception(errorMsg ?? 'Password reset failed');
   }
 
   /// Bulk deletes users by ID list

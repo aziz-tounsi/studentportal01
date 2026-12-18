@@ -284,7 +284,8 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
     final safeName = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final ts = DateTime.now().millisecondsSinceEpoch;
     final mimeType = _mimeTypeForExt(ext);
-    final storagePath = 'bug_reports/${userId ?? 'admin'}_${ts}_${index}_$safeName';
+    final storagePath =
+        'bug_reports/${schoolId ?? 'global'}/${userId ?? 'admin'}_${ts}_${index}_$safeName';
 
     if (_suggestionsSupportsMime(mimeType)) {
       try {

@@ -371,6 +371,11 @@ class ResultsProvider extends ChangeNotifier {
   Future<void> loadClasses() async {
     try {
       final schoolId = await _getSchoolId();
+      if (schoolId == null || schoolId.isEmpty) {
+        _classes = [];
+        notifyListeners();
+        return;
+      }
       final fetched = await _repository.getClasses(schoolId: schoolId);
       fetched.sort((a, b) => (a['name']?.toString() ?? '').compareTo(b['name']?.toString() ?? ''));
       _classes = fetched;
@@ -393,9 +398,16 @@ class ResultsProvider extends ChangeNotifier {
     }
 
     try {
+      final schoolId = await _getSchoolId();
+      if (schoolId == null || schoolId.isEmpty) {
+        _subjectOfferings = [];
+        notifyListeners();
+        return;
+      }
       _subjectOfferings = await _repository.getSubjectOfferings(
         classId: _selectedClassId!,
         semesterId: _selectedSemesterId!,
+        schoolId: schoolId,
       );
       notifyListeners();
     } catch (e) {
@@ -410,11 +422,20 @@ class ResultsProvider extends ChangeNotifier {
   /// Load enrolled students
   Future<void> loadEnrolledStudents() async {
     try {
+      final schoolId = await _getSchoolId();
+      if (schoolId == null || schoolId.isEmpty) {
+        _enrolledStudents = [];
+        _gradesByEnrollmentId = {};
+        notifyListeners();
+        return;
+      }
+
       // First try with academic year filter
       _enrolledStudents = await _repository.getEnrolledStudents(
         academicYearId: _selectedAcademicYearId,
         classId: _selectedClassId,
         searchQuery: _searchQuery.isNotEmpty ? _searchQuery : null,
+        schoolId: schoolId,
       );
 
       // If no students found and we have a class selected, try without academic year filter
@@ -424,6 +445,7 @@ class ResultsProvider extends ChangeNotifier {
           academicYearId: null,
           classId: _selectedClassId,
           searchQuery: _searchQuery.isNotEmpty ? _searchQuery : null,
+          schoolId: schoolId,
         );
       } else if (_enrolledStudents.isEmpty && _selectedClassId == null) {
         _enrolledStudents = _allEnrolledStudents;
@@ -459,9 +481,19 @@ class ResultsProvider extends ChangeNotifier {
     if (enrollmentIds.isEmpty) return;
 
     try {
+      final schoolId = await _getSchoolId();
+      if (schoolId == null || schoolId.isEmpty) {
+        _gradesByEnrollmentId = {};
+        notifyListeners();
+        return;
+      }
       final response = await _client
           .from('grades')
-          .select('enrollment_id, student_id, subject_offering_id, component_id, grade_value, status')
+          .select(
+            'enrollment_id, student_id, subject_offering_id, component_id, grade_value, status, '
+            'subject_offerings!inner(school_id)',
+          )
+          .eq('subject_offerings.school_id', schoolId)
           .inFilter('enrollment_id', enrollmentIds);
       final map = <String, List<Map<String, dynamic>>>{};
       for (final row in response) {

@@ -91,20 +91,56 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
     if (!tenant.isAuthenticated || tenant.schoolId == null) {
       return BuildingState();
     }
-    return _load();
+    return _load(tenant.schoolId!);
   }
 
-  Future<BuildingState> _load() async {
-    final supabase = SupabaseConfig.client;
-    final user = supabase.auth.currentUser;
-    if (user == null) throw Exception('Non connecté');
+  String _requireSchoolId() {
+    final tenant = ref.read(authTenantProvider);
+    final schoolId = tenant.schoolId;
+    if (!tenant.isAuthenticated || schoolId == null || schoolId.isEmpty) {
+      throw Exception('Session ou établissement non disponible');
+    }
+    return schoolId;
+  }
 
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final schoolId = profile['school_id'];
+  Future<void> _assertBuildingOwned(String buildingId, String schoolId) async {
+    final row = await SupabaseConfig.adminClient
+        .from('buildings')
+        .select('id')
+        .eq('id', buildingId)
+        .eq('school_id', schoolId)
+        .maybeSingle();
+    if (row == null) {
+      throw Exception('Bâtiment introuvable dans cet établissement');
+    }
+  }
+
+  Future<void> _assertFloorOwned(String floorId, String schoolId) async {
+    final row = await SupabaseConfig.adminClient
+        .from('floors')
+        .select('id, buildings!inner(school_id)')
+        .eq('id', floorId)
+        .eq('buildings.school_id', schoolId)
+        .maybeSingle();
+    if (row == null) {
+      throw Exception('Étage introuvable dans cet établissement');
+    }
+  }
+
+  Future<void> _assertRoomOwned(String roomId, String schoolId) async {
+    final row = await SupabaseConfig.adminClient
+        .from('rooms')
+        .select('id, floors!inner(buildings!inner(school_id))')
+        .eq('id', roomId)
+        .eq('floors.buildings.school_id', schoolId)
+        .maybeSingle();
+    if (row == null) {
+      throw Exception('Salle introuvable dans cet établissement');
+    }
+  }
+
+  Future<BuildingState> _load(String schoolId) async {
+    final supabase = SupabaseConfig.client;
 
     // Load buildings with nested floors and rooms
     final buildingsResp = await supabase
@@ -124,13 +160,14 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
         .map((b) => BuildingModel.fromJson(b))
         .toList();
 
-    // Also load flat list of all rooms for quick access
+    // Also load flat list of all rooms scoped strictly to active school's buildings
     final roomsResp = await supabase
         .from('rooms')
         .select('''
           *,
-          floors(name, buildings(name))
+          floors!inner(name, buildings!inner(name, school_id))
         ''')
+        .eq('floors.buildings.school_id', schoolId)
         .eq('is_active', true)
         .order('name');
 
@@ -172,19 +209,30 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
 
   // ==================== BUILDING CRUD ====================
   Future<void> addBuilding(BuildingModel building) async {
-    await SupabaseConfig.adminClient.from('buildings').insert(building.toJson());
+    final schoolId = _requireSchoolId();
+    final payload = Map<String, dynamic>.from(building.toJson())
+      ..['school_id'] = schoolId;
+    await SupabaseConfig.adminClient.from('buildings').insert(payload);
     ref.invalidateSelf();
   }
 
   Future<void> updateBuilding(String id, BuildingModel building) async {
+    final schoolId = _requireSchoolId();
+    await _assertBuildingOwned(id, schoolId);
+    final payload = Map<String, dynamic>.from(building.toJson())
+      ..['school_id'] = schoolId;
     await SupabaseConfig.adminClient
         .from('buildings')
-        .update(building.toJson())
-        .eq('id', id);
+        .update(payload)
+        .eq('id', id)
+        .eq('school_id', schoolId);
     ref.invalidateSelf();
   }
 
   Future<void> deleteBuilding(String id) async {
+    final schoolId = _requireSchoolId();
+    await _assertBuildingOwned(id, schoolId);
+
     final previous = state.value;
     state.whenData((cur) {
       state = AsyncData(cur.copyWith(
@@ -213,12 +261,26 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
         } catch (_) {}
       }
       try {
-        await client.from('buildings').update({'is_active': false}).eq('id', id);
+        await client
+            .from('buildings')
+            .update({'is_active': false})
+            .eq('id', id)
+            .eq('school_id', schoolId);
       } catch (_) {
-        try { await fallbackClient.from('buildings').update({'is_active': false}).eq('id', id); } catch (_) {}
+        try {
+          await fallbackClient
+              .from('buildings')
+              .update({'is_active': false})
+              .eq('id', id)
+              .eq('school_id', schoolId);
+        } catch (_) {}
       }
       try {
-        await client.from('buildings').delete().eq('id', id);
+        await client
+            .from('buildings')
+            .delete()
+            .eq('id', id)
+            .eq('school_id', schoolId);
       } catch (_) {}
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
@@ -228,11 +290,16 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
 
   // ==================== FLOOR CRUD ====================
   Future<void> addFloor(FloorModel floor) async {
+    final schoolId = _requireSchoolId();
+    await _assertBuildingOwned(floor.buildingId, schoolId);
     await SupabaseConfig.adminClient.from('floors').insert(floor.toJson());
     ref.invalidateSelf();
   }
 
   Future<void> updateFloor(String id, FloorModel floor) async {
+    final schoolId = _requireSchoolId();
+    await _assertFloorOwned(id, schoolId);
+    await _assertBuildingOwned(floor.buildingId, schoolId);
     await SupabaseConfig.adminClient
         .from('floors')
         .update(floor.toJson())
@@ -241,6 +308,9 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
   }
 
   Future<void> deleteFloor(String id) async {
+    final schoolId = _requireSchoolId();
+    await _assertFloorOwned(id, schoolId);
+
     final previous = state.value;
     state.whenData((cur) {
       final updatedBuildings = cur.buildings.map((b) {
@@ -277,11 +347,16 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
 
   // ==================== ROOM CRUD ====================
   Future<void> addRoom(RoomModel room) async {
+    final schoolId = _requireSchoolId();
+    await _assertFloorOwned(room.floorId, schoolId);
     await SupabaseConfig.adminClient.from('rooms').insert(room.toJson());
     ref.invalidateSelf();
   }
 
   Future<void> updateRoom(String id, RoomModel room) async {
+    final schoolId = _requireSchoolId();
+    await _assertRoomOwned(id, schoolId);
+    await _assertFloorOwned(room.floorId, schoolId);
     await SupabaseConfig.adminClient
         .from('rooms')
         .update(room.toJson())
@@ -290,6 +365,9 @@ class BuildingNotifier extends AsyncNotifier<BuildingState> {
   }
 
   Future<void> deleteRoom(String id) async {
+    final schoolId = _requireSchoolId();
+    await _assertRoomOwned(id, schoolId);
+
     final previous = state.value;
     state.whenData((cur) {
       final updatedBuildings = cur.buildings.map((b) {

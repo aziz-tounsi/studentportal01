@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/semesters_provider.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -649,90 +650,501 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
     }
 
     if (state.isCurrentYearFullyCovered) {
-      _showFullyCoveredDialog(context, year);
+      _showExamAndVacationDialog(context, year);
       return;
     }
 
     _showCreatePeriodsDialog(context);
   }
 
-  void _showFullyCoveredDialog(BuildContext context, AcademicYearModel year) {
-    showDialog(
-      context: context,
-      barrierColor: Colors.transparent,
-      builder: (ctx) => Stack(
+  String? _validateSpecialDrafts({
+    required List<SpecialPeriodDraft> manualVacations,
+    required List<SpecialPeriodDraft> examPeriods,
+    required DateTime minDate,
+    required DateTime maxDate,
+  }) {
+    final minBound = SemestersState.stripTime(minDate);
+    final maxBound = SemestersState.stripTime(maxDate);
+
+    String? checkList(List<SpecialPeriodDraft> list, String kindLabel) {
+      for (var i = 0; i < list.length; i++) {
+        final dStart = SemestersState.stripTime(list[i].start);
+        final dEnd = SemestersState.stripTime(list[i].end);
+        if (dStart.isAfter(dEnd)) {
+          return 'La date de début doit précéder la date de fin ($kindLabel ${i + 1}).';
+        }
+        if (dStart.isBefore(minBound) || dEnd.isAfter(maxBound)) {
+          return 'Chaque $kindLabel doit être comprise entre le ${DateFormat('d MMMM yyyy', 'fr_FR').format(minBound)} et le ${DateFormat('d MMMM yyyy', 'fr_FR').format(maxBound)}.';
+        }
+      }
+      return null;
+    }
+
+    return checkList(manualVacations, 'vacance') ??
+        checkList(examPeriods, 'période d\'examen');
+  }
+
+  List<Widget> _buildSpecialPeriodSections({
+    required BuildContext ctx,
+    required void Function(void Function()) setDialogState,
+    required List<SpecialPeriodDraft> manualVacations,
+    required List<SpecialPeriodDraft> examPeriods,
+    required DateTime defaultDate,
+    required DateTime minDate,
+    required DateTime maxDate,
+    String? helperNote,
+    VoidCallback? onMutated,
+  }) {
+    DateTime clampDate(DateTime d) {
+      if (d.isBefore(minDate)) return minDate;
+      if (d.isAfter(maxDate)) return maxDate;
+      return d;
+    }
+
+    final safeDefault = clampDate(defaultDate);
+
+    Widget buildSection({
+      required String title,
+      required String emptyText,
+      required String defaultName,
+      required List<SpecialPeriodDraft> items,
+    }) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-              child: Container(color: Colors.black.withOpacity(0.28)),
-            ),
-          ),
-          Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: Container(
-              width: 440,
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.event_busy_rounded,
-                      size: 24,
-                      color: Color(0xFFD97706),
-                    ),
+          const SizedBox(height: 18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _semLabel(title),
+              GestureDetector(
+                onTap: () {
+                  setDialogState(() {
+                    items.add((
+                      id: null,
+                      start: safeDefault,
+                      end: safeDefault,
+                      name: defaultName,
+                    ));
+                  });
+                  onMutated?.call();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Année scolaire complète',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Toutes les périodes pour l\'année scolaire ${year.name} sont déjà configurées jusqu\'au ${DateFormat('dd MMMM yyyy', 'fr').format(year.endDate)}.\n\nIl est impossible de créer une période supplémentaire sans libérer une plage de dates.\n\nPour réorganiser le calendrier, modifiez d\'abord les dates des périodes existantes avec l\'icône crayon.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 40,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _brand,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.add, size: 14, color: Color(0xFF374151)),
+                      SizedBox(width: 4),
+                      Text(
+                        'Ajouter',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF374151),
                         ),
-                        elevation: 1,
                       ),
-                      child: const Text(
-                        'Compris',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (items.isEmpty)
+            Text(
+              emptyText,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+            ),
+          ...List.generate(items.length, (index) {
+            final item = items[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: _datePicker(
+                      ctx,
+                      'Début',
+                      item.start,
+                      setDialogState,
+                      (d) {
+                        items[index] = (
+                          id: item.id,
+                          start: d,
+                          end: d.isAfter(item.end) ? d : item.end,
+                          name: item.name,
+                        );
+                        onMutated?.call();
+                      },
+                      firstDate: minDate,
+                      lastDate: maxDate,
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _datePicker(
+                      ctx,
+                      'Fin',
+                      item.end,
+                      setDialogState,
+                      (d) {
+                        items[index] = (
+                          id: item.id,
+                          start: item.start,
+                          end: d,
+                          name: item.name,
+                        );
+                        onMutated?.call();
+                      },
+                      firstDate: item.start.isBefore(minDate) ? minDate : item.start,
+                      lastDate: maxDate,
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: Colors.grey.shade400,
+                    ),
+                    onPressed: () {
+                      setDialogState(() => items.removeAt(index));
+                      onMutated?.call();
+                    },
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+          }),
         ],
+      );
+    }
+
+    return [
+      if (helperNote != null && helperNote.trim().isNotEmpty) ...[
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: _brandLight,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.info_outline_rounded, size: 16, color: _brand),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  helperNote,
+                  style: const TextStyle(fontSize: 12, color: _brand),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      buildSection(
+        title: 'Vacances supplémentaires',
+        emptyText: 'Aucune vacance supplémentaire',
+        defaultName: 'Vacances',
+        items: manualVacations,
+      ),
+      buildSection(
+        title: 'Périodes d\'examens',
+        emptyText: 'Aucune période d\'examen',
+        defaultName: 'Période d\'examens',
+        items: examPeriods,
+      ),
+    ];
+  }
+
+  void _showExamAndVacationDialog(
+    BuildContext context,
+    AcademicYearModel year,
+  ) {
+    final state = ref.read(semestersProvider).value;
+    if (state == null) return;
+
+    final manualVacations = state
+        .filteredVacations(year.id)
+        .where((v) => v.type == 'manual')
+        .map<SpecialPeriodDraft>(
+          (v) => (id: v.id, start: v.startDate, end: v.endDate, name: v.name),
+        )
+        .toList();
+    final examPeriods = state
+        .filteredExams(year.id)
+        .map<SpecialPeriodDraft>(
+          (e) => (id: e.id, start: e.startDate, end: e.endDate, name: e.name),
+        )
+        .toList();
+
+    String? errorMessage;
+    bool isSubmitting = false;
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void validate() {
+            errorMessage = _validateSpecialDrafts(
+              manualVacations: manualVacations,
+              examPeriods: examPeriods,
+              minDate: year.startDate,
+              maxDate: year.endDate,
+            );
+          }
+
+          validate();
+
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: Container(color: Colors.black.withOpacity(0.28)),
+                ),
+              ),
+              Dialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Container(
+                  width: 540,
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                  ),
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: _brandLight,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.date_range_rounded,
+                              size: 20,
+                              color: _brand,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Examens & Vacances',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF111827),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Année scolaire: ${year.name}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () {
+                              if (!isSubmitting) Navigator.pop(ctx);
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Divider(height: 1, color: Colors.grey.shade200),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ..._buildSpecialPeriodSections(
+                                ctx: ctx,
+                                setDialogState: setDialogState,
+                                manualVacations: manualVacations,
+                                examPeriods: examPeriods,
+                                defaultDate: year.startDate,
+                                minDate: year.startDate,
+                                maxDate: year.endDate,
+                                helperNote:
+                                    'Les ${state.periodLabelPlural.toLowerCase()} couvrent déjà toute l\'année ${year.name}. Ajoutez ou modifiez ici vos vacances et périodes d\'examens.',
+                                onMutated: () => setDialogState(() => validate()),
+                              ),
+                              if (errorMessage != null) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF2F2),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(0xFFFECACA),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.error_outline_rounded,
+                                        size: 16,
+                                        color: Color(0xFFDC2626),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          errorMessage!,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Divider(height: 1, color: Colors.grey.shade200),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          SizedBox(
+                            height: 40,
+                            child: TextButton(
+                              onPressed: () {
+                                if (!isSubmitting) Navigator.pop(ctx);
+                              },
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF6B7280),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                              ),
+                              child: const Text(
+                                'Annuler',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            height: 40,
+                            child: ElevatedButton(
+                              onPressed: isSubmitting || errorMessage != null
+                                  ? null
+                                  : () async {
+                                      setDialogState(() => isSubmitting = true);
+                                      try {
+                                        await ref
+                                            .read(semestersProvider.notifier)
+                                            .syncAcademicYearSpecialPeriods(
+                                              academicYearId: year.id,
+                                              manualVacations: manualVacations,
+                                              examPeriods: examPeriods,
+                                            );
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        if (mounted) {
+                                          FeedbackPill.showSuccess(
+                                            context,
+                                            'Examens et vacances enregistrés',
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (ctx.mounted) {
+                                          setDialogState(
+                                            () => isSubmitting = false,
+                                          );
+                                        }
+                                        if (mounted) {
+                                          FeedbackPill.showError(
+                                            context,
+                                            UserFriendlyError.format(e),
+                                          );
+                                        }
+                                      }
+                                    },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _brand,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor: _brand.withOpacity(0.3),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                elevation: 2,
+                              ),
+                              child: isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                          Colors.white,
+                                        ),
+                                      ),
+                                    )
+                                  : const Text(
+                                      'Enregistrer',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -775,15 +1187,48 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
       calculatedEnd = selectedYear.endDate;
     }
     DateTime endDate = semester?.endDate ?? calculatedEnd;
+    final partitionVacations = isNew
+        ? <SpecialPeriodDraft>[]
+        : state
+            .filteredVacations(semester.academicYearId)
+            .where(
+              (v) =>
+                  v.type == 'manual' &&
+                  specialPeriodOverlapsRange(
+                    v.startDate,
+                    v.endDate,
+                    semester.startDate,
+                    semester.endDate,
+                  ),
+            )
+            .map<SpecialPeriodDraft>(
+              (v) => (id: v.id, start: v.startDate, end: v.endDate, name: v.name),
+            )
+            .toList();
+    final partitionExams = isNew
+        ? <SpecialPeriodDraft>[]
+        : state
+            .filteredExams(semester.academicYearId)
+            .where(
+              (e) => specialPeriodOverlapsRange(
+                e.startDate,
+                e.endDate,
+                semester.startDate,
+                semester.endDate,
+              ),
+            )
+            .map<SpecialPeriodDraft>(
+              (e) => (id: e.id, start: e.startDate, end: e.endDate, name: e.name),
+            )
+            .toList();
     String? errorMessage;
+    bool isSubmitting = false;
 
     showDialog(
       context: context,
       barrierColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          bool isSubmitting = false;
-
           void validateDates() {
             errorMessage = null;
             if (!startDate.isBefore(endDate)) {
@@ -818,6 +1263,14 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                 errorMessage = overlap;
               }
             }
+            if (errorMessage == null && !isNew) {
+              errorMessage = _validateSpecialDrafts(
+                manualVacations: partitionVacations,
+                examPeriods: partitionExams,
+                minDate: startDate,
+                maxDate: endDate,
+              );
+            }
             setDialogState(() {});
           }
 
@@ -834,7 +1287,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Container(
-                  width: 480,
+                  width: isNew ? 480 : 540,
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.86,
+                  ),
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -874,7 +1330,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                                 Text(
                                   isNew
                                       ? 'Créer une nouvelle période académique'
-                                      : 'Mettre à jour les informations',
+                                      : 'Mettre à jour les informations, vacances et examens',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Colors.grey.shade500,
@@ -907,6 +1363,11 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                       const SizedBox(height: 20),
                       Divider(height: 1, color: Colors.grey.shade200),
                       const SizedBox(height: 20),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                       // Period type selector (only when no periods exist yet)
                       if (isNew && lockedType == null) ...[
                         _semLabel('Type de période'),
@@ -1130,6 +1591,19 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                           ),
                         ],
                       ),
+                      if (!isNew)
+                        ..._buildSpecialPeriodSections(
+                          ctx: ctx,
+                          setDialogState: setDialogState,
+                          manualVacations: partitionVacations,
+                          examPeriods: partitionExams,
+                          defaultDate: startDate,
+                          minDate: startDate,
+                          maxDate: endDate,
+                          helperNote:
+                              'Ces dates sont incluses dans la durée de cette période (${DateFormat('dd/MM/yyyy').format(startDate)} - ${DateFormat('dd/MM/yyyy').format(endDate)}).',
+                          onMutated: validateDates,
+                        ),
                       if (errorMessage != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -1160,6 +1634,10 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                           ),
                         ),
                       ],
+                            ],
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 20),
                       Divider(height: 1, color: Colors.grey.shade200),
                       const SizedBox(height: 16),
@@ -1255,6 +1733,8 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                                           number: semesterNumber,
                                           startDate: startDate,
                                           endDate: endDate,
+                                          manualVacations: partitionVacations,
+                                          examPeriods: partitionExams,
                                         );
                                         if (ctx.mounted) Navigator.pop(ctx);
                                         if (mounted) {
@@ -1328,7 +1808,15 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
     void Function(void Function()) setDialogState,
     void Function(DateTime) onPicked, {
     required DateTime firstDate,
+    DateTime? lastDate,
   }) {
+    final effectiveLastDate = lastDate ?? DateTime(2030);
+    var safeInitialDate = date;
+    if (safeInitialDate.isBefore(firstDate)) safeInitialDate = firstDate;
+    if (safeInitialDate.isAfter(effectiveLastDate)) {
+      safeInitialDate = effectiveLastDate;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1338,9 +1826,11 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
           onTap: () async {
             final picked = await showDatePicker(
               context: ctx,
-              initialDate: date,
+              initialDate: safeInitialDate,
               firstDate: firstDate,
-              lastDate: DateTime(2030),
+              lastDate: effectiveLastDate.isBefore(firstDate)
+                  ? firstDate
+                  : effectiveLastDate,
               builder: (context, child) {
                 return Theme(
                   data: Theme.of(context).copyWith(
@@ -1394,12 +1884,16 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                   color: Colors.grey.shade400,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  DateFormat('dd MMMM yyyy', 'fr').format(date),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.grey.shade700,
+                Expanded(
+                  child: Text(
+                    DateFormat('dd MMMM yyyy', 'fr').format(date),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.grey.shade700,
+                    ),
                   ),
                 ),
               ],
@@ -1469,7 +1963,7 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
             .isBefore(SemestersState.stripTime(year.endDate));
 
     if (isFullyCovered) {
-      _showFullyCoveredDialog(context, year);
+      _showExamAndVacationDialog(context, year);
       return;
     }
 
@@ -1501,8 +1995,19 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
     var ranges = existingSemesters.isEmpty
         ? _splitYear(initialStart, teachingEnd, 2)
         : [(start: initialStart, end: calculateDefaultEnd(initialStart))];
-    var manualVacations = <({DateTime start, DateTime end})>[];
-    var examPeriods = <({DateTime start, DateTime end})>[];
+    final manualVacations = state
+        .filteredVacations(year.id)
+        .where((v) => v.type == 'manual')
+        .map<SpecialPeriodDraft>(
+          (v) => (id: v.id, start: v.startDate, end: v.endDate, name: v.name),
+        )
+        .toList();
+    final examPeriods = state
+        .filteredExams(year.id)
+        .map<SpecialPeriodDraft>(
+          (e) => (id: e.id, start: e.startDate, end: e.endDate, name: e.name),
+        )
+        .toList();
     String? errorMessage;
 
     List<({DateTime start, DateTime end})> computeAutoGaps() {
@@ -1614,6 +2119,14 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                 }
               }
             }
+
+            // 4. Validate manual vacations and exam periods stay within year bounds
+            errorMessage = _validateSpecialDrafts(
+              manualVacations: manualVacations,
+              examPeriods: examPeriods,
+              minDate: year.startDate,
+              maxDate: year.endDate,
+            );
           }
 
           // Initial validation pass on mount
@@ -1867,152 +2380,17 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                           )).toList(),
                         ),
                       ],
-                      // Manual vacations
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _semLabel('Vacances supplémentaires'),
-                          GestureDetector(
-                            onTap: () {
-                              setDialogState(() {
-                                manualVacations.add((
-                                  start: year.startDate,
-                                  end: year.startDate,
-                                ));
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF3F4F6),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Row(
-                                children: [
-                                  Icon(Icons.add, size: 14, color: Color(0xFF374151)),
-                                  SizedBox(width: 4),
-                                  Text('Ajouter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                      // Manual vacations & exam periods
+                      ..._buildSpecialPeriodSections(
+                        ctx: ctx,
+                        setDialogState: setDialogState,
+                        manualVacations: manualVacations,
+                        examPeriods: examPeriods,
+                        defaultDate: year.startDate,
+                        minDate: year.startDate,
+                        maxDate: year.endDate,
+                        onMutated: () => setDialogState(() => validate()),
                       ),
-                      const SizedBox(height: 8),
-                      if (manualVacations.isEmpty)
-                        Text('Aucune vacance supplémentaire', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
-                      ...List.generate(manualVacations.length, (index) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _datePicker(
-                                  ctx,
-                                  'Début',
-                                  manualVacations[index].start,
-                                  setDialogState,
-                                  (d) => setDialogState(() {
-                                    manualVacations[index] = (start: d, end: manualVacations[index].end);
-                                  }),
-                                  firstDate: DateTime(2020),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _datePicker(
-                                  ctx,
-                                  'Fin',
-                                  manualVacations[index].end,
-                                  setDialogState,
-                                  (d) => setDialogState(() {
-                                    manualVacations[index] = (start: manualVacations[index].start, end: d);
-                                  }),
-                                  firstDate: manualVacations[index].start,
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(Icons.delete_outline, size: 18, color: Colors.grey.shade400),
-                                onPressed: () => setDialogState(() => manualVacations.removeAt(index)),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                      // Exam periods
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _semLabel('Périodes d\'examens'),
-                          GestureDetector(
-                            onTap: () {
-                              setDialogState(() {
-                                examPeriods.add((
-                                  start: year.startDate,
-                                  end: year.startDate,
-                                ));
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF3F4F6),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Row(
-                                children: [
-                                  Icon(Icons.add, size: 14, color: Color(0xFF374151)),
-                                  SizedBox(width: 4),
-                                  Text('Ajouter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (examPeriods.isEmpty)
-                        Text('Aucune période d\'examen', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
-                       ...List.generate(examPeriods.length, (index) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _datePicker(
-                                  ctx,
-                                  'Début',
-                                  examPeriods[index].start,
-                                  setDialogState,
-                                  (d) => setDialogState(() {
-                                    examPeriods[index] = (start: d, end: d.isAfter(examPeriods[index].end) ? d : examPeriods[index].end);
-                                  }),
-                                  firstDate: DateTime(2020),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _datePicker(
-                                  ctx,
-                                  'Fin',
-                                  examPeriods[index].end,
-                                  setDialogState,
-                                  (d) => setDialogState(() {
-                                    examPeriods[index] = (start: examPeriods[index].start, end: d);
-                                  }),
-                                  firstDate: examPeriods[index].start,
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(Icons.delete_outline, size: 18, color: Colors.grey.shade400),
-                                onPressed: () => setDialogState(() => examPeriods.removeAt(index)),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
                       if (errorMessage != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -2088,8 +2466,8 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                                       notifier.createPeriods(
                                         type: selectedType,
                                         ranges: ranges,
-                                        manualVacations: manualVacations,
-                                        examPeriods: examPeriods,
+                                        manualVacationDrafts: manualVacations,
+                                        examPeriodDrafts: examPeriods,
                                       ).then((_) {
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context).showSnackBar(
@@ -2291,8 +2669,11 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                     height: 40,
                     child: ElevatedButton.icon(
                       onPressed: () async {
+                        final schoolId = ref.read(authTenantProvider).schoolId;
+                        if (schoolId == null || schoolId.isEmpty) return;
                         final sSnapshot = {
                           'id': s.id,
+                          'school_id': schoolId,
                           'name': s.name,
                           'number': s.number,
                           'start_date': DateFormat('yyyy-MM-dd').format(s.startDate),
@@ -2312,10 +2693,12 @@ class _SemestersScreenState extends ConsumerState<SemestersScreen> {
                               title: 'Suppression période',
                               description: 'Suppression de la période "$displayName"',
                               undo: (r) async {
+                                if (r.read(authTenantProvider).schoolId != schoolId) return;
                                 await SupabaseConfig.adminClient.from('semesters').insert(sSnapshot);
                                 await r.read(semestersProvider.notifier).refresh();
                               },
                               redo: (r) async {
+                                if (r.read(authTenantProvider).schoolId != schoolId) return;
                                 await r.read(semestersProvider.notifier).delete(s.id);
                               },
                             ),

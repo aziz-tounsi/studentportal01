@@ -9,7 +9,9 @@ import '../../../core/config/school_context.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../../core/utils/niveau_helper.dart';
 import '../../../core/utils/pagination_helper.dart';
+import '../../../core/utils/professor_tag_formatter.dart';
 import '../../../data/services/user_management_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
@@ -87,43 +89,85 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
       try {
         final assignmentsResp = await supabase
             .from('teacher_assignments')
-            .select('teacher_id, subject_id, niveau_id, class_id, subjects(name), classes(name, niveaux(code)), niveaux(code)')
+            .select(
+              'teacher_id, subject_id, niveau_id, class_id, '
+              'subjects(name, code), '
+              'classes(name, niveaux(code, name)), '
+              'niveaux(code, name)',
+            )
             .eq('school_id', schoolId)
             .inFilter('teacher_id', teacherIds)
             .eq('is_active', true);
 
-        // Group subjects, classes, niveaux by teacher_id
+        // Group subjects (with codes), classes, and niveaux by teacher_id
         final Map<String, Set<String>> teacherSubjects = {};
+        final Map<String, Map<String, String>> teacherSubjectCodes = {};
         final Map<String, Set<String>> teacherClasses = {};
-        final Map<String, Set<String>> teacherNiveaux = {};
+        final Map<String, Map<String, String>> teacherNiveaux = {};
         for (final a in assignmentsResp as List) {
           final teacherId = a['teacher_id'] as String?;
-          final subjectName = (a['subjects'] as Map?)?['name'] as String?;
-          final className = (a['classes'] as Map?)?['name'] as String?;
-          // Try direct niveau_id first, fallback to class→niveaux, use code
-          final niveauCode = (a['niveaux'] as Map?)?['code'] as String? ??
-              ((a['classes'] as Map?)?['niveaux'] as Map?)?['code'] as String?;
+          final subjMap = a['subjects'] as Map?;
+          final subjectName = (subjMap?['name'] as String?)?.trim();
+          final subjectCode = (subjMap?['code'] as String?)?.trim();
+          final classMap = a['classes'] as Map?;
+          final className = (classMap?['name'] as String?)?.trim();
+          final directNiveau = a['niveaux'] as Map?;
+          final classNiveau = classMap?['niveaux'] as Map?;
+          final niveauCode = ((directNiveau?['code'] as String?) ??
+                  (classNiveau?['code'] as String?))
+              ?.trim();
+          final niveauName = ((directNiveau?['name'] as String?) ??
+                  (classNiveau?['name'] as String?))
+              ?.trim();
+          final niveauKey =
+              (niveauCode != null && niveauCode.isNotEmpty) ? niveauCode : niveauName;
           if (teacherId != null) {
-            if (subjectName != null) teacherSubjects.putIfAbsent(teacherId, () => {}).add(subjectName);
-            if (className != null) teacherClasses.putIfAbsent(teacherId, () => {}).add(className);
-            if (niveauCode != null) teacherNiveaux.putIfAbsent(teacherId, () => {}).add(niveauCode);
+            if (subjectName != null && subjectName.isNotEmpty) {
+              teacherSubjects.putIfAbsent(teacherId, () => {}).add(subjectName);
+              if (subjectCode != null && subjectCode.isNotEmpty) {
+                teacherSubjectCodes.putIfAbsent(teacherId, () => {})[subjectName] =
+                    subjectCode;
+              }
+            }
+            if (className != null && className.isNotEmpty) {
+              teacherClasses.putIfAbsent(teacherId, () => {}).add(className);
+            }
+            if (niveauKey != null && niveauKey.isNotEmpty) {
+              teacherNiveaux.putIfAbsent(teacherId, () => {})[niveauKey] =
+                  (niveauName != null && niveauName.isNotEmpty)
+                      ? niveauName
+                      : niveauKey;
+            }
           }
         }
 
         for (final prof in professors) {
           final id = prof['id'] as String;
-          final subjects = teacherSubjects[id]?.toList() ?? <String>[];
+          final subjects = (teacherSubjects[id]?.toList() ?? <String>[])..sort();
+          final classes = (teacherClasses[id]?.toList() ?? <String>[])..sort();
+          final niveauxMap = teacherNiveaux[id] ?? const <String, String>{};
+          final niveauxKeys = niveauxMap.keys.toList()
+            ..sort((a, b) {
+              final orderA = getNiveauSortOrder(niveauxMap[a] ?? a);
+              final orderB = getNiveauSortOrder(niveauxMap[b] ?? b);
+              if (orderA != orderB) return orderA.compareTo(orderB);
+              return a.compareTo(b);
+            });
           prof['speciality'] = subjects.isNotEmpty ? subjects.join(', ') : null;
           prof['all_subjects'] = subjects;
-          prof['classes'] = teacherClasses[id]?.toList() ?? <String>[];
-          prof['niveaux'] = teacherNiveaux[id]?.toList() ?? <String>[];
+          prof['subject_codes'] = teacherSubjectCodes[id] ?? const <String, String>{};
+          prof['classes'] = classes;
+          prof['niveaux'] = niveauxKeys;
+          prof['niveau_names'] = niveauxMap;
         }
       } catch (_) {
         for (final prof in professors) {
           prof['speciality'] = null;
           prof['all_subjects'] = <String>[];
+          prof['subject_codes'] = const <String, String>{};
           prof['classes'] = <String>[];
           prof['niveaux'] = <String>[];
+          prof['niveau_names'] = const <String, String>{};
         }
       }
     }
@@ -1054,6 +1098,72 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     );
   }
 
+  Future<void> _bulkSetStudentVisibility(
+    BuildContext context,
+    bool visibleInApp,
+  ) async {
+    final ids = _selectedProfIds.toList();
+    if (ids.isEmpty) return;
+
+    final allProfs = ref.read(professorsProvider).value ?? [];
+    final selectedProfs =
+        allProfs.where((p) => _selectedProfIds.contains(p['id'])).toList();
+    final previousTrueIds = selectedProfs
+        .where((p) => p['visible_in_student_app'] != false)
+        .map((p) => p['id'] as String)
+        .toList();
+    final previousFalseIds = selectedProfs
+        .where((p) => p['visible_in_student_app'] == false)
+        .map((p) => p['id'] as String)
+        .toList();
+
+    final count = ids.length;
+    setState(() => _selectedProfIds.clear());
+
+    final success = await ref
+        .read(professorsProvider.notifier)
+        .setStudentVisibility(ids, visibleInApp);
+    if (!mounted) return;
+
+    if (!success) {
+      FeedbackPill.showError(
+        context,
+        'Impossible de modifier la visibilité des enseignants sélectionnés',
+      );
+      return;
+    }
+
+    ref.read(undoRedoProvider.notifier).recordAction(
+      AppAction(
+        scope: 'professors',
+        title: visibleInApp
+            ? 'Affichage app élève en masse'
+            : 'Masquage app élève en masse',
+        description:
+            '$count professeur${count > 1 ? 's' : ''} ${visibleInApp ? 'affiché(s)' : 'masqué(s)'} sur l\'app élève',
+        undo: (r) async {
+          final notifier = r.read(professorsProvider.notifier);
+          if (previousTrueIds.isNotEmpty) {
+            await notifier.setStudentVisibility(previousTrueIds, true);
+          }
+          if (previousFalseIds.isNotEmpty) {
+            await notifier.setStudentVisibility(previousFalseIds, false);
+          }
+        },
+        redo: (r) async {
+          await r
+              .read(professorsProvider.notifier)
+              .setStudentVisibility(ids, visibleInApp);
+        },
+      ),
+    );
+
+    FeedbackPill.showSuccess(
+      context,
+      '$count professeur${count > 1 ? 's' : ''} ${visibleInApp ? 'visible(s)' : 'masqué(s)'} dans l\'app élève',
+    );
+  }
+
   void _confirmArchiveProfessor(BuildContext context, Map<String, dynamic> prof) {
     final name = prof['full_name'] as String? ?? 'N/A';
     final id = prof['id'] as String? ?? '';
@@ -1325,6 +1435,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed: () {
+                    final actionSchoolId = ref.read(authTenantProvider).schoolId;
+                    if (actionSchoolId == null || actionSchoolId.isEmpty) return;
                     final profSnapshot = Map<String, dynamic>.from(prof);
                     Navigator.pop(ctx);
                     ref.read(professorsProvider.notifier).delete(id);
@@ -1334,7 +1446,13 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                         title: 'Suppression professeur',
                         description: 'Suppression de "$name"',
                         undo: (r) async {
-                          final schoolId = r.read(authProvider).user?.schoolId ?? profSnapshot['school_id'];
+                          final schoolId = r.read(authTenantProvider).schoolId;
+                          if (schoolId == null ||
+                              schoolId.isEmpty ||
+                              schoolId != actionSchoolId ||
+                              (profSnapshot['school_id'] != null && profSnapshot['school_id'] != schoolId)) {
+                            return;
+                          }
                           await SupabaseConfig.adminClient.from('users').upsert({
                             'id': profSnapshot['id'],
                             'school_id': schoolId,
@@ -1349,6 +1467,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                           await r.read(professorsProvider.notifier).refresh(showLoading: false);
                         },
                         redo: (r) async {
+                          if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                           await r.read(professorsProvider.notifier).delete(id);
                         },
                       ),
@@ -1406,6 +1525,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     final allProfs = profsAsync.value ?? [];
     final selectedProfs = allProfs.where((p) => _selectedProfIds.contains(p['id'])).toList();
     final allInactive = selectedProfs.isNotEmpty && selectedProfs.every((p) => p['is_active'] != true);
+    final visActions = resolveBulkVisibilityActions(selectedProfs);
+    final pluralSuffix = selectedProfs.length > 1 ? 's' : '';
 
     return Material(
       elevation: 12,
@@ -1441,6 +1562,20 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
               ),
             ),
             // Actions
+            if (visActions.showVisibleAction)
+              _buildSelectionAction(
+                Icons.visibility_rounded,
+                'Rendre visible$pluralSuffix',
+                const Color(0xFF86EFAC),
+                () => _bulkSetStudentVisibility(context, true),
+              ),
+            if (visActions.showHideAction)
+              _buildSelectionAction(
+                Icons.visibility_off_outlined,
+                'Masquer',
+                const Color(0xFFFCD34D),
+                () => _bulkSetStudentVisibility(context, false),
+              ),
             if (allInactive)
               _buildSelectionAction(Icons.check_circle_outline_rounded, 'Activer', Colors.white, () => _bulkUnarchive(context))
             else
@@ -1858,6 +1993,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                             : (selectedNames.length <= 3
                                 ? selectedNames.map((n) => '"$n"').join(', ')
                                 : '${selectedNames.take(2).map((n) => '"$n"').join(', ')} et ${selectedNames.length - 2} autres'));
+                    final actionSchoolId = ref.read(authTenantProvider).schoolId;
+                    if (actionSchoolId == null || actionSchoolId.isEmpty) return;
                     setState(() => _selectedProfIds.clear());
                     Navigator.pop(ctx);
                     ref.read(professorsProvider.notifier).bulkDelete(ids);
@@ -1867,11 +2004,19 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                         title: 'Suppression en masse',
                         description: 'Suppression de $namesStr',
                         undo: (r) async {
-                          final schoolId = r.read(authProvider).user?.schoolId;
+                          final schoolId = r.read(authTenantProvider).schoolId;
+                          if (schoolId == null ||
+                              schoolId.isEmpty ||
+                              schoolId != actionSchoolId) {
+                            return;
+                          }
                           for (final p in snapshots) {
+                            if (p['school_id'] != null && p['school_id'] != schoolId) {
+                              continue;
+                            }
                             await SupabaseConfig.adminClient.from('users').upsert({
                               'id': p['id'],
-                              'school_id': schoolId ?? p['school_id'],
+                              'school_id': schoolId,
                               'role': p['role'] ?? 'teacher',
                               'full_name': p['full_name'],
                               'email': p['email'],
@@ -1884,6 +2029,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                           await r.read(professorsProvider.notifier).refresh(showLoading: false);
                         },
                         redo: (r) async {
+                          if (r.read(authTenantProvider).schoolId != actionSchoolId) return;
                           await r.read(professorsProvider.notifier).bulkDelete(ids);
                         },
                       ),
@@ -1971,19 +2117,69 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
     );
   }
 
+  Widget _buildProfessorTagWrap({
+    required List<String> displayTags,
+    required List<String> tooltipTags,
+    required Color Function(String fullTag, int index) colorBuilder,
+    Color Function(Color accent)? bgColorBuilder,
+  }) {
+    if (displayTags.isEmpty) {
+      return const Center(
+        child: Text(
+          '—',
+          style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+        ),
+      );
+    }
+    return Tooltip(
+      message: tooltipTags.join(' • '),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            alignment: WrapAlignment.center,
+            children: List.generate(displayTags.length, (i) {
+              final label = displayTags[i];
+              final full = i < tooltipTags.length ? tooltipTags[i] : label;
+              final accent = colorBuilder(full, i);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: bgColorBuilder?.call(accent) ?? accent.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                  softWrap: false,
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTable(BuildContext context, List<Map<String, dynamic>> professors) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth;
         const checkboxW = 40.0;
         const actionsW = 40.0;
-        const phoneW = 130.0;
-        const specialityW = 130.0;
-        const niveauxW = 95.0;
-        const classesW = 105.0;
-        const appVisW = 110.0;
-        const dateJoinedW = 90.0;
-        final nameW = (availableWidth - checkboxW - phoneW - specialityW - niveauxW - classesW - appVisW - dateJoinedW - actionsW).clamp(200.0, 340.0);
+        const phoneW = 115.0;
+        const specialityW = 160.0;
+        const niveauxW = 120.0;
+        const classesW = 140.0;
+        const appVisW = 96.0;
+        const dateJoinedW = 86.0;
+        final nameW = (availableWidth - checkboxW - phoneW - specialityW - niveauxW - classesW - appVisW - dateJoinedW - actionsW).clamp(185.0, 320.0);
 
         if (professors.isEmpty) {
           return Column(
@@ -2037,14 +2233,16 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
         final allPageSelected = professors.isNotEmpty && professors.every((p) => _selectedProfIds.contains(p['id']));
 
         return SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: availableWidth),
-            child: DataTable(
-                  columnSpacing: 12,
-                  horizontalMargin: 0,
-                  dataRowMinHeight: 60,
-                  dataRowMaxHeight: 64,
-                  headingRowHeight: 44,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: availableWidth),
+              child: DataTable(
+                    columnSpacing: 12,
+                    horizontalMargin: 0,
+                    dataRowMinHeight: 60,
+                    dataRowMaxHeight: double.infinity,
+                    headingRowHeight: 44,
                   headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
                   headingTextStyle: TextStyle(
                     fontWeight: FontWeight.w600,
@@ -2203,7 +2401,7 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                           ),
                           onTap: id.isNotEmpty ? () => context.push('/teachers/$id') : null,
                         ),
-                        // Speciality (all assigned subjects)
+                        // Speciality (all assigned subjects, with shortcuts when long)
                         DataCell(
                           SizedBox(
                             width: specialityW,
@@ -2212,129 +2410,67 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                                 final allSubjects =
                                     (prof['all_subjects'] as List?)?.cast<String>() ??
                                         (speciality != null ? [speciality] : <String>[]);
-                                if (allSubjects.isEmpty) {
-                                  return const Center(
-                                    child: Text(
-                                      '—',
-                                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-                                    ),
-                                  );
-                                }
-                                if (allSubjects.length == 1) {
-                                  return Center(
-                                    child: Text(
-                                      allSubjects.first,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                        color: Color(0xFF1E293B),
+                                final subjectCodes =
+                                    (prof['subject_codes'] as Map?)?.cast<String, String>() ??
+                                        const <String, String>{};
+                                final shortSubjects = allSubjects
+                                    .map(
+                                      (s) => shortenProfessorSubjectLabel(
+                                        s,
+                                        code: subjectCodes[s],
                                       ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  );
-                                }
-                                return Tooltip(
-                                  message: allSubjects.join(' • '),
-                                  child: Center(
-                                    child: Wrap(
-                                      spacing: 4,
-                                      runSpacing: 3,
-                                      alignment: WrapAlignment.center,
-                                      children: [
-                                        ...allSubjects.take(2).map((subj) {
-                                          final c = _specialityColor(subj);
-                                          return Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: c.withOpacity(0.10),
-                                              borderRadius: BorderRadius.circular(5),
-                                            ),
-                                            child: Text(
-                                              subj,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: c,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          );
-                                        }),
-                                        if (allSubjects.length > 2)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 5,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.slate100,
-                                              borderRadius: BorderRadius.circular(5),
-                                            ),
-                                            child: Text(
-                                              '+${allSubjects.length - 2}',
-                                              style: const TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.slate600,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
+                                    )
+                                    .toList();
+                                return _buildProfessorTagWrap(
+                                  displayTags: shortSubjects,
+                                  tooltipTags: allSubjects,
+                                  colorBuilder: (full, _) => _specialityColor(full),
                                 );
                               },
                             ),
                           ),
                         ),
-                        // Niveaux
+                        // Niveaux (all assigned levels, shortened if long)
                         DataCell(
                           SizedBox(
                             width: niveauxW,
-                            child: profNiveaux.isNotEmpty
-                                ? Center(
-                                    child: Wrap(
-                                      spacing: 4,
-                                      runSpacing: 2,
-                                      children: profNiveaux.take(2).map((n) {
-                                        final nColor = _specialityColor(n);
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: nColor.withOpacity(0.10),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(n, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: nColor), overflow: TextOverflow.ellipsis),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  )
-                                : const Center(child: Text('—', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))),
+                            child: Builder(
+                              builder: (context) {
+                                final niveauNames =
+                                    (prof['niveau_names'] as Map?)?.cast<String, String>() ??
+                                        const <String, String>{};
+                                final shortNiveaux = profNiveaux
+                                    .map(
+                                      (n) => shortenProfessorNiveauLabel(
+                                        niveauNames[n] ?? n,
+                                        code: n,
+                                      ),
+                                    )
+                                    .toList();
+                                final fullNiveaux = profNiveaux
+                                    .map((n) => niveauNames[n] ?? n)
+                                    .toList();
+                                return _buildProfessorTagWrap(
+                                  displayTags: shortNiveaux,
+                                  tooltipTags: fullNiveaux,
+                                  colorBuilder: (full, _) => _specialityColor(full),
+                                );
+                              },
+                            ),
                           ),
                         ),
-                        // Classes
+                        // Classes (all assigned classes, shortened if long)
                         DataCell(
                           SizedBox(
                             width: classesW,
-                            child: profClasses.isNotEmpty
-                                ? Center(
-                                    child: Wrap(
-                                      spacing: 4,
-                                      runSpacing: 2,
-                                       children: profClasses.take(2).map((c) => Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.successSoft,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(c, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: AppColors.textSecondary), overflow: TextOverflow.ellipsis),
-                                      )).toList(),
-                                    ),
-                                  )
-                                : const Center(child: Text('—', style: TextStyle(fontSize: 12, color: AppColors.textTertiary))),
+                            child: _buildProfessorTagWrap(
+                              displayTags: profClasses
+                                  .map((c) => shortenProfessorClassLabel(c))
+                                  .toList(),
+                              tooltipTags: profClasses,
+                              colorBuilder: (_, __) => AppColors.textSecondary,
+                              bgColorBuilder: (_) => AppColors.successSoft,
+                            ),
                           ),
                         ),
                       // App Élève visibility toggle switch
@@ -2406,7 +2542,8 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                   }).toList(),
                 ),
               ),
-        );
+            ),
+          );
       },
     );
   }
