@@ -102,6 +102,7 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier()
       : _supabase = Supabase.instance.client,
+        _enableRealtime = true,
         super(AuthState(isLoading: true)) {
     _init();
   }
@@ -109,12 +110,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
   @visibleForTesting
   AuthNotifier.testing({SupabaseClient? supabaseClient})
       : _supabase = supabaseClient ?? Supabase.instance.client,
+        _enableRealtime = false,
         super(AuthState(isLoading: false, accessVerified: true));
 
   final SupabaseClient _supabase;
+  final bool _enableRealtime;
   RealtimeChannel? _userChannel;
   RealtimeChannel? _schoolChannel;
   RealtimeChannel? _schoolSubChannel;
+  RealtimeChannel? _pendingResetChannel;
+  String? _subscribedPendingResetId;
   String? _subscribedUserId;
   String? _subscribedSchoolId;
   Future<void>? _activeLoadFuture;
@@ -443,6 +448,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   void dispose() {
     _disposed = true;
     _unsubscribeFromUserChanges();
+    stopPendingResetBroadcast();
     super.dispose();
   }
 
@@ -1377,6 +1383,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> clearPendingPasswordReset({bool acknowledgeServer = false}) async {
+    stopPendingResetBroadcast();
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString(_pendingResetIdKey);
     final token = prefs.getString(_pendingResetTokenKey);
@@ -1464,36 +1471,116 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> requestPasswordReset(String email) async {
-    try {
-      // Use RPC function to bypass schema cache issues
-      final rpcResult = await _supabase.rpc('create_password_reset_request', params: {
-        'p_email': email.trim().toLowerCase(),
-      });
-      await _savePendingResetMetadata(rpcResult, email);
-      return;
-    } catch (e) {
-      // If RPC doesn't exist, fall back to direct insert
-      if (e.toString().contains('function') || e.toString().contains('rpc')) {
-        // Try direct insert as fallback
-        try {
-          final userResp = await _supabase
-              .from('users')
-              .select('id, full_name')
-              .eq('email', email.trim().toLowerCase())
-              .maybeSingle();
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      throw Exception('invalid_format');
+    }
 
-          await _supabase.from('password_reset_requests').insert({
-            'user_id': userResp?['id'],
-            'email': email.trim().toLowerCase(),
-            'full_name': userResp?['full_name'] ?? 'Inconnu',
-            'status': 'pending',
-          });
-        } catch (insertError) {
-          throw Exception('Impossible d\'envoyer la demande. Veuillez réessayer plus tard.');
+    dynamic rpcResult;
+    try {
+      final response = await _supabase.functions.invoke(
+        'student-password-reset',
+        body: {
+          'action': 'create_request',
+          'identifier': trimmed,
+        },
+      );
+      if (response.status >= 200 && response.status < 300) {
+        final rawData = response.data;
+        if (rawData is String && rawData.isNotEmpty) {
+          rpcResult = jsonDecode(rawData);
+        } else {
+          rpcResult = rawData;
         }
-      } else {
-        rethrow;
       }
+    } on FunctionException catch (e) {
+      final rawDetails = e.details;
+      if (rawDetails is Map && rawDetails['error_code'] != null) {
+        rpcResult = rawDetails;
+      } else if (e.status >= 400 && e.status < 500 && e.status != 404) {
+        if (rawDetails is String && rawDetails.isNotEmpty) {
+          try {
+            rpcResult = jsonDecode(rawDetails);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // Fallback cleanly to direct RPC on network/transport or test mock issues.
+    }
+
+    rpcResult ??= await _supabase.rpc(
+      'create_password_reset_request',
+      params: {'p_email': trimmed},
+    );
+
+    if (rpcResult is Map) {
+      if (rpcResult['success'] != true) {
+        final errorCode = rpcResult['error_code']?.toString().trim() ?? '';
+        final message = rpcResult['message']?.toString().trim() ?? '';
+        if (errorCode.isNotEmpty) {
+          throw Exception(errorCode);
+        }
+        throw Exception(
+          message.isNotEmpty ? message : 'invalid_format',
+        );
+      }
+
+      final reqId = rpcResult['request_id']?.toString();
+      final token = rpcResult['reset_token']?.toString();
+      if (reqId != null && reqId.isNotEmpty && token != null && token.isNotEmpty) {
+        await _savePendingResetMetadata(rpcResult, trimmed);
+      } else {
+        // Formal email/phone did not match any school account: server intentionally inserted
+        // nothing to protect against enumeration, so clear any stale local polling state.
+        await clearPendingPasswordReset();
+      }
+      return;
+    }
+
+    await _savePendingResetMetadata(rpcResult, trimmed);
+  }
+
+  /// Subscribes to instant Realtime Broadcast updates when an admin approves or rejects
+  /// the locally tracked pending password reset request.
+  Future<void> subscribePendingResetBroadcast({
+    required void Function() onStatusChanged,
+  }) async {
+    if (!_enableRealtime || _disposed) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final reqId = prefs.getString(_pendingResetIdKey)?.trim();
+      if (reqId == null || reqId.isEmpty) {
+        stopPendingResetBroadcast();
+        return;
+      }
+      if (_pendingResetChannel != null && _subscribedPendingResetId == reqId) {
+        return;
+      }
+
+      stopPendingResetBroadcast();
+      _subscribedPendingResetId = reqId;
+      final channel = _supabase.channel('pwd_reset_req_$reqId');
+      _pendingResetChannel = channel;
+      channel
+          .onBroadcast(
+            event: 'status_changed',
+            callback: (_) => onStatusChanged(),
+          )
+          .subscribe();
+    } catch (_) {
+      // Non-fatal: periodic polling still checks pending reset status.
+    }
+  }
+
+  /// Stops listening to the pending password reset broadcast channel.
+  void stopPendingResetBroadcast() {
+    final channel = _pendingResetChannel;
+    _pendingResetChannel = null;
+    _subscribedPendingResetId = null;
+    if (channel != null) {
+      try {
+        unawaited(_supabase.removeChannel(channel));
+      } catch (_) {}
     }
   }
 
@@ -1560,6 +1647,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       await _supabase.from('password_reset_requests').insert({
         'user_id': userId,
+        if (user?.schoolId != null && user!.schoolId!.isNotEmpty)
+          'school_id': user.schoolId,
         'email': email,
         'full_name': user?.fullName ?? 'Étudiant',
         'status': 'approved',

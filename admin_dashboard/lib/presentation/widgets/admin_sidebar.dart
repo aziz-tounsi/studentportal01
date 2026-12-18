@@ -22,11 +22,8 @@ class AdminSidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final currentRoute = this.currentRoute;
     final pendingCountAsync = ref.watch(pendingPasswordResetCountProvider);
-    final pendingCount = pendingCountAsync.when(
-      data: (count) => count,
-      loading: () => 0,
-      error: (_, __) => 0,
-    );
+    final liveOverrideCount = ref.watch(livePendingResetCountProvider);
+    final pendingCount = liveOverrideCount ?? pendingCountAsync.value ?? 0;
     final schoolBranding = ref.watch(currentSchoolBrandingProvider).value;
     final schoolLogoUrl = schoolBranding?['logo_url'] as String?;
     final schoolName = (schoolBranding?['name'] as String?)?.trim();

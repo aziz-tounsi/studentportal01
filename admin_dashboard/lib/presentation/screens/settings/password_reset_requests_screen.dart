@@ -15,33 +15,19 @@ import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/pagination_helper.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/user_management_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/password_reset_badge_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../widgets/admin_sidebar.dart';
+import '../../widgets/feedback_pill.dart';
+import '../../widgets/password_reset_dialogs.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/user_avatar.dart';
 import '../users/student_profile_screen.dart';
 import '../users/user_profile_screen.dart';
 
 export '../../providers/password_reset_badge_provider.dart'
-    show pendingPasswordResetCountProvider;
-
-/// Helper to get current admin's school_id
-Future<String?> _getAdminSchoolId(SupabaseClient supabase) async {
-  try {
-    final user = supabase.auth.currentUser;
-    if (user == null) return null;
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .maybeSingle();
-    return profile?['school_id'] as String?;
-  } catch (e) {
-    debugPrint('Error getting admin school_id: $e');
-    return null;
-  }
-}
+    show pendingPasswordResetCountProvider, passwordResetRequestsProvider;
 
 /// Processes password reset requests ('approved', 'rejected', 'completed', or 'delete')
 /// via tenant-isolated RPC first, falling back to direct RLS-checked query
@@ -54,13 +40,34 @@ Future<int> _processPasswordResetRequests(
 }) async {
   if (requestIds.isEmpty) return 0;
 
+  final int count = await _executePasswordResetAction(
+    supabase,
+    requestIds,
+    action,
+    adminNotes: adminNotes,
+  );
+
+  if (count > 0 && (action == 'approved' || action == 'rejected')) {
+    unawaited(_broadcastRequestStatusUpdates(supabase, requestIds, action));
+  }
+  return count;
+}
+
+Future<int> _executePasswordResetAction(
+  SupabaseClient supabase,
+  List<String> requestIds,
+  String action, {
+  String? adminNotes,
+}) async {
+  final trimmedNotes = adminNotes?.trim();
   try {
     final rpcResult = await supabase.rpc(
       'admin_process_password_reset_requests',
       params: {
         'p_request_ids': requestIds,
         'p_action': action,
-        'p_admin_notes': ?adminNotes,
+        if (trimmedNotes != null && trimmedNotes.isNotEmpty)
+          'p_admin_notes': trimmedNotes,
       },
     );
     if (rpcResult is Map) {
@@ -113,7 +120,8 @@ Future<int> _processPasswordResetRequests(
           'completed_at': nowIso,
           'new_password_sent': true,
         },
-        'admin_notes': ?adminNotes,
+        if (trimmedNotes != null && trimmedNotes.isNotEmpty)
+          'admin_notes': trimmedNotes,
       })
       .inFilter('id', requestIds)
       .select('id');
@@ -124,49 +132,30 @@ Future<int> _processPasswordResetRequests(
   return count;
 }
 
-/// Provider for password reset requests - strictly tenant-isolated
-final passwordResetRequestsProvider =
-    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
-      final supabase = Supabase.instance.client;
-
+/// Best-effort Realtime HTTP Broadcast so a waiting student sees approval or rejection immediately.
+Future<void> _broadcastRequestStatusUpdates(
+  SupabaseClient supabase,
+  List<String> requestIds,
+  String action,
+) async {
+  for (final id in requestIds) {
+    final trimmedId = id.trim();
+    if (trimmedId.isEmpty) continue;
+    final channel = supabase.channel('pwd_reset_req_$trimmedId');
+    try {
+      await channel.httpSend(
+        event: 'status_changed',
+        payload: {'status': action},
+      );
+    } catch (_) {
+      // Non-fatal: student app still polls status cleanly.
+    } finally {
       try {
-        final schoolId = await _getAdminSchoolId(supabase);
-        if (schoolId == null) return [];
-
-        debugPrint('Fetching password reset requests for school $schoolId...');
-
-        // RLS enforces tenant isolation while allowing linked rows without school_id
-        try {
-          final response = await supabase
-              .from('password_reset_requests')
-              .select('*')
-              .or('school_id.eq.$schoolId,school_id.is.null')
-              .order('requested_at', ascending: false);
-          return (response as List).cast<Map<String, dynamic>>();
-        } catch (_) {
-          // Fallback: match via user_id -> users.school_id
-          final schoolUsers = await supabase
-              .from('users')
-              .select('id')
-              .eq('school_id', schoolId);
-          final userIds = (schoolUsers as List)
-              .map((u) => u['id'] as String?)
-              .whereType<String>()
-              .toList();
-          if (userIds.isEmpty) return [];
-
-          final response = await supabase
-              .from('password_reset_requests')
-              .select('*')
-              .inFilter('user_id', userIds)
-              .order('requested_at', ascending: false);
-          return (response as List).cast<Map<String, dynamic>>();
-        }
-      } catch (e) {
-        debugPrint('Error fetching password reset requests: $e');
-        return [];
-      }
-    });
+        await supabase.removeChannel(channel);
+      } catch (_) {}
+    }
+  }
+}
 
 class PasswordResetRequestsScreen extends ConsumerStatefulWidget {
   const PasswordResetRequestsScreen({super.key});
@@ -241,12 +230,23 @@ class _PasswordResetRequestsScreenState
 
   void _subscribeToRequestsRealtime() {
     final supabase = Supabase.instance.client;
+    final user = ref.read(authProvider).user;
+    final isSuper = user?.role.toLowerCase() == 'super_admin';
+    final schoolId = user?.schoolId;
+
     _requestsChannel = supabase
-        .channel('admin_password_reset_requests_live')
+        .channel('admin_password_reset_screen_${schoolId ?? "all"}')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'password_reset_requests',
+          filter: (!isSuper && schoolId != null && schoolId.isNotEmpty)
+              ? PostgresChangeFilter(
+                  type: PostgresChangeFilterType.eq,
+                  column: 'school_id',
+                  value: schoolId,
+                )
+              : null,
           callback: (payload) {
             if (!mounted) return;
             ref.invalidate(passwordResetRequestsProvider);
@@ -347,9 +347,7 @@ class _PasswordResetRequestsScreenState
 
   void _exportCsv(List<Map<String, dynamic>> requests) {
     if (requests.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Aucune demande à exporter')),
-      );
+      FeedbackPill.showWarning(context, 'Aucune demande à exporter');
       return;
     }
 
@@ -397,11 +395,9 @@ class _PasswordResetRequestsScreenState
       ..click();
     html.Url.revokeObjectUrl(url);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${requests.length} demandes exportées en CSV'),
-        backgroundColor: AppColors.success,
-      ),
+    FeedbackPill.showSuccess(
+      context,
+      '${requests.length} demandes exportées en CSV',
     );
   }
 
@@ -1933,9 +1929,7 @@ class _PasswordResetRequestsScreenState
       case 'copy_email':
         final email = request['email'] as String? ?? '';
         Clipboard.setData(ClipboardData(text: email));
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Email copié dans le presse-papiers')),
-        );
+        FeedbackPill.showInfo(context, 'Email copié dans le presse-papiers');
         break;
       case 'delete':
         _showDeleteDialog(request);
@@ -1968,137 +1962,26 @@ class _PasswordResetRequestsScreenState
     final userId = request['user_id'] as String?;
 
     if (userId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Impossible: cette demande n\'est pas rattachée à un utilisateur existant'),
-          backgroundColor: AppColors.error,
-        ),
+      FeedbackPill.showError(
+        context,
+        'Impossible: cette demande n\'est pas rattachée à un utilisateur existant',
       );
       return;
     }
 
-    final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.check_circle_rounded,
-                  color: Color(0xFF059669),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'Approuver la demande',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Voulez-vous approuver la demande de réinitialisation de $fullName ($email) ?',
-                  style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), fontWeight: FontWeight.w500),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEEF2FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFC7D2FE)),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.phonelink_lock_rounded,
-                        color: Color(0xFF4F46E5),
-                        size: 18,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'L\'étudiant recevra une fenêtre dans son application pour saisir et confirmer son nouveau mot de passe. Une fois enregistré, celui-ci s\'affichera dans son profil.',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF3730A3), height: 1.4),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-          actions: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SizedBox(
-                  height: 40,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF64748B),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('Annuler', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'Approuver',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final confirmed = await showApprovePasswordResetDialog(
+      context,
+      fullName: fullName,
+      email: email,
     );
 
     if (confirmed != true) return;
+    if (!mounted) return;
 
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Approbation de la demande en cours...'),
-        duration: Duration(seconds: 2),
-      ),
+    FeedbackPill.showProcessing(
+      context,
+      'Approbation de la demande en cours...',
+      duration: const Duration(seconds: 4),
     );
 
     try {
@@ -2116,142 +1999,30 @@ class _PasswordResetRequestsScreenState
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Demande approuvée — l\'étudiant peut maintenant définir son nouveau mot de passe'),
-          backgroundColor: Color(0xFF059669),
-        ),
-      );
+      if (mounted) {
+        FeedbackPill.showSuccess(
+          context,
+          'Demande approuvée — l\'étudiant peut maintenant définir son nouveau mot de passe',
+        );
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-      );
+      if (mounted) {
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
+      }
     }
   }
 
   /// Reject Dialog with optional admin reason
   Future<void> _showRejectDialog(Map<String, dynamic> request) async {
     final requestId = request['id'] as String;
-    final reasonCtrl = TextEditingController();
-    final messenger = ScaffoldMessenger.of(context);
+    final rejectReason = await showRejectPasswordResetDialog(context);
+    if (rejectReason == null) return;
+    if (!mounted) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.08),
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.highlight_off_rounded,
-                  color: Color(0xFFDC2626),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'Rejeter la demande',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Voulez-vous vraiment rejeter cette demande ? L\'étudiant recevra une notification de refus dans l\'application.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: reasonCtrl,
-                  maxLines: 2,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: InputDecoration(
-                    labelText: 'Motif du rejet (optionnel)',
-                    hintText: 'Ex: Veuillez vous présenter au secrétariat...',
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-          actions: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SizedBox(
-                  height: 40,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF64748B),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('Annuler', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('Rejeter', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final rejectReason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-
-    if (confirmed != true) return;
-
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Rejet de la demande en cours...'),
-        duration: Duration(seconds: 2),
-      ),
+    FeedbackPill.showProcessing(
+      context,
+      'Rejet de la demande en cours...',
+      duration: const Duration(seconds: 4),
     );
 
     try {
@@ -2269,18 +2040,16 @@ class _PasswordResetRequestsScreenState
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Demande rejetée — l\'étudiant en sera notifié'),
-          backgroundColor: Color(0xFFD97706),
-        ),
-      );
+      if (mounted) {
+        FeedbackPill.showWarning(
+          context,
+          'Demande rejetée — l\'étudiant en sera notifié',
+        );
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-      );
+      if (mounted) {
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
+      }
     }
   }
 
@@ -2365,6 +2134,13 @@ class _PasswordResetRequestsScreenState
     );
 
     if (confirmed != true) return;
+    if (!mounted) return;
+
+    FeedbackPill.showProcessing(
+      context,
+      'Suppression en cours...',
+      duration: const Duration(seconds: 4),
+    );
 
     try {
       final supabase = Supabase.instance.client;
@@ -2377,18 +2153,11 @@ class _PasswordResetRequestsScreenState
       ref.invalidate(pendingPasswordResetCountProvider);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Demande supprimée de l\'historique'),
-            backgroundColor: Color(0xFF6D4CF6),
-          ),
-        );
+        FeedbackPill.showSuccess(context, 'Demande supprimée de l\'historique');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-        );
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
       }
     }
   }
@@ -2398,7 +2167,6 @@ class _PasswordResetRequestsScreenState
     final pendingSelected = _selectedIds.toList();
     if (pendingSelected.isEmpty) return;
 
-    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withOpacity(0.08),
@@ -2483,12 +2251,12 @@ class _PasswordResetRequestsScreenState
     );
 
     if (confirmed != true) return;
+    if (!mounted) return;
 
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Approbation des demandes en cours...'),
-        duration: Duration(seconds: 2),
-      ),
+    FeedbackPill.showProcessing(
+      context,
+      'Approbation des demandes en cours...',
+      duration: const Duration(seconds: 4),
     );
 
     try {
@@ -2501,18 +2269,16 @@ class _PasswordResetRequestsScreenState
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${pendingSelected.length} demande(s) approuvée(s) — les étudiants peuvent définir leur mot de passe'),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
+      if (mounted) {
+        FeedbackPill.showSuccess(
+          context,
+          '${pendingSelected.length} demande(s) approuvée(s) — les étudiants peuvent définir leur mot de passe',
+        );
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-      );
+      if (mounted) {
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
+      }
     }
   }
 
@@ -2605,28 +2371,30 @@ class _PasswordResetRequestsScreenState
     );
 
     if (confirmed != true) return;
+    if (!mounted) return;
+
+    FeedbackPill.showProcessing(
+      context,
+      'Rejet en cours...',
+      duration: const Duration(seconds: 4),
+    );
 
     try {
       final supabase = Supabase.instance.client;
       await _processPasswordResetRequests(supabase, selected, 'rejected');
 
-      setState(() => _selectedIds.clear());
+      if (mounted) {
+        setState(() => _selectedIds.clear());
+      }
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${selected.length} demandes rejetées'),
-            backgroundColor: const Color(0xFFD97706),
-          ),
-        );
+        FeedbackPill.showWarning(context, '${selected.length} demandes rejetées');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-        );
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
       }
     }
   }
@@ -2720,28 +2488,30 @@ class _PasswordResetRequestsScreenState
     );
 
     if (confirmed != true) return;
+    if (!mounted) return;
+
+    FeedbackPill.showProcessing(
+      context,
+      'Suppression en cours...',
+      duration: const Duration(seconds: 4),
+    );
 
     try {
       final supabase = Supabase.instance.client;
       await _processPasswordResetRequests(supabase, selected, 'delete');
 
-      setState(() => _selectedIds.clear());
+      if (mounted) {
+        setState(() => _selectedIds.clear());
+      }
       ref.invalidate(passwordResetRequestsProvider);
       ref.invalidate(pendingPasswordResetCountProvider);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${selected.length} demandes supprimées'),
-            backgroundColor: const Color(0xFF6D4CF6),
-          ),
-        );
+        FeedbackPill.showSuccess(context, '${selected.length} demandes supprimées');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-        );
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
       }
     }
   }
@@ -2806,29 +2576,26 @@ class _DirectResetPasswordModalState
   }
 
   Future<void> _submit() async {
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final hostContext = navigator.context;
 
     if (_selectedUser == null) {
       navigator.pop();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Veuillez sélectionner un utilisateur'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showError(hostContext, 'Veuillez sélectionner un utilisateur');
+      }
       return;
     }
 
     final newPwd = _pwdCtrl.text.trim();
     if (newPwd.length < 8) {
       navigator.pop();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Le mot de passe doit comporter au moins 8 caractères'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showError(
+          hostContext,
+          'Le mot de passe doit comporter au moins 8 caractères',
+        );
+      }
       return;
     }
 
@@ -2836,12 +2603,13 @@ class _DirectResetPasswordModalState
     final onCompleted = widget.onCompleted;
 
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Réinitialisation du mot de passe de ${user.fullName}...'),
-        duration: const Duration(seconds: 3),
-      ),
-    );
+    if (hostContext.mounted) {
+      FeedbackPill.showProcessing(
+        hostContext,
+        'Réinitialisation du mot de passe de ${user.fullName}...',
+        duration: const Duration(seconds: 4),
+      );
+    }
 
     try {
       await UserManagementService.resetPassword(user.id, newPassword: newPwd);
@@ -2871,18 +2639,16 @@ class _DirectResetPasswordModalState
       }
 
       onCompleted?.call(user.id);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Mot de passe de ${user.fullName} réinitialisé avec succès'),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showSuccess(
+          hostContext,
+          'Mot de passe de ${user.fullName} réinitialisé avec succès',
+        );
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showError(hostContext, UserFriendlyError.format(e));
+      }
     }
   }
 

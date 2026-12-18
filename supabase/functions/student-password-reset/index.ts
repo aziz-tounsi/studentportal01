@@ -21,6 +21,30 @@ function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   });
 }
 
+async function broadcastSchoolResetEvent(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  topic: string,
+  event: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messages: [{ topic, event, payload }],
+      }),
+    });
+  } catch (err) {
+    console.warn("Realtime broadcast warning (non-fatal):", err);
+  }
+}
+
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -46,6 +70,58 @@ serve(async (req: Request) => {
 
     const payload = await req.json();
     const action = typeof payload?.action === "string" ? payload.action : "";
+
+    if (action === "create_request") {
+      const identifier =
+        typeof payload?.identifier === "string"
+          ? payload.identifier.trim()
+          : typeof payload?.email === "string"
+          ? payload.email.trim()
+          : "";
+
+      const { data: rpcData, error: rpcError } = await adminClient.rpc(
+        "create_password_reset_request",
+        { p_email: identifier }
+      );
+
+      if (rpcError) {
+        return jsonResponse(
+          { success: false, error: rpcError.message || "RPC error" },
+          500
+        );
+      }
+
+      if (
+        rpcData &&
+        typeof rpcData === "object" &&
+        rpcData.success === true &&
+        rpcData.request_created === true &&
+        typeof rpcData.school_id === "string" &&
+        rpcData.school_id.length > 0
+      ) {
+        await broadcastSchoolResetEvent(
+          supabaseUrl,
+          serviceRoleKey,
+          `school_pwd_resets_${rpcData.school_id}`,
+          "password_reset_created",
+          {
+            id: rpcData.request_id,
+            school_id: rpcData.school_id,
+            email: rpcData.email ?? "",
+            full_name: rpcData.full_name ?? rpcData.email ?? "",
+            status: "pending",
+            requested_at: new Date().toISOString(),
+          }
+        );
+      }
+
+      return jsonResponse(
+        (rpcData as Record<string, unknown>) ?? {
+          success: true,
+          request_created: false,
+        }
+      );
+    }
 
     if (action !== "complete_reset") {
       return jsonResponse(
@@ -250,6 +326,21 @@ serve(async (req: Request) => {
       });
     } catch (_) {
       // Best-effort audit insert
+    }
+
+    if (typeof reqRow.school_id === "string" && reqRow.school_id.length > 0) {
+      await broadcastSchoolResetEvent(
+        supabaseUrl,
+        serviceRoleKey,
+        `school_pwd_resets_${reqRow.school_id}`,
+        "password_reset_updated",
+        {
+          id: reqRow.id,
+          user_id: userRow.id,
+          school_id: reqRow.school_id,
+          status: "completed",
+        }
+      );
     }
 
     return jsonResponse({

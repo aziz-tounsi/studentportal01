@@ -17,23 +17,10 @@ class ContactSkeleton extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFE8D5F2),
-            Color(0xFFD4C4E8),
-            Color(0xFFC9D6F0),
-            Color(0xFFE0EAF5),
-            Color(0xFFF0F5FA),
-          ],
-          stops: [0.0, 0.25, 0.5, 0.75, 1.0],
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),

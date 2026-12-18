@@ -96,6 +96,7 @@ class FeedbackPill {
     Duration duration = const Duration(seconds: 3),
     VoidCallback? onAction,
     String actionLabel = 'Annuler',
+    OverlayState? overlayState,
   }) {
     if (!context.mounted) return;
 
@@ -108,7 +109,10 @@ class FeedbackPill {
           560.0,
         );
 
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final overlay =
+        overlayState ??
+        Overlay.maybeOf(context, rootOverlay: true) ??
+        Navigator.maybeOf(context, rootNavigator: true)?.overlay;
     if (overlay != null && overlay.mounted) {
       final token = Object();
       final entry = OverlayEntry(

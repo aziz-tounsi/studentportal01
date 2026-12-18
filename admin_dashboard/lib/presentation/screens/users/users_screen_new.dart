@@ -22,6 +22,7 @@ import 'bulk_photo_upload_screen.dart';
 import 'simple_bulk_import_screen.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/feedback_pill.dart';
+import '../../widgets/skeleton_loader.dart';
 
 class UsersScreen extends ConsumerStatefulWidget {
   const UsersScreen({super.key});
@@ -204,18 +205,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
                         if (_hasActiveFilters) _buildActiveFilterChips(context),
                         Expanded(
                       child: usersAsync.when(
-                        loading: () => Center(
-                          child: Container(
-                            padding: const EdgeInsets.all(24),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(AppRadius.lg),
-                              boxShadow: AppShadows.card,
-                              border: Border.all(color: AppColors.border.withOpacity(0.5)),
-                            ),
-                            child: const IosLoader(size: 36, color: AppColors.primary),
-                          ),
-                        ),
+                        loading: () => const TableSkeletonLoader(rowCount: 8),
                         error: (e, _) => Center(
                           child: Container(
                             padding: const EdgeInsets.all(36),

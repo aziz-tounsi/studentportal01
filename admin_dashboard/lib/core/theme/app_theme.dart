@@ -547,41 +547,53 @@ class AppTheme {
         backgroundColor: Colors.white,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(24),
         ),
-        hourMinuteColor: const Color(0xFFF5F3FF),
-        hourMinuteTextColor: const Color(0xFF6D4CF6),
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const Color(0xFF6D4CF6);
+          }
+          return const Color(0xFFF3F4F6);
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+          return const Color(0xFF1E293B);
+        }),
         hourMinuteTextStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 32,
-          fontWeight: FontWeight.w800,
+          fontSize: 36,
+          fontWeight: FontWeight.w700,
         ),
         hourMinuteShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderRadius: BorderRadius.circular(20),
         ),
         dayPeriodColor: const Color(0xFFF5F3FF),
         dayPeriodTextColor: const Color(0xFF6D4CF6),
         dayPeriodShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderRadius: BorderRadius.circular(12),
         ),
-        dialBackgroundColor: const Color(0xFFF8FAFC),
+        dialBackgroundColor: const Color(0xFFF8F7FC),
         dialHandColor: const Color(0xFF6D4CF6),
-        dialTextColor: const Color(0xFF1E293B),
-        dialTextStyle: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600),
+        dialTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+          return const Color(0xFF1E293B);
+        }),
+        dialTextStyle: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
         entryModeIconColor: const Color(0xFF6D4CF6),
         cancelButtonStyle: TextButton.styleFrom(
-          foregroundColor: const Color(0xFF6B7280),
-          textStyle: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600),
+          foregroundColor: const Color(0xFF64748B),
+          textStyle: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         confirmButtonStyle: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFF6D4CF6),
           foregroundColor: Colors.white,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          textStyle: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

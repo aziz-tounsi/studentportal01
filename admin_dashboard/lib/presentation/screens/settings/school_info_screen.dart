@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../data/services/school_branding_service.dart';
 import '../../widgets/admin_sidebar.dart';
+import '../../widgets/feedback_pill.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/school_logo_preview.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -187,15 +188,11 @@ class _SchoolInfoScreenState extends ConsumerState<SchoolInfoScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              UserFriendlyError.format(
-                e,
-                fallback: 'Impossible de téléverser le logo pour le moment.',
-              ),
-            ),
-            backgroundColor: AppColors.error,
+        FeedbackPill.showError(
+          context,
+          UserFriendlyError.format(
+            e,
+            fallback: 'Impossible de téléverser le logo pour le moment.',
           ),
         );
       }
@@ -230,28 +227,11 @@ class _SchoolInfoScreenState extends ConsumerState<SchoolInfoScreen> {
       _isLoading = false;
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(
-              success ? Icons.check_circle : Icons.error,
-              color: AppColors.textOnPrimary,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                success ? 'Informations sauvegardées avec succès!' : errorMessage,
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: success ? AppColors.success : AppColors.error,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+    if (success) {
+      FeedbackPill.showSuccess(context, 'Informations sauvegardées avec succès!');
+    } else {
+      FeedbackPill.showError(context, errorMessage);
+    }
   }
 
   @override

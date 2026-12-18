@@ -760,14 +760,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
       children: [
         if (_loadingAdmins && _schoolAdmins.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+          ShimmerLoading(
+            child: Column(
+              children: List.generate(3, (idx) {
+                return Column(
+                  children: [
+                    if (idx > 0)
+                      const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: const [
+                          SkeletonCircle(size: 36),
+                          SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SkeletonBox(width: 150, height: 13),
+                                SizedBox(height: 6),
+                                SkeletonBox(width: 210, height: 11),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: 12),
+                          SkeletonBox(width: 84, height: 24, borderRadius: 20),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }),
             ),
           )
         else if (_schoolAdmins.isEmpty)
@@ -966,7 +992,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           iconColor: const Color(0xFF059669),
           title: 'Informations de contact',
           subtitle:
-              'Numéros de téléphone officiels, email support et réseaux sociaux',
+              'Coordonnées (« Nos coordonnées »), réseaux sociaux et visibilité app',
           onTap: () => context.push('/settings/contact-info'),
         ),
         const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -1590,9 +1616,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
           children: [
             if (backupState.isLoading)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
+              ShimmerLoading(
+                child: Column(
+                  children: List.generate(3, (idx) {
+                    return Column(
+                      children: [
+                        if (idx > 0)
+                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: const [
+                              SkeletonBox(width: 36, height: 36, borderRadius: 10),
+                              SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SkeletonBox(width: 180, height: 13),
+                                    SizedBox(height: 6),
+                                    SkeletonBox(width: 240, height: 11),
+                                  ],
+                                ),
+                              ),
+                              SizedBox(width: 12),
+                              SkeletonBox(width: 90, height: 32, borderRadius: 8),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                ),
               )
             else if (backupState.backups.isEmpty)
               Padding(
@@ -2116,11 +2174,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           _loadSchoolAdmins(authState.user!.schoolId!,
                               force: true);
                         }
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Cache local vidé avec succès'),
-                            backgroundColor: Color(0xFF059669),
-                          ),
+                        FeedbackPill.showSuccess(
+                          context,
+                          'Cache local vidé avec succès',
                         );
                       },
                       style: OutlinedButton.styleFrom(
@@ -2472,11 +2528,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           InkWell(
                             onTap: () {
                               Clipboard.setData(const ClipboardData(text: secretKey));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Clé secrète copiée dans le presse-papiers'),
-                                  duration: Duration(seconds: 2),
-                                ),
+                              FeedbackPill.showInfo(
+                                context,
+                                'Clé secrète copiée dans le presse-papiers',
                               );
                             },
                             borderRadius: BorderRadius.circular(6),
@@ -2807,9 +2861,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 Clipboard.setData(
                   ClipboardData(text: 'Email: $email\nMot de passe: $password'),
                 );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Identifiants copiés')),
-                );
+                FeedbackPill.showSuccess(ctx, 'Identifiants copiés');
               },
               icon: const Icon(Icons.copy_rounded, size: 16),
               label: const Text('Copier'),
@@ -3023,12 +3075,12 @@ class _ChangePasswordModalState extends ConsumerState<_ChangePasswordModal> {
       }
 
       if (mounted) {
+        final hostContext =
+            Overlay.maybeOf(context, rootOverlay: true)?.context ?? context;
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Mot de passe modifié avec succès'),
-            backgroundColor: Color(0xFF059669),
-          ),
+        FeedbackPill.showSuccess(
+          hostContext,
+          'Mot de passe modifié avec succès',
         );
       }
     } catch (e) {
@@ -3319,17 +3371,13 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
   }
 
   Future<void> _submit() async {
-    final messenger = ScaffoldMessenger.of(context);
+    final hostContext =
+        Overlay.maybeOf(context, rootOverlay: true)?.context ?? context;
     final navigator = Navigator.of(context);
     final newName = _nameCtrl.text.trim();
     if (newName.isEmpty) {
       navigator.pop();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Le nom complet est obligatoire'),
-          backgroundColor: Color(0xFFDC2626),
-        ),
-      );
+      FeedbackPill.showError(hostContext, 'Le nom complet est obligatoire');
       return;
     }
 
@@ -3340,12 +3388,7 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
     }
 
     navigator.pop();
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Mise à jour du profil en cours...'),
-        duration: Duration(seconds: 2),
-      ),
-    );
+    FeedbackPill.showProcessing(hostContext, 'Mise à jour du profil en cours...');
 
     try {
       final supabase = Supabase.instance.client;
@@ -3356,21 +3399,13 @@ class _EditProfileModalState extends ConsumerState<_EditProfileModal> {
 
       ref.invalidate(authProvider);
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Profil mis à jour avec succès'),
-          backgroundColor: Color(0xFF059669),
-        ),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showSuccess(hostContext, 'Profil mis à jour avec succès');
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(UserFriendlyError.format(e)),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
+      if (hostContext.mounted) {
+        FeedbackPill.showError(hostContext, UserFriendlyError.format(e));
+      }
     }
   }
 

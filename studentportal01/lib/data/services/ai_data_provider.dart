@@ -101,6 +101,17 @@ class StudentAISnapshot {
     required this.fetchedAt,
   });
 
+  factory StudentAISnapshot.empty() => StudentAISnapshot(
+        results: SemesterResults(subjects: const [], totalCoefficient: 0),
+        financialSummary: const StudentFinancialSummary(
+          totalAmount: 0,
+          totalPaid: 0,
+          remainingBalance: 0,
+          status: 'Non renseigné',
+        ),
+        fetchedAt: DateTime.now(),
+      );
+
   bool get hasData => studentContext != null;
 }
 
@@ -217,12 +228,16 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   List<SemesterInfo> semesters = [];
   SemesterInfo? currentSemester;
   try {
-    semesters = await ref.watch(semestersProvider.future);
+    semesters = await ref
+        .watch(semestersProvider.future)
+        .timeout(const Duration(seconds: 4));
   } catch (_) {}
 
   if (semesters.isEmpty && academicYearId != null) {
     try {
-      semesters = await service.getSemestersForAcademicYear(academicYearId);
+      semesters = await service
+          .getSemestersForAcademicYear(academicYearId)
+          .timeout(const Duration(seconds: 4));
     } catch (_) {}
     if (semesters.isEmpty) {
       try {
@@ -230,7 +245,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
             .from('semesters')
             .select('id, name, number, start_date, end_date, is_current')
             .eq('academic_year_id', academicYearId)
-            .order('number');
+            .order('number')
+            .timeout(const Duration(seconds: 4));
         semesters = (sResp as List).map((e) => SemesterInfo(
           id: e['id'] ?? '',
           name: e['name'] ?? '',
@@ -254,19 +270,30 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
 
   final semId = currentSemester?.id ?? '';
 
-  // 5. Parallel fetch of all student-specific modules
+  // 5. Parallel fetch of all student-specific modules (each individually guarded)
   final results = await Future.wait([
-    semId.isNotEmpty
-        ? service.getTimetableForStudentSemester(userId: userId, semesterId: semId)
-        : Future.value(<TimetableSlotInfo>[]),
-    semId.isNotEmpty
-        ? service.getAbsencesForStudentSemester(userId: userId, semesterId: semId)
-        : Future.value(<AbsenceSummary>[]),
-    semId.isNotEmpty
-        ? service.getResultsForStudentSemester(userId: userId, semesterId: semId)
-        : Future.value(SemesterResults(subjects: [], totalCoefficient: 0)),
-    service.getPaymentsForStudent(userId, schoolId: effectiveSchoolId),
-    _fetchDocuments(supabase, effectiveSchoolId, ctx?.classId),
+    (semId.isNotEmpty
+            ? service.getTimetableForStudentSemester(userId: userId, semesterId: semId)
+            : Future.value(<TimetableSlotInfo>[]))
+        .timeout(const Duration(seconds: 4))
+        .catchError((_) => <TimetableSlotInfo>[]),
+    (semId.isNotEmpty
+            ? service.getAbsencesForStudentSemester(userId: userId, semesterId: semId)
+            : Future.value(<AbsenceSummary>[]))
+        .timeout(const Duration(seconds: 4))
+        .catchError((_) => <AbsenceSummary>[]),
+    (semId.isNotEmpty
+            ? service.getResultsForStudentSemester(userId: userId, semesterId: semId)
+            : Future.value(SemesterResults(subjects: [], totalCoefficient: 0)))
+        .timeout(const Duration(seconds: 4))
+        .catchError((_) => SemesterResults(subjects: [], totalCoefficient: 0)),
+    service
+        .getPaymentsForStudent(userId, schoolId: effectiveSchoolId)
+        .timeout(const Duration(seconds: 4))
+        .catchError((_) => <PaymentPlanInfo>[]),
+    _fetchDocuments(supabase, effectiveSchoolId, ctx?.classId)
+        .timeout(const Duration(seconds: 4))
+        .catchError((_) => <Map<String, dynamic>>[]),
   ]);
 
   List<TimetableSlotInfo> timetable = results[0] as List<TimetableSlotInfo>;
@@ -288,7 +315,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
               teachers:users!subject_offerings_teacher_id_fkey (full_name, visible_in_student_app)
             )
           ''')
-          .eq('subject_offerings.class_id', ctx!.classId!);
+          .eq('subject_offerings.class_id', ctx!.classId!)
+          .timeout(const Duration(seconds: 4));
       timetable = (slotsResp as List).map((s) {
         final off = s['subject_offerings'] as Map<String, dynamic>?;
         final sub = off?['subjects'] as Map<String, dynamic>?;
@@ -314,7 +342,9 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   final allSemesterAbsences = <String, List<SubjectAbsenceSummary>>{};
   for (final sem in semesters) {
     try {
-      final screenAbs = await ref.read(absencesProvider(sem.number).future);
+      final screenAbs = await ref
+          .read(absencesProvider(sem.number).future)
+          .timeout(const Duration(seconds: 4));
       allSemesterAbsences[sem.id] = screenAbs;
       allSemesterAbsences[sem.number.toString()] = screenAbs;
       allSemesterAbsences['Semestre ${sem.number}'] = screenAbs;
@@ -337,7 +367,9 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   // 5a. Primary: Load complete screen-aligned grades for ALL semesters directly from gradesProvider
   for (final sem in semesters) {
     try {
-      final screenGrades = await ref.read(gradesProvider(sem.number).future);
+      final screenGrades = await ref
+          .read(gradesProvider(sem.number).future)
+          .timeout(const Duration(seconds: 4));
       if (screenGrades.isNotEmpty) {
         double totalWeightedSum = 0;
         double totalCoeffSum = 0;
@@ -395,7 +427,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
               )
             )
           ''')
-          .eq('enrollment_id', ctx!.enrollmentId!);
+          .eq('enrollment_id', ctx!.enrollmentId!)
+          .timeout(const Duration(seconds: 4));
 
       // Group rows by semester_id
       final semesterRows = <String, List<Map<String, dynamic>>>{};
@@ -549,7 +582,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
           ''')
           .eq('subject_offerings.class_id', ctx!.classId!)
           .order('created_at', ascending: false)
-          .limit(20);
+          .limit(20)
+          .timeout(const Duration(seconds: 4));
       courses = (coursesResp as List).cast<Map<String, dynamic>>();
     } catch (_) {
       try {
@@ -557,7 +591,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
             .from('courses')
             .select('id, title, description, file_url, created_at')
             .order('created_at', ascending: false)
-            .limit(20);
+            .limit(20)
+            .timeout(const Duration(seconds: 4));
         courses = (simpleResp as List).cast<Map<String, dynamic>>();
       } catch (_) {}
     }
@@ -566,7 +601,9 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
   // 8. Notifications, class messages, suggestions
   List<StudentAnnouncement> notifications = [];
   try {
-    notifications = await ref.read(globalAnnouncementsProvider.future);
+    notifications = await ref
+        .read(globalAnnouncementsProvider.future)
+        .timeout(const Duration(seconds: 4));
   } catch (_) {
     if (ctx?.schoolId != null && ctx!.schoolId.isNotEmpty) {
       try {
@@ -577,7 +614,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
             .isFilter('deleted_at', null)
             .order('is_pinned', ascending: false)
             .order('published_at', ascending: false)
-            .limit(20);
+            .limit(20)
+            .timeout(const Duration(seconds: 4));
         notifications = (resp as List).map((j) => StudentAnnouncement.fromJson(j)).toList();
       } catch (_) {}
     }
@@ -585,7 +623,9 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
 
   List<StudentAnnouncement> classMessages = [];
   try {
-    classMessages = await ref.read(classMessagesProvider.future);
+    classMessages = await ref
+        .read(classMessagesProvider.future)
+        .timeout(const Duration(seconds: 4));
   } catch (_) {
     if (effectiveSchoolId.isNotEmpty && ctx?.classId != null && ctx!.classId!.isNotEmpty) {
       try {
@@ -596,7 +636,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
             .eq('class_id', ctx.classId!)
             .isFilter('deleted_at', null)
             .order('published_at', ascending: false)
-            .limit(20);
+            .limit(20)
+            .timeout(const Duration(seconds: 4));
         classMessages = (resp as List).map((j) => StudentAnnouncement.fromJson(j)).toList();
       } catch (_) {}
     }
@@ -604,7 +645,9 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
 
   List<Suggestion> suggestions = [];
   try {
-    suggestions = await ref.read(suggestionsProvider.future);
+    suggestions = await ref
+        .read(suggestionsProvider.future)
+        .timeout(const Duration(seconds: 4));
   } catch (_) {
     try {
       final resp = await supabase
@@ -612,7 +655,8 @@ final studentAISnapshotProvider = FutureProvider<StudentAISnapshot>((ref) async 
           .select('*, suggestion_replies(*)')
           .eq('student_id', userId)
           .order('created_at', ascending: false)
-          .limit(10);
+          .limit(10)
+          .timeout(const Duration(seconds: 4));
       suggestions = (resp as List).map((j) => Suggestion.fromJson(j)).toList();
     } catch (_) {}
   }

@@ -6,6 +6,7 @@ import '../../core/services/admin_session_service.dart';
 import '../../core/utils/error_messages.dart';
 import '../../core/utils/pagination_helper.dart';
 import 'feedback_pill.dart';
+import 'skeleton_loader.dart';
 import 'user_avatar.dart';
 
 /// Displays live Admin Dashboard devices, login & inactivity history, exact
@@ -639,14 +640,40 @@ class _AdminSessionsPanelState extends State<AdminSessionsPanel> {
 
           // Sessions list
           if (_isLoading && _sessions.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(28),
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+            ShimmerLoading(
+              child: Column(
+                children: List.generate(3, (idx) {
+                  return Column(
+                    children: [
+                      if (idx > 0)
+                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: const [
+                            SkeletonCircle(size: 36),
+                            SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SkeletonBox(width: 160, height: 13),
+                                  SizedBox(height: 6),
+                                  SkeletonBox(width: 220, height: 11),
+                                ],
+                              ),
+                            ),
+                            SizedBox(width: 12),
+                            SkeletonBox(width: 72, height: 24, borderRadius: 20),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ),
             )
           else if (slice.items.isEmpty)

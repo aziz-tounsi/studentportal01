@@ -17,6 +17,7 @@ void main() {
 
   late String currentMockStatus;
   late String? currentMockNotes;
+  late bool mockAccountFound;
   late Map<String, dynamic>? lastCompletedBody;
   late bool acknowledgedCalled;
   late SupabaseClient mockSupabaseClient;
@@ -25,6 +26,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     currentMockStatus = 'pending';
     currentMockNotes = null;
+    mockAccountFound = true;
     lastCompletedBody = null;
     acknowledgedCalled = false;
 
@@ -37,18 +39,31 @@ void main() {
       );
     }
 
+    Map<String, dynamic> buildCreateRequestPayload() {
+      if (!mockAccountFound) {
+        return {
+          'success': true,
+          'request_created': false,
+          'status': 'submitted',
+          'message': 'Votre demande de réinitialisation a été envoyée.',
+        };
+      }
+      return {
+        'success': true,
+        'request_created': true,
+        'request_id': '11111111-1111-1111-1111-111111111111',
+        'reset_token': 'tok_test_1234567890abcdef',
+        'status': 'pending',
+        'email': 'student@talim.tn',
+        'account_linked': true,
+      };
+    }
+
     final mockClient = MockClient((request) async {
       final path = request.url.path;
 
       if (path.endsWith('/rpc/create_password_reset_request')) {
-        return jsonResponse(request, {
-          'success': true,
-          'request_id': '11111111-1111-1111-1111-111111111111',
-          'reset_token': 'tok_test_1234567890abcdef',
-          'status': 'pending',
-          'email': 'student@talim.tn',
-          'account_linked': true,
-        });
+        return jsonResponse(request, buildCreateRequestPayload());
       }
 
       if (path.endsWith('/rpc/check_password_reset_status')) {
@@ -69,7 +84,11 @@ void main() {
       }
 
       if (path.endsWith('/functions/v1/student-password-reset')) {
-        lastCompletedBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['action'] == 'create_request') {
+          return jsonResponse(request, buildCreateRequestPayload());
+        }
+        lastCompletedBody = body;
         return jsonResponse(request, {
           'success': true,
           'email': 'student@talim.tn',
@@ -91,6 +110,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     currentMockStatus = 'pending';
     currentMockNotes = null;
+    mockAccountFound = true;
     lastCompletedBody = null;
     acknowledgedCalled = false;
   });
@@ -113,7 +133,7 @@ void main() {
 
   group('Student interactive password reset flow', () {
     testWidgets(
-      'forgot password closes floating dialog immediately on send and shows bottom status SnackBar',
+      'forgot password closes dialog on valid school student request and shows borderless pending banner with reload icon',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(430, 932);
         tester.view.devicePixelRatio = 1.0;
@@ -135,11 +155,44 @@ void main() {
         );
         await tester.tap(find.text('Envoyer la demande'));
         await tester.pump();
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.byType(AlertDialog).evaluate().isEmpty) break;
+        }
         await tester.pump(const Duration(milliseconds: 400));
 
-        // Dialog closed after clicking send so bottom info SnackBar is unobstructed
+        // Dialog closed after backend confirmation and bottom status SnackBar shown
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.byType(SnackBar), findsOneWidget);
+
+        // Borderless pending banner with reload icon button (no "Vérifier" text button)
+        expect(
+          find.text('Demande en attente d\'approbation admin'),
+          findsOneWidget,
+        );
+        expect(find.text('Vérifier'), findsNothing);
+        expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('pending_reset_reload_spinner')),
+          findsNothing,
+        );
+
+        // Tapping reload animates & loads briefly while searching for server status
+        await tester.tap(find.byIcon(Icons.refresh_rounded));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          find.byKey(const ValueKey('pending_reset_reload_spinner')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('pending_reset_reload_spinner')),
+          findsNothing,
+        );
 
         final prefs = await SharedPreferences.getInstance();
         expect(
@@ -152,6 +205,69 @@ void main() {
         );
 
         // Unmount before pending polling timer stays open
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'forgot password rejects invalid formats (student code / malformed email) and still shows sent confirmation without storing token when formal email does not exist',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        mockAccountFound = false;
+
+        await tester.pumpWidget(buildLoginApp());
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Mot de passe oublié ?'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+
+        final inputFinder = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+
+        // Non-email/non-phone format is blocked locally
+        await tester.enterText(inputFinder, 'stu-2026-0001');
+        await tester.tap(find.text('Envoyer la demande'));
+        await tester.pump();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.text('Email ou numéro de téléphone invalide'), findsOneWidget);
+
+        // Malformed email without TLD is blocked locally
+        await tester.enterText(inputFinder, 'user@bad');
+        await tester.tap(find.text('Envoyer la demande'));
+        await tester.pump();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.text('Email invalide'), findsOneWidget);
+
+        // Formal unknown email sends and still shows generic "request sent" pill without leaking existence
+        await tester.enterText(inputFinder, 'wrong@unknown-school.tn');
+        await tester.tap(find.text('Envoyer la demande'));
+        await tester.pump();
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.byType(AlertDialog).evaluate().isEmpty) break;
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text('Votre demande de réinitialisation a été envoyée à l\'administrateur.'),
+          findsOneWidget,
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('pending_password_reset_id'), isNull);
+        expect(prefs.getString('pending_password_reset_token'), isNull);
+
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       },

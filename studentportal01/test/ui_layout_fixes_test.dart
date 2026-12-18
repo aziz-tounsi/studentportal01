@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,13 +16,16 @@ import 'package:student_portal/presentation/providers/locale_provider.dart';
 import 'package:student_portal/presentation/providers/school_provider.dart';
 import 'package:student_portal/presentation/providers/student_context_provider.dart';
 import 'package:student_portal/presentation/screens/about/about_screen.dart';
+import 'package:student_portal/presentation/screens/contact/contact_screen.dart';
 import 'package:student_portal/presentation/screens/documents/documents_screen.dart';
 import 'package:student_portal/presentation/screens/profile/profile_screen.dart';
 import 'package:student_portal/presentation/screens/settings/settings_screen.dart';
 import 'package:student_portal/presentation/widgets/bouncy_dropdown_selector.dart';
 import 'package:student_portal/presentation/widgets/bubble_nav_bar.dart';
+import 'package:student_portal/presentation/widgets/contact_skeleton.dart';
 import 'package:student_portal/presentation/widgets/glass_card.dart';
 import 'package:student_portal/presentation/widgets/ios_edge_swipe_back.dart';
+import 'package:student_portal/presentation/widgets/school_logo_widget.dart';
 
 void main() {
   setUpAll(() {
@@ -292,6 +296,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
+    expect(find.text('STD-001'), findsNWidgets(2));
+    expect(find.text('amira@example.com'), findsOneWidget);
+
     final phoneText = find.text('\u200E+216 22 333 444');
     expect(phoneText, findsOneWidget);
     final phoneCopyBadge = find.byWidgetPredicate(
@@ -332,11 +339,17 @@ void main() {
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Privacy Policy'));
-    await tester.pumpAndSettle();
 
-    expect(find.text('https://talim-legal.vercel.app/privacy'), findsOneWidget);
-    expect(find.text('View online'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsNothing);
+    expect(find.text('Account & Data Deletion'), findsNothing);
+    expect(find.text('Contact Us'), findsOneWidget);
+    expect(find.text('v1.2.0'), findsOneWidget);
+
+    final versionContainer = tester.widget<Container>(
+      find.ancestor(of: find.text('v1.2.0'), matching: find.byType(Container)).first,
+    );
+    final versionDeco = versionContainer.decoration! as BoxDecoration;
+    expect(versionDeco.border, isNull);
   });
 
   testWidgets('AboutScreen exposes clickable Vercel legal links including Privacy Policy', (tester) async {
@@ -366,6 +379,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
           schoolProvider.overrideWith((_) async => null),
         ],
         child: MaterialApp(
@@ -391,6 +405,133 @@ void main() {
     expect(
       launchedUrls,
       contains('https://talim-legal.vercel.app/privacy?lang=en'),
+    );
+  });
+
+  testWidgets('SchoolLogoWidget avoids flashing app_logo while school is loading', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SchoolLogoWidget(
+            logoUrl: null,
+            size: 80,
+            isLoading: true,
+          ),
+        ),
+      ),
+    );
+
+    final fallbackImages = find.byWidgetPredicate(
+      (w) =>
+          w is Image &&
+          w.image is AssetImage &&
+          (w.image as AssetImage).assetName == SchoolLogoWidget.defaultLogoAsset,
+    );
+    expect(fallbackImages, findsNothing);
+  });
+
+  testWidgets('ContactScreen honors per-field visibility toggles and enlarges Instagram icon', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
+          contactInfoProvider.overrideWith(
+            (_) async => <String, dynamic>{
+              'phone': '+216 77 123 456',
+              'email': 'contact@ecole.tn',
+              'website': 'https://ecole.tn',
+              'address': 'Avenue Habib Bourguiba',
+              'facebook': 'https://facebook.com/ecole',
+              'instagram': 'https://instagram.com/ecole',
+              'tiktok': 'https://tiktok.com/@ecole',
+              'maps': 'https://maps.google.com',
+              'show_phone': true,
+              'show_email': false,
+              'show_website': true,
+              'show_address': false,
+              'show_facebook': false,
+              'show_instagram': true,
+              'show_tiktok': false,
+              'show_maps': false,
+              'hours': 'Lun - Sam: 08:00 - 17:00',
+              'schedule_badge': 'Ouvert',
+              'schedule_days': const <String, dynamic>{},
+            },
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ContactScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('\u200E+216 77 123 456'), findsOneWidget);
+    expect(find.text('ecole.tn'), findsOneWidget);
+    expect(find.text('contact@ecole.tn'), findsNothing);
+    expect(find.text('Avenue Habib Bourguiba'), findsNothing);
+
+    expect(find.text('Instagram'), findsOneWidget);
+    expect(find.text('Facebook'), findsNothing);
+    expect(find.text('TikTok'), findsNothing);
+
+    final instaImage = tester.widget<Image>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName == 'assets/icons/insta.png',
+      ),
+    );
+    expect(instaImage.width, 37);
+    expect(instaImage.height, 37);
+  });
+
+  testWidgets('ContactScreen keeps light background without old dark gradient while skeleton loading', (tester) async {
+    final pendingCompleter = Completer<Map<String, dynamic>>();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
+          contactInfoProvider.overrideWith((_) => pendingCompleter.future),
+        ],
+        child: MaterialApp(
+          locale: const Locale('fr'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ContactScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(ContactSkeleton), findsOneWidget);
+
+    final gradients = tester
+        .widgetList<Container>(find.byType(Container))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .map((d) => d.gradient)
+        .whereType<LinearGradient>()
+        .toList();
+
+    expect(
+      gradients.any((g) => g.colors.contains(const Color(0xFFF8F0FC))),
+      isTrue,
+    );
+    expect(
+      gradients.any(
+        (g) =>
+            g.colors.contains(const Color(0xFFE8D5F2)) ||
+            g.colors.contains(const Color(0xFFD4C4E8)) ||
+            g.colors.contains(const Color(0xFFC9D6F0)),
+      ),
+      isFalse,
     );
   });
 }

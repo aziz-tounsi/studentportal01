@@ -14,8 +14,16 @@ import '../../widgets/contact_skeleton.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
 
-// Provider to fetch contact info strictly for the active student's school
-final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+String _firstNonEmpty(List<dynamic> candidates, {String fallback = ''}) {
+  for (final c in candidates) {
+    final s = c?.toString().trim() ?? '';
+    if (s.isNotEmpty) return s;
+  }
+  return fallback;
+}
+
+// Provider to fetch live contact info strictly for the active student's school
+final contactInfoProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   final auth = ref.watch(authProvider);
   final school = await ref.watch(schoolProvider.future);
   final schoolId = school?.id ?? auth.user?.schoolId ?? '';
@@ -40,14 +48,23 @@ final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   }
 
   return {
-    'phone': settings['phone'] ?? school?.phone ?? '',
-    'email': settings['email'] ?? school?.email ?? '',
-    'address': settings['address'] ?? school?.address ?? '',
-    'facebook': settings['facebook'] ?? '',
-    'instagram': settings['instagram'] ?? '',
-    'tiktok': settings['tiktok'] ?? '',
-    'maps': settings['maps'] ?? '',
-    'website': settings['website'] ?? '',
+    'phone': _firstNonEmpty([settings['phone'], school?.phone]),
+    'email': _firstNonEmpty([settings['email'], school?.email]),
+    'address': _firstNonEmpty([settings['address'], school?.address]),
+    'facebook': _firstNonEmpty([settings['facebook']]),
+    'instagram': _firstNonEmpty([settings['instagram']]),
+    'tiktok': _firstNonEmpty([settings['tiktok']]),
+    'maps': _firstNonEmpty([settings['maps']]),
+    'website': _firstNonEmpty([settings['website']]),
+    'school_name': school?.name ?? '',
+    'show_phone': settings['show_phone'] ?? true,
+    'show_email': settings['show_email'] ?? true,
+    'show_address': settings['show_address'] ?? true,
+    'show_website': settings['show_website'] ?? true,
+    'show_facebook': settings['show_facebook'] ?? true,
+    'show_instagram': settings['show_instagram'] ?? true,
+    'show_tiktok': settings['show_tiktok'] ?? true,
+    'show_maps': settings['show_maps'] ?? true,
     'hours': settings['hours'] ?? 'Lun - Sam: 08:00 - 17:00',
     'schedule_badge': settings['schedule_badge'] ?? 'Ouvert',
     'schedule_description': settings['schedule_description'] ?? '',
@@ -67,7 +84,16 @@ class ContactScreen extends ConsumerWidget {
   const ContactScreen({super.key});
 
   Future<void> _launchUrl(String url) async {
-    final uri = Uri.parse(url);
+    var trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    if (!trimmed.startsWith('http://') &&
+        !trimmed.startsWith('https://') &&
+        !trimmed.startsWith('mailto:') &&
+        !trimmed.startsWith('tel:')) {
+      trimmed = 'https://$trimmed';
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return;
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
@@ -76,7 +102,9 @@ class ContactScreen extends ConsumerWidget {
   }
 
   Future<void> _launchPhone(String phone) async {
-    final uri = Uri(scheme: 'tel', path: phone.replaceAll(' ', ''));
+    final clean = phone.replaceAll(' ', '').trim();
+    if (clean.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: clean);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     }
@@ -84,6 +112,7 @@ class ContactScreen extends ConsumerWidget {
 
   Future<void> _launchEmail(String email) async {
     final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty) return;
     final uri = Uri(scheme: 'mailto', path: cleanEmail);
     try {
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -126,13 +155,21 @@ class ContactScreen extends ConsumerWidget {
         child: SafeArea(
           bottom: false,
           child: contactInfoAsync.when(
-            data: (contactInfo) => Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                  slivers: [
+            skipLoadingOnReload: true,
+            skipLoadingOnRefresh: true,
+            data: (contactInfo) => RefreshIndicator(
+              onRefresh: () {
+                ref.invalidate(schoolProvider);
+                return ref.refresh(contactInfoProvider.future);
+              },
+              color: const Color(0xFFFF2D78),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                    slivers: [
                     // Custom App Bar with Circular Return Button
                     SliverToBoxAdapter(
                       child: Padding(
@@ -277,79 +314,136 @@ class ContactScreen extends ConsumerWidget {
                       const SizedBox(height: 20),
                       
                       // 2. Single Unified Contact Card (Appelez-nous, Email, Site Web, Visitez-nous all in one)
-                      _UnifiedContactCard(
-                        phone: contactInfo['phone'] ?? '',
-                        email: contactInfo['email'] ?? '',
-                        website: contactInfo['website'] ?? '',
-                        address: contactInfo['address'] ?? '',
-                        onCall: () => _launchPhone(contactInfo['phone'] ?? ''),
-                        onEmail: () => _launchEmail(contactInfo['email'] ?? ''),
-                        onWebsite: () => _launchUrl(contactInfo['website'] ?? 'https://aziz-tounsi.github.io/'),
-                        onAddress: () => _launchUrl(contactInfo['maps'] ?? ''),
-                      ),
-                      const SizedBox(height: 20),
+                      if (contactInfo['show_phone'] != false ||
+                          contactInfo['show_email'] != false ||
+                          contactInfo['show_website'] != false ||
+                          contactInfo['show_address'] != false) ...[
+                        _UnifiedContactCard(
+                          phone: contactInfo['phone'] ?? '',
+                          email: contactInfo['email'] ?? '',
+                          website: contactInfo['website'] ?? '',
+                          address: contactInfo['address'] ?? '',
+                          showPhone: contactInfo['show_phone'] != false,
+                          showEmail: contactInfo['show_email'] != false,
+                          showWebsite: contactInfo['show_website'] != false,
+                          showAddress: contactInfo['show_address'] != false,
+                          onCall: () => _launchPhone(contactInfo['phone'] ?? ''),
+                          onEmail: () => _launchEmail(contactInfo['email'] ?? ''),
+                          onWebsite: () => _launchUrl(contactInfo['website'] ?? ''),
+                          onAddress: () {
+                            final mapsUrl = (contactInfo['maps'] ?? '').toString().trim();
+                            if (mapsUrl.isNotEmpty) {
+                              _launchUrl(mapsUrl);
+                              return;
+                            }
+                            final addr = (contactInfo['address'] ?? '').toString().trim();
+                            if (addr.isNotEmpty) {
+                              _launchUrl('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(addr)}');
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                      ],
 
                       // 3. Dedicated Opening Hours Table (Horaires Card - Clean, no description, no row arrow)
                       _OpeningHoursCard(contactInfo: contactInfo),
                       const SizedBox(height: 20),
 
                       // 4. Clickable iOS-Style Location Map Preview Card (Under Horaires -> Opens Real Google Maps Location)
-                      _IosStyleMapPreviewCard(
-                        address: contactInfo['address'] ?? 'Rue El Emir Faicel, Kairouan',
-                        onTap: () => _launchUrl(contactInfo['maps'] ?? 'https://www.google.com/maps/dir/35.831194,10.594667/35.6744015,10.1017/@35.7573801,10.0281956,10z'),
-                      ),
-                      const SizedBox(height: 28),
+                      if (contactInfo['show_maps'] != false) ...[
+                        _IosStyleMapPreviewCard(
+                          address: _firstNonEmpty(
+                            [contactInfo['address'], contactInfo['school_name']],
+                            fallback: l10n.etablissement,
+                          ),
+                          onTap: () {
+                            final mapsUrl = (contactInfo['maps'] ?? '').toString().trim();
+                            if (mapsUrl.isNotEmpty) {
+                              _launchUrl(mapsUrl);
+                              return;
+                            }
+                            final addr = _firstNonEmpty([
+                              contactInfo['address'],
+                              contactInfo['school_name'],
+                            ]);
+                            if (addr.isNotEmpty) {
+                              _launchUrl('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(addr)}');
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 28),
+                      ] else
+                        const SizedBox(height: 8),
                       
                       // 5. Social Media Section with Instagram & TikTok PNG Icons
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          l10n.joinUsSocial,
-                          style: ArabicTypography.subtitleStyle(
-                            context,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                            color: const Color(0xFF1F2937),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _SocialButton(
-                            iconWidget: const Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32),
-                            label: 'Facebook',
-                            onTap: () => _launchUrl(contactInfo['facebook'] ?? 'https://facebook.com'),
-                          ),
-                          const SizedBox(width: 20),
-                          _SocialButton(
-                            iconWidget: Image.asset(
-                              'assets/icons/insta.png',
-                              width: 32,
-                              height: 32,
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Icon(Icons.camera_alt_rounded, color: Color(0xFFE1306C), size: 32),
-                            ),
-                            label: 'Instagram',
-                            onTap: () => _launchUrl(contactInfo['instagram'] ?? 'https://instagram.com'),
-                          ),
-                          const SizedBox(width: 20),
-                          _SocialButton(
-                            iconWidget: Image.asset(
-                              'assets/icons/tiktok.png',
-                              width: 32,
-                              height: 32,
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Icon(Icons.music_note_rounded, color: Colors.black, size: 32),
-                            ),
-                            label: 'TikTok',
-                            onTap: () => _launchUrl(contactInfo['tiktok'] ?? 'https://tiktok.com'),
-                          ),
-                        ],
+                      Builder(
+                        builder: (context) {
+                          final socialButtons = <Widget>[
+                            if (contactInfo['show_facebook'] != false)
+                              _SocialButton(
+                                iconWidget: const Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32),
+                                label: 'Facebook',
+                                onTap: () => _launchUrl(contactInfo['facebook'] ?? ''),
+                              ),
+                            if (contactInfo['show_instagram'] != false)
+                              _SocialButton(
+                                iconWidget: Image.asset(
+                                  'assets/icons/insta.png',
+                                  width: 37,
+                                  height: 37,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const Icon(Icons.camera_alt_rounded, color: Color(0xFFE1306C), size: 35),
+                                ),
+                                label: 'Instagram',
+                                onTap: () => _launchUrl(contactInfo['instagram'] ?? ''),
+                              ),
+                            if (contactInfo['show_tiktok'] != false)
+                              _SocialButton(
+                                iconWidget: Image.asset(
+                                  'assets/icons/tiktok.png',
+                                  width: 32,
+                                  height: 32,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const Icon(Icons.music_note_rounded, color: Colors.black, size: 32),
+                                ),
+                                label: 'TikTok',
+                                onTap: () => _launchUrl(contactInfo['tiktok'] ?? ''),
+                              ),
+                          ];
+                          if (socialButtons.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          final spacedButtons = <Widget>[];
+                          for (var i = 0; i < socialButtons.length; i++) {
+                            if (i > 0) spacedButtons.add(const SizedBox(width: 20));
+                            spacedButtons.add(socialButtons[i]);
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: Text(
+                                  l10n.joinUsSocial,
+                                  style: ArabicTypography.subtitleStyle(
+                                    context,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.3,
+                                    color: const Color(0xFF1F2937),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: spacedButtons,
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ]),
                   ),
@@ -358,6 +452,7 @@ class ContactScreen extends ConsumerWidget {
             ),
           ),
         ),
+            ),
             loading: () => const ContactSkeleton(),
             error: (context, error) => const Center(child: Text('Erreur de chargement')),
           ),
@@ -373,6 +468,10 @@ class _UnifiedContactCard extends StatelessWidget {
   final String email;
   final String website;
   final String address;
+  final bool showPhone;
+  final bool showEmail;
+  final bool showWebsite;
+  final bool showAddress;
   final VoidCallback onCall;
   final VoidCallback onEmail;
   final VoidCallback onWebsite;
@@ -383,6 +482,10 @@ class _UnifiedContactCard extends StatelessWidget {
     required this.email,
     required this.website,
     required this.address,
+    this.showPhone = true,
+    this.showEmail = true,
+    this.showWebsite = true,
+    this.showAddress = true,
     required this.onCall,
     required this.onEmail,
     required this.onWebsite,
@@ -401,6 +504,51 @@ class _UnifiedContactCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final rows = <Widget>[
+      if (showPhone)
+        _ContactRow(
+          icon: Icons.phone_rounded,
+          iconColor: const Color(0xFF10B981),
+          label: l10n.callUs,
+          value: '\u200E$phone',
+          onTap: onCall,
+        ),
+      if (showEmail)
+        _ContactRow(
+          icon: Icons.email_rounded,
+          iconColor: const Color(0xFF3B82F6),
+          label: l10n.email,
+          value: email,
+          onTap: onEmail,
+        ),
+      if (showWebsite)
+        _ContactRow(
+          icon: Icons.language_rounded,
+          iconColor: const Color(0xFF8B5CF6),
+          label: l10n.website,
+          value: _getShortUrl(website),
+          onTap: onWebsite,
+        ),
+      if (showAddress)
+        _ContactRow(
+          icon: Icons.location_on_rounded,
+          iconColor: const Color(0xFFEF4444),
+          label: l10n.visitUs,
+          value: address,
+          onTap: onAddress,
+        ),
+    ];
+
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    final spacedChildren = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) {
+        spacedChildren.add(const Divider(color: Color(0xFFF1F5F9), height: 22));
+      }
+      spacedChildren.add(rows[i]);
+    }
+
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: AppResponsive.cardPadding(context, base: 20.0),
@@ -432,41 +580,7 @@ class _UnifiedContactCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          // Row 1: Téléphone
-          _ContactRow(
-            icon: Icons.phone_rounded,
-            iconColor: const Color(0xFF10B981),
-            label: l10n.callUs,
-            value: '\u200E$phone',
-            onTap: onCall,
-          ),
-          const Divider(color: Color(0xFFF1F5F9), height: 22),
-          // Row 2: Email
-          _ContactRow(
-            icon: Icons.email_rounded,
-            iconColor: const Color(0xFF3B82F6),
-            label: l10n.email,
-            value: email,
-            onTap: onEmail,
-          ),
-          const Divider(color: Color(0xFFF1F5F9), height: 22),
-          // Row 3: Site Web
-          _ContactRow(
-            icon: Icons.language_rounded,
-            iconColor: const Color(0xFF8B5CF6),
-            label: l10n.website,
-            value: _getShortUrl(website),
-            onTap: onWebsite,
-          ),
-          const Divider(color: Color(0xFFF1F5F9), height: 22),
-          // Row 4: Adresse
-          _ContactRow(
-            icon: Icons.location_on_rounded,
-            iconColor: const Color(0xFFEF4444),
-            label: l10n.visitUs,
-            value: address,
-            onTap: onAddress,
-          ),
+          ...spacedChildren,
         ],
       ),
     );

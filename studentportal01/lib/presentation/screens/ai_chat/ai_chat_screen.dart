@@ -815,14 +815,27 @@ I have **complete** access to your academic data — grades, timetable, absences
     }
 
     try {
-      // Always ensure snapshot is fresh from database
-      try {
-        _cachedSnapshot = await ref.refresh(studentAISnapshotProvider.future);
-      } catch (_) {
-        _cachedSnapshot ??= await ref.read(studentAISnapshotProvider.future);
+      // Bound snapshot refresh so network stalls never leave Timo typing forever
+      if (_cachedSnapshot != null &&
+          DateTime.now().difference(_cachedSnapshot!.fetchedAt).inMinutes < 2) {
+        // Reuse recent snapshot while refreshing asynchronously in background
+      } else {
+        try {
+          _cachedSnapshot = await ref
+              .refresh(studentAISnapshotProvider.future)
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {
+          if (_cachedSnapshot == null) {
+            try {
+              _cachedSnapshot = await ref
+                  .read(studentAISnapshotProvider.future)
+                  .timeout(const Duration(seconds: 4));
+            } catch (_) {}
+          }
+        }
       }
       if (!mounted || _currentUserId != expectedUid) return;
-      final snapshot = _cachedSnapshot!;
+      final snapshot = _cachedSnapshot ?? StudentAISnapshot.empty();
 
       final pastMemory = _buildPastConversationsMemory();
       final systemPrompt = buildSystemPrompt(
@@ -880,6 +893,7 @@ I have **complete** access to your academic data — grades, timetable, absences
           errStr.contains('socketexception') ||
           errStr.contains('failed host lookup') ||
           errStr.contains('network is unreachable');
+      final isTimeout = errStr.contains('timeout');
       final isQuota = errStr.contains('429') ||
           errStr.contains('quota') ||
           errStr.contains('limite');
@@ -896,6 +910,12 @@ I have **complete** access to your academic data — grades, timetable, absences
             : (effectiveLang == 'fr'
                 ? '⚠️ Pas de connexion internet. Vérifie ta connexion et réessaie.'
                 : '⚠️ No internet connection. Please check your network and try again.');
+      } else if (isTimeout) {
+        errorMessage = effectiveLang == 'ar'
+            ? '⏱️ استغرق المساعد الذكي وقتاً طويلاً للرد. يرجى المحاولة مرة أخرى.'
+            : (effectiveLang == 'fr'
+                ? '⏱️ Le serveur IA met trop de temps à répondre. Réessaie dans un instant.'
+                : '⏱️ The AI server took too long to respond. Please try again shortly.');
       } else if (isQuota) {
         errorMessage = effectiveLang == 'ar'
             ? '⏳ تم بلوغ الحد اليومي لرسائل المساعد الذكي. نلتقي غداً!'
@@ -937,6 +957,13 @@ I have **complete** access to your academic data — grades, timetable, absences
       });
       _scrollToBottom();
       _saveCurrentConversation();
+    } finally {
+      if (mounted && _isTyping) {
+        setState(() {
+          _isTyping = false;
+          syncActiveSession(_messages, _currentConversationId, null, _currentUserId);
+        });
+      }
     }
   }
 

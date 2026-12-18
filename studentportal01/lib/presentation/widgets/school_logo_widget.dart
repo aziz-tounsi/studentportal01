@@ -2,7 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// Displays a tenant school's custom logo when configured, falling back seamlessly
-/// to the default Red & Black Modern Education app logo asset.
+/// to the default Red & Black Modern Education app logo asset when no logo exists.
 class SchoolLogoWidget extends StatelessWidget {
   static const String defaultLogoAsset = 'assets/images/app_logo.png';
 
@@ -10,6 +10,7 @@ class SchoolLogoWidget extends StatelessWidget {
   final double size;
   final BorderRadius? borderRadius;
   final BoxFit fit;
+  final bool isLoading;
 
   const SchoolLogoWidget({
     super.key,
@@ -17,6 +18,7 @@ class SchoolLogoWidget extends StatelessWidget {
     this.size = 48,
     this.borderRadius,
     this.fit = BoxFit.cover,
+    this.isLoading = false,
   });
 
   @override
@@ -36,11 +38,21 @@ class SchoolLogoWidget extends StatelessWidget {
                 width: size,
                 height: size,
                 fit: fit,
-                placeholder: (_, _) => _buildDefaultAsset(),
+                fadeInDuration: Duration.zero,
+                placeholderFadeInDuration: Duration.zero,
+                placeholder: (_, _) => _buildLoadingPlaceholder(),
                 errorWidget: (_, _, _) => _buildDefaultAsset(),
               )
-            : _buildDefaultAsset(),
+            : (isLoading ? _buildLoadingPlaceholder() : _buildDefaultAsset()),
       ),
+    );
+  }
+
+  Widget _buildLoadingPlaceholder() {
+    return Container(
+      width: size,
+      height: size,
+      color: const Color(0xFFF1F5F9),
     );
   }
 

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/biometric_service.dart';
@@ -116,141 +115,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         backgroundColor: const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-      ),
-    );
-  }
-
-  static const String _privacyPolicyUrl = 'https://talim-legal.vercel.app/privacy';
-  static const String _accountDeletionUrl = 'https://talim-legal.vercel.app/account-deletion';
-
-  Future<void> _launchLegalUrl(String rawUrl) async {
-    final uri = Uri.parse(rawUrl);
-    try {
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched) {
-        await launchUrl(uri);
-      }
-    } catch (e) {
-      debugPrint('Error launching legal url: $e');
-    }
-  }
-
-  void _showLegalInfoDialog({
-    required String title,
-    required String body,
-    required IconData icon,
-    required Color accentColor,
-    String? webUrl,
-    bool showContactAdmin = false,
-  }) {
-    final l10n = AppLocalizations.of(context);
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: accentColor, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: ArabicTypography.headerStyle(
-                  dialogCtx,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F172A),
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                body,
-                style: ArabicTypography.bodyStyle(
-                  dialogCtx,
-                  fontSize: 14,
-                  color: const Color(0xFF334155),
-                  height: 1.5,
-                ),
-              ),
-              if (webUrl != null) ...[
-                const SizedBox(height: 14),
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => _launchLegalUrl(webUrl),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: accentColor.withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.open_in_new_rounded, size: 16, color: accentColor),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            webUrl,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: accentColor,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          if (webUrl != null)
-            TextButton.icon(
-              onPressed: () => _launchLegalUrl(webUrl),
-              icon: Icon(Icons.open_in_new_rounded, size: 16, color: accentColor),
-              label: Text(
-                l10n.translate('view_online'),
-                style: TextStyle(color: accentColor, fontWeight: FontWeight.w700),
-              ),
-            ),
-          if (showContactAdmin)
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogCtx).pop();
-                context.push('/contact');
-              },
-              child: Text(
-                l10n.translate('contact_administration'),
-                style: TextStyle(color: accentColor, fontWeight: FontWeight.w700),
-              ),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(
-              l10n.closeLabel,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -745,35 +609,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const Divider(color: Color(0xFFF1F5F9), height: 22),
                       _SettingsActionRow(
-                        icon: Icons.privacy_tip_outlined,
-                        iconColor: const Color(0xFF2563EB),
-                        title: l10n.translate('privacy_policy'),
-                        subtitle: l10n.translate('privacy_policy_subtitle'),
-                        onTap: () => _showLegalInfoDialog(
-                          title: l10n.translate('privacy_policy'),
-                          body: l10n.translate('privacy_policy_body'),
-                          icon: Icons.privacy_tip_outlined,
-                          accentColor: const Color(0xFF2563EB),
-                          webUrl: _privacyPolicyUrl,
-                        ),
-                      ),
-                      const Divider(color: Color(0xFFF1F5F9), height: 22),
-                      _SettingsActionRow(
-                        icon: Icons.manage_accounts_outlined,
-                        iconColor: const Color(0xFFDB0081),
-                        title: l10n.translate('account_data_deletion'),
-                        subtitle: l10n.translate('account_data_deletion_subtitle'),
-                        onTap: () => _showLegalInfoDialog(
-                          title: l10n.translate('account_data_deletion'),
-                          body: l10n.translate('account_data_deletion_body'),
-                          icon: Icons.manage_accounts_outlined,
-                          accentColor: const Color(0xFFDB0081),
-                          webUrl: _accountDeletionUrl,
-                          showContactAdmin: true,
-                        ),
-                      ),
-                      const Divider(color: Color(0xFFF1F5F9), height: 22),
-                      _SettingsActionRow(
                         icon: Icons.info_outline_rounded,
                         iconColor: const Color(0xFF8B5CF6),
                         title: l10n.appVersion,
@@ -783,7 +618,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
                           child: const Text(
                             'v1.2.0',

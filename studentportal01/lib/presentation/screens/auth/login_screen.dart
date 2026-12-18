@@ -23,7 +23,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -36,11 +36,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   Timer? _resetStatusTimer;
   bool _hasPendingReset = false;
   bool _isCheckingResetStatus = false;
+  bool _isManualResetRefreshing = false;
   bool _isResetPopupOpen = false;
+  AuthNotifier? _authNotifier;
+  late final AnimationController _reloadSpinController;
 
   @override
   void initState() {
     super.initState();
+    _authNotifier = ref.read(authProvider.notifier);
+    _reloadSpinController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
     WidgetsBinding.instance.addObserver(this);
     _emailFocusNode.addListener(_onFocusChange);
     _passwordFocusNode.addListener(_onFocusChange);
@@ -83,6 +91,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _resetStatusTimer?.cancel();
+    _reloadSpinController.dispose();
+    _authNotifier?.stopPendingResetBroadcast();
     _emailFocusNode.removeListener(_onFocusChange);
     _passwordFocusNode.removeListener(_onFocusChange);
     _emailFocusNode.dispose();
@@ -267,8 +277,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Future<void> _initPendingResetPolling() async {
-    final hasPending =
-        await ref.read(authProvider.notifier).hasPendingPasswordReset();
+    final notifier = ref.read(authProvider.notifier);
+    _authNotifier = notifier;
+    final hasPending = await notifier.hasPendingPasswordReset();
     if (!mounted) return;
     setState(() => _hasPendingReset = hasPending);
     if (hasPending) {
@@ -277,16 +288,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         const Duration(seconds: 6),
         (_) => _checkPendingResetStatus(),
       );
+      unawaited(
+        notifier.subscribePendingResetBroadcast(
+          onStatusChanged: () {
+            if (mounted) unawaited(_checkPendingResetStatus());
+          },
+        ),
+      );
       await _checkPendingResetStatus();
+    } else {
+      notifier.stopPendingResetBroadcast();
     }
   }
 
   Future<void> _checkPendingResetStatus({bool userTriggered = false}) async {
     if (!mounted || _isCheckingResetStatus || _isResetPopupOpen) return;
     _isCheckingResetStatus = true;
+    if (userTriggered) {
+      setState(() => _isManualResetRefreshing = true);
+      _reloadSpinController.repeat();
+    }
     try {
-      final result =
-          await ref.read(authProvider.notifier).checkPendingPasswordResetStatus();
+      final checkFuture =
+          ref.read(authProvider.notifier).checkPendingPasswordResetStatus();
+      final Map<String, dynamic>? result;
+      if (userTriggered) {
+        final responses = await Future.wait<dynamic>([
+          checkFuture,
+          Future<void>.delayed(const Duration(milliseconds: 850)),
+        ]);
+        result = responses.first as Map<String, dynamic>?;
+      } else {
+        result = await checkFuture;
+      }
       final stillHasPending =
           await ref.read(authProvider.notifier).hasPendingPasswordReset();
       if (!mounted) return;
@@ -337,7 +371,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         );
       }
     } finally {
+      _reloadSpinController.stop();
+      _reloadSpinController.reset();
       _isCheckingResetStatus = false;
+      if (mounted && _isManualResetRefreshing) {
+        setState(() => _isManualResetRefreshing = false);
+      } else {
+        _isManualResetRefreshing = false;
+      }
     }
   }
 
@@ -547,13 +588,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
 
-    showGeneralDialog<String>(
+    showGeneralDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.38),
       barrierDismissible: true,
       barrierLabel: '',
       transitionDuration: const Duration(milliseconds: 320),
-      pageBuilder: (ctx, anim, sec) => _ForgotPasswordDialog(l10n: l10n),
+      pageBuilder: (ctx, anim, sec) => _ForgotPasswordDialog(
+        l10n: l10n,
+        onSubmit: (identifier) async {
+          await ref.read(authProvider.notifier).requestPasswordReset(identifier);
+        },
+      ),
       transitionBuilder: (ctx, anim, sec, child) => buildIosBounceZoomTransition(
         context: ctx,
         animation: anim,
@@ -561,50 +607,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         backdropSigma: 16.0,
         maxFlightBlur: 14.0,
       ),
-    ).then((identifier) async {
-      if (identifier == null || identifier.isEmpty) return;
-
+    ).then((submitted) async {
+      if (submitted != true || !mounted) return;
+      await _initPendingResetPolling();
+      if (!mounted) return;
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(
-          content: Text(l10n.translate('password_reset_sending')),
-          backgroundColor: const Color(0xFF3B82F6),
+          content: Text(l10n.translate('request_sent_desc')),
+          backgroundColor: const Color(0xFF10B981),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(100),
           ),
         ),
       );
-
-      try {
-        await ref.read(authProvider.notifier).requestPasswordReset(identifier);
-        if (mounted) {
-          await _initPendingResetPolling();
-        }
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(l10n.translate('request_sent_desc')),
-            backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(100),
-            ),
-          ),
-        );
-      } catch (e) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Erreur: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(100),
-            ),
-          ),
-        );
-      }
     });
   }
 
@@ -924,18 +941,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 ),
                               ),
                               if (_hasPendingReset) ...[
-                                const SizedBox(height: 12),
-                                Container(
+                                const SizedBox(height: 10),
+                                Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFF2D78).withValues(alpha: 0.07),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: const Color(0xFFFF2D78).withValues(alpha: 0.22),
-                                    ),
+                                    horizontal: 4,
+                                    vertical: 4,
                                   ),
                                   child: Row(
                                     children: [
@@ -955,27 +965,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                           ),
                                         ),
                                       ),
-                                      TextButton(
-                                        onPressed: () => _checkPendingResetStatus(
-                                          userTriggered: true,
+                                      IconButton(
+                                        onPressed: _isCheckingResetStatus
+                                            ? null
+                                            : () => _checkPendingResetStatus(
+                                                  userTriggered: true,
+                                                ),
+                                        tooltip: l10n.translate('check_status_btn'),
+                                        icon: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            if (_isManualResetRefreshing)
+                                              SizedBox(
+                                                key: const ValueKey(
+                                                  'pending_reset_reload_spinner',
+                                                ),
+                                                width: 28,
+                                                height: 28,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  valueColor:
+                                                      AlwaysStoppedAnimation<
+                                                        Color
+                                                      >(
+                                                        const Color(0xFFFF2D78)
+                                                            .withValues(
+                                                              alpha: 0.78,
+                                                            ),
+                                                      ),
+                                                ),
+                                              ),
+                                            RotationTransition(
+                                              turns: _reloadSpinController,
+                                              child: const Icon(
+                                                Icons.refresh_rounded,
+                                                size: 20,
+                                                color: Color(0xFFFF2D78),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: const Color(0xFFFF2D78),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
+                                        padding: const EdgeInsets.all(6),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
                                         ),
-                                        child: Text(
-                                          l10n.translate('check_status_btn'),
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
+                                        splashRadius: 18,
                                       ),
                                     ],
                                   ),
@@ -1409,9 +1444,13 @@ class _SetNewPasswordDialogState extends State<_SetNewPasswordDialog> {
 }
 
 class _ForgotPasswordDialog extends StatefulWidget {
-  const _ForgotPasswordDialog({required this.l10n});
+  const _ForgotPasswordDialog({
+    required this.l10n,
+    required this.onSubmit,
+  });
 
   final AppLocalizations l10n;
+  final Future<void> Function(String identifier) onSubmit;
 
   @override
   State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
@@ -1420,6 +1459,7 @@ class _ForgotPasswordDialog extends StatefulWidget {
 class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
   final _emailController = TextEditingController();
   String? _inlineError;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -1427,136 +1467,193 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
     super.dispose();
   }
 
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
+    final l10n = widget.l10n;
+    final identifier = _emailController.text.trim();
+
+    if (identifier.isEmpty) {
+      setState(() => _inlineError = l10n.translate('login_identifier_required'));
+      return;
+    }
+
+    final isFormalEmail = RegExp(
+      r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
+    ).hasMatch(identifier);
+    final digits = identifier.replaceAll(RegExp(r'\D'), '');
+    final isValidPhone = !isFormalEmail &&
+        RegExp(r'^[\d\s+\-().]+$').hasMatch(identifier) &&
+        digits.length >= 7 &&
+        digits.length <= 15;
+
+    if (!isFormalEmail && !isValidPhone) {
+      setState(
+        () => _inlineError = identifier.contains('@')
+            ? l10n.translate('email_invalid')
+            : l10n.translate('login_identifier_invalid'),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _inlineError = null;
+    });
+
+    try {
+      await widget.onSubmit(identifier);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      final lower = e.toString().toLowerCase();
+      String errorText;
+      if (lower.contains('invalid_format') || lower.contains('invalid_input')) {
+        errorText = identifier.contains('@')
+            ? l10n.translate('email_invalid')
+            : l10n.translate('login_identifier_invalid');
+      } else {
+        errorText = e.toString().replaceFirst('Exception: ', '');
+      }
+      setState(() {
+        _isSubmitting = false;
+        _inlineError = errorText;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = widget.l10n;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(44),
-        ),
-        titlePadding: const EdgeInsets.fromLTRB(28, 28, 28, 0),
-        contentPadding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
-        actionsPadding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
-        title: Row(
-          children: [
-            const Icon(Icons.lock_reset, color: Color(0xFFFF2D78)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                l10n.translate('forgot_password_title'),
-                style: const TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w600,
+    final hasError = _inlineError != null;
+    final borderColor = hasError ? Colors.red.shade400 : Colors.grey.shade300;
+    final focusColor = hasError ? Colors.red.shade500 : const Color(0xFFFF2D78);
+
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(44),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(28, 28, 28, 0),
+          contentPadding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
+          actionsPadding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+          title: Row(
+            children: [
+              const Icon(Icons.lock_reset, color: Color(0xFFFF2D78)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.translate('forgot_password_title'),
+                  style: const TextStyle(
+                    color: Colors.black87,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.translate('forgot_password_email_or_code'),
+                  style: TextStyle(color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _emailController,
+                  enabled: !_isSubmitting,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _handleSubmit(),
+                  onChanged: (_) {
+                    if (_inlineError != null) {
+                      setState(() => _inlineError = null);
+                    }
+                  },
+                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                  style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 16),
+                  decoration: InputDecoration(
+                    hintText: l10n.translate('forgot_password_identifier_hint'),
+                    hintStyle: TextStyle(color: Colors.grey.shade400),
+                    prefixIcon: const Icon(
+                      Icons.badge_outlined,
+                      color: Color(0xFFFF2D78),
+                    ),
+                    filled: true,
+                    fillColor: Colors.transparent,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 16,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9999),
+                      borderSide: BorderSide(color: borderColor, width: 1.5),
+                      gapPadding: 0,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9999),
+                      borderSide: BorderSide(color: borderColor, width: 1.5),
+                      gapPadding: 0,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9999),
+                      borderSide: BorderSide(color: focusColor, width: 1.5),
+                      gapPadding: 0,
+                    ),
+                  ),
+                ),
+                if (_inlineError != null) ...[
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: Text(
+                      _inlineError!,
+                      style: TextStyle(
+                        color: Colors.red.shade600,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(false),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFF2D78),
+              ),
+              child: Text(l10n.cancel),
+            ),
+            ElevatedButton(
+              onPressed: _isSubmitting ? null : _handleSubmit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF2D78),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9999),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              ),
+              child: _isSubmitting
+                  ? const IosLoader(size: 18, color: Colors.white)
+                  : Text(l10n.translate('btn_send_request')),
             ),
           ],
         ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.translate('forgot_password_email_or_code'),
-                style: TextStyle(color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                onChanged: (_) {
-                  if (_inlineError != null) {
-                    setState(() => _inlineError = null);
-                  }
-                },
-                onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 16),
-                decoration: InputDecoration(
-                  hintText: 'Email, téléphone ou matricule',
-                  hintStyle: TextStyle(color: Colors.grey.shade400),
-                  prefixIcon: const Icon(
-                    Icons.badge_outlined,
-                    color: Color(0xFFFF2D78),
-                  ),
-                  filled: true,
-                  fillColor: Colors.transparent,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(9999),
-                    borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
-                    gapPadding: 0,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(9999),
-                    borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
-                    gapPadding: 0,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(9999),
-                    borderSide: const BorderSide(
-                      color: Color(0xFFFF2D78),
-                      width: 1.5,
-                    ),
-                    gapPadding: 0,
-                  ),
-                ),
-              ),
-              if (_inlineError != null) ...[
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: Text(
-                    _inlineError!,
-                    style: TextStyle(
-                      color: Colors.red.shade600,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFFF2D78),
-            ),
-            child: Text(l10n.cancel),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final identifier = _emailController.text.trim();
-              if (identifier.length < 3) {
-                setState(() => _inlineError = l10n.translate('email_invalid'));
-                return;
-              }
-              Navigator.of(context).pop(identifier);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFF2D78),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(9999),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            ),
-            child: Text(l10n.translate('btn_send_request')),
-          ),
-        ],
       ),
     );
   }

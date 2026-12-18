@@ -892,45 +892,48 @@ class _ProfileHeroCard extends ConsumerWidget {
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 4),
-          // Email (copyable)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: user.email));
-              HapticFeedback.lightImpact();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(l10n.emailCopied),
-                  duration: const Duration(seconds: 1),
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-              );
-            },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  user.email,
-                  style: ArabicTypography.bodyStyle(
-                    context,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w400,
-                    color: Colors.grey.shade600,
+          if (user.studentCode != null && user.studentCode!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            // Student code only (never display auto-generated email under profile picture)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                final code = user.studentCode!.trim();
+                Clipboard.setData(ClipboardData(text: code));
+                HapticFeedback.lightImpact();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(l10n.studentCodeCopied),
+                    duration: const Duration(seconds: 1),
+                    behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.copy_rounded,
-                  size: 13,
-                  color: Colors.grey.shade400,
-                ),
-              ],
+                );
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    user.studentCode!.trim(),
+                    style: ArabicTypography.bodyStyle(
+                      context,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.copy_rounded,
+                    size: 13,
+                    color: Colors.grey.shade400,
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

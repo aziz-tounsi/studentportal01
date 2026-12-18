@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/school_context.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/admin_sidebar.dart';
+import '../../widgets/feedback_pill.dart';
 import '../../widgets/modern_animated_switch.dart';
+import '../../widgets/modern_time_picker_dialog.dart';
 import '../../widgets/skeleton_loader.dart';
 
 class _DayScheduleState {
@@ -32,42 +36,103 @@ class _DayScheduleState {
   }
 }
 
-// Provider for contact info state using AsyncNotifier pattern (Riverpod 3.x)
+// Provider for contact info state scoped strictly to the active school
 class ContactInfoNotifier extends AsyncNotifier<Map<String, dynamic>> {
+  String? lastErrorMessage;
+
   @override
   Future<Map<String, dynamic>> build() async {
+    ref.watch(authProvider.select((s) => s.user?.schoolId));
     return await loadContactInfo();
   }
 
   Future<Map<String, dynamic>> loadContactInfo() async {
     try {
       final supabase = Supabase.instance.client;
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
+      if (schoolId == null || schoolId.isEmpty) {
+        return _defaultData();
+      }
+
       final response = await supabase
           .from('app_settings')
           .select()
+          .eq('school_id', schoolId)
           .eq('key', 'contact_info')
           .maybeSingle();
 
+      Map<String, dynamic>? schoolRow;
+      try {
+        schoolRow = await supabase
+            .from('schools')
+            .select('phone, email, address')
+            .eq('id', schoolId)
+            .maybeSingle();
+      } catch (_) {}
+
+      final defaults = _defaultData(
+        phone: schoolRow?['phone']?.toString(),
+        email: schoolRow?['email']?.toString(),
+        address: schoolRow?['address']?.toString(),
+      );
+
       if (response != null && response['value'] != null) {
-        return Map<String, dynamic>.from(response['value'] as Map);
-      } else {
-        return _defaultData();
+        final stored = Map<String, dynamic>.from(response['value'] as Map);
+        return {
+          ...defaults,
+          ...stored,
+          'phone': (stored['phone']?.toString().trim().isNotEmpty ?? false)
+              ? stored['phone']
+              : defaults['phone'],
+          'email': (stored['email']?.toString().trim().isNotEmpty ?? false)
+              ? stored['email']
+              : defaults['email'],
+          'address': (stored['address']?.toString().trim().isNotEmpty ?? false)
+              ? stored['address']
+              : defaults['address'],
+          'show_phone': stored['show_phone'] ?? true,
+          'show_email': stored['show_email'] ?? true,
+          'show_address': stored['show_address'] ?? true,
+          'show_website': stored['show_website'] ?? true,
+          'show_facebook': stored['show_facebook'] ?? true,
+          'show_instagram': stored['show_instagram'] ?? true,
+          'show_tiktok': stored['show_tiktok'] ?? true,
+          'show_maps': stored['show_maps'] ?? true,
+          '_school_id': schoolId,
+        };
       }
+
+      return {
+        ...defaults,
+        '_school_id': schoolId,
+      };
     } catch (e) {
       return _defaultData();
     }
   }
 
-  Map<String, dynamic> _defaultData() {
+  Map<String, dynamic> _defaultData({
+    String? phone,
+    String? email,
+    String? address,
+  }) {
     return {
-      'phone': '53 518 054',
-      'email': 'lyceepythagore19@gmail.com',
-      'address': 'Rue El Emir Faicel, Kairouan',
-      'facebook': 'https://www.facebook.com/profile.php?id=100064041700592',
-      'instagram': 'https://www.instagram.com/',
-      'tiktok': 'https://www.tiktok.com/',
-      'maps': 'https://www.google.com/maps/dir/35.831194,10.594667/35.6744015,10.1017/@35.7573801,10.0281956,10z',
-      'website': 'https://aziz-tounsi.github.io/',
+      'phone': phone ?? '',
+      'email': email ?? '',
+      'address': address ?? '',
+      'facebook': '',
+      'instagram': '',
+      'tiktok': '',
+      'maps': '',
+      'website': '',
+      'show_phone': true,
+      'show_email': true,
+      'show_address': true,
+      'show_website': true,
+      'show_facebook': true,
+      'show_instagram': true,
+      'show_tiktok': true,
+      'show_maps': true,
       'hours': 'Lun - Sam: 08:00 - 17:00',
       'schedule_badge': 'Ouvert à tous',
       'schedule_description': '',
@@ -84,34 +149,62 @@ class ContactInfoNotifier extends AsyncNotifier<Map<String, dynamic>> {
   }
 
   Future<bool> saveContactInfo(Map<String, dynamic> info) async {
+    lastErrorMessage = null;
     try {
       final supabase = Supabase.instance.client;
-      
+      final schoolId = await SchoolContext.resolveSchoolIdNullable(supabase, ref);
+      if (schoolId == null || schoolId.isEmpty) {
+        lastErrorMessage = 'Aucun établissement actif associé à votre compte.';
+        return false;
+      }
+
+      final payload = Map<String, dynamic>.from(info)..remove('_school_id');
+      final nowIso = DateTime.now().toIso8601String();
+
       final existing = await supabase
           .from('app_settings')
-          .select()
+          .select('id')
+          .eq('school_id', schoolId)
           .eq('key', 'contact_info')
           .maybeSingle();
 
       if (existing != null) {
         await supabase
             .from('app_settings')
-            .update({'value': info, 'updated_at': DateTime.now().toIso8601String()})
-            .eq('key', 'contact_info');
+            .update({'value': payload, 'updated_at': nowIso})
+            .eq('id', existing['id']);
       } else {
-        await supabase
-            .from('app_settings')
-            .insert({
-              'key': 'contact_info',
-              'value': info,
-              'created_at': DateTime.now().toIso8601String(),
-              'updated_at': DateTime.now().toIso8601String(),
-            });
+        await supabase.from('app_settings').insert({
+          'school_id': schoolId,
+          'key': 'contact_info',
+          'value': payload,
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        });
       }
-      
-      state = AsyncValue.data(info);
+
+      try {
+        await supabase
+            .from('schools')
+            .update({
+              'phone': payload['phone'] ?? '',
+              'email': payload['email'] ?? '',
+              'address': payload['address'] ?? '',
+              'updated_at': nowIso,
+            })
+            .eq('id', schoolId);
+      } catch (_) {}
+
+      state = AsyncValue.data({
+        ...payload,
+        '_school_id': schoolId,
+      });
       return true;
     } catch (e) {
+      lastErrorMessage = UserFriendlyError.format(
+        e,
+        fallback: 'Impossible de sauvegarder les informations de contact.',
+      );
       return false;
     }
   }
@@ -140,14 +233,22 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
   late TextEditingController _mapsController;
   late TextEditingController _websiteController;
   late TextEditingController _hoursController;
-  late TextEditingController _scheduleBadgeController;
   late TextEditingController _scheduleDescController;
   
   late List<_DayScheduleState> _days;
   
   bool _isLoading = false;
-  bool _hasChanges = false;
   bool _isDataLoaded = false;
+  String? _loadedSchoolId;
+
+  bool _showPhone = true;
+  bool _showEmail = true;
+  bool _showAddress = true;
+  bool _showWebsite = true;
+  bool _showFacebook = true;
+  bool _showInstagram = true;
+  bool _showTiktok = true;
+  bool _showMaps = true;
 
   @override
   void initState() {
@@ -161,7 +262,6 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
     _mapsController = TextEditingController();
     _websiteController = TextEditingController();
     _hoursController = TextEditingController();
-    _scheduleBadgeController = TextEditingController(text: 'Ouvert à tous');
     _scheduleDescController = TextEditingController(text: '');
 
     _days = [
@@ -186,7 +286,6 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
     _mapsController.dispose();
     _websiteController.dispose();
     _hoursController.dispose();
-    _scheduleBadgeController.dispose();
     _scheduleDescController.dispose();
     for (final day in _days) {
       day.dispose();
@@ -195,8 +294,10 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
   }
 
   void _populateFields(Map<String, dynamic> data) {
-    if (_isDataLoaded) return;
+    final incomingSchoolId = data['_school_id']?.toString();
+    if (_isDataLoaded && _loadedSchoolId == incomingSchoolId) return;
     _isDataLoaded = true;
+    _loadedSchoolId = incomingSchoolId;
 
     _phoneController.text = data['phone'] ?? '';
     _emailController.text = data['email'] ?? '';
@@ -207,8 +308,16 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
     _mapsController.text = data['maps'] ?? '';
     _websiteController.text = data['website'] ?? '';
     _hoursController.text = data['hours'] ?? 'Lun - Sam: 08:00 - 17:00';
-    _scheduleBadgeController.text = data['schedule_badge'] ?? 'Ouvert à tous';
     _scheduleDescController.text = data['schedule_description'] ?? '';
+
+    _showPhone = data['show_phone'] != false;
+    _showEmail = data['show_email'] != false;
+    _showAddress = data['show_address'] != false;
+    _showWebsite = data['show_website'] != false;
+    _showFacebook = data['show_facebook'] != false;
+    _showInstagram = data['show_instagram'] != false;
+    _showTiktok = data['show_tiktok'] != false;
+    _showMaps = data['show_maps'] != false;
 
     if (data['schedule_days'] is Map) {
       final scheduleMap = Map<String, dynamic>.from(data['schedule_days'] as Map);
@@ -248,40 +357,36 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
       'tiktok': _tiktokController.text.trim(),
       'maps': _mapsController.text.trim(),
       'website': _websiteController.text.trim(),
+      'show_phone': _showPhone,
+      'show_email': _showEmail,
+      'show_address': _showAddress,
+      'show_website': _showWebsite,
+      'show_facebook': _showFacebook,
+      'show_instagram': _showInstagram,
+      'show_tiktok': _showTiktok,
+      'show_maps': _showMaps,
       'hours': _hoursController.text.trim(),
-      'schedule_badge': _scheduleBadgeController.text.trim(),
+      'schedule_badge': 'Ouvert à tous',
       'schedule_description': _scheduleDescController.text.trim(),
       'schedule_days': scheduleDaysMap,
     };
 
-    final success = await ref.read(contactInfoProvider.notifier).saveContactInfo(info);
+    final notifier = ref.read(contactInfoProvider.notifier);
+    final success = await notifier.saveContactInfo(info);
 
     setState(() {
       _isLoading = false;
-      _hasChanges = false;
     });
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              Icon(
-                success ? Icons.check_circle : Icons.error,
-                color: AppColors.textOnPrimary,
-              ),
-              const SizedBox(width: 12),
-              Text(success 
-                ? 'Informations sauvegardées avec succès!' 
-                : 'Erreur lors de la sauvegarde'),
-            ],
-          ),
-          backgroundColor: success ? AppColors.success : AppColors.error,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          margin: const EdgeInsets.all(16),
-        ),
-      );
+      if (success) {
+        FeedbackPill.showSuccess(context, 'Informations sauvegardées avec succès!');
+      } else {
+        FeedbackPill.showError(
+          context,
+          notifier.lastErrorMessage ?? 'Erreur lors de la sauvegarde',
+        );
+      }
     }
   }
 
@@ -347,27 +452,31 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
             onPressed: () => Navigator.of(context).pop(),
           ),
           const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Informations de Contact & Horaires',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1E293B),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Informations de Contact & Horaires',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
-              ),
-              Text(
-                'Gérer les coordonnées, réseaux sociaux et les horaires d\'ouverture dans l\'application',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 13,
+                Text(
+                  'Gérer les coordonnées, réseaux sociaux et les horaires d\'ouverture dans l\'application',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           SizedBox(
             height: 40,
             child: ElevatedButton.icon(
@@ -411,28 +520,37 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
       padding: const EdgeInsets.all(24),
       child: Form(
         key: _formKey,
-        onChanged: () => setState(() => _hasChanges = true),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Contact principal
+            // Nos coordonnées (Carte Contact App Mobile)
             _buildSectionCard(
-              title: 'Contact Principal',
-              icon: Icons.phone,
+              title: 'Nos coordonnées (Carte Contact App Mobile)',
+              icon: Icons.contact_phone_outlined,
               iconColor: const Color(0xFF10B981),
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: _buildTextField(
                         controller: _phoneController,
                         label: 'Numéro de téléphone',
                         hint: '53 518 054',
+                        icon: Icons.phone_rounded,
+                        iconColor: const Color(0xFF10B981),
                         keyboardType: TextInputType.phone,
                         inputFormatters: [
                           FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
                         ],
-                        validator: (v) => v?.isEmpty ?? true ? 'Requis' : null,
+                        isVisible: _showPhone,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showPhone = val;
+                        }),
+                        validator: (v) {
+                          if (!_showPhone) return null;
+                          return (v?.trim().isEmpty ?? true) ? 'Requis si affiché' : null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 20),
@@ -441,12 +559,58 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                         controller: _emailController,
                         label: 'Adresse email',
                         hint: 'contact@ecole.com',
+                        icon: Icons.email_rounded,
+                        iconColor: const Color(0xFF3B82F6),
                         keyboardType: TextInputType.emailAddress,
+                        isVisible: _showEmail,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showEmail = val;
+                        }),
                         validator: (v) {
-                          if (v?.isEmpty ?? true) return 'Requis';
-                          if (!v!.contains('@')) return 'Email invalide';
+                          final trimmed = v?.trim() ?? '';
+                          if (!_showEmail) {
+                            if (trimmed.isNotEmpty && !trimmed.contains('@')) {
+                              return 'Email invalide';
+                            }
+                            return null;
+                          }
+                          if (trimmed.isEmpty) return 'Requis si affiché';
+                          if (!trimmed.contains('@')) return 'Email invalide';
                           return null;
                         },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _websiteController,
+                        label: 'Site Web / Portfolio',
+                        hint: 'https://...',
+                        icon: Icons.language,
+                        iconColor: const Color(0xFF8B5CF6),
+                        isVisible: _showWebsite,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showWebsite = val;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _addressController,
+                        label: 'Adresse postale',
+                        hint: 'Rue, Ville, Code postal',
+                        icon: Icons.location_on_rounded,
+                        iconColor: const Color(0xFFEF4444),
+                        isVisible: _showAddress,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showAddress = val;
+                        }),
                       ),
                     ),
                   ],
@@ -461,14 +625,6 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
               icon: Icons.schedule_rounded,
               iconColor: const Color(0xFFF59E0B),
               children: [
-                _buildTextField(
-                  controller: _scheduleBadgeController,
-                  label: 'Badge de statut (ex: Ouvert à tous)',
-                  hint: 'Ouvert à tous',
-                  icon: Icons.badge_outlined,
-                  iconColor: const Color(0xFFF59E0B),
-                ),
-                const SizedBox(height: 20),
                 const Text(
                   'Créneaux par jour :',
                   style: TextStyle(
@@ -537,8 +693,7 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                                   onChanged: (val) {
                                     setState(() {
                                       day.isClosed = !val;
-                                      _hasChanges = true;
-                                    });
+                                                });
                                   },
                                 ),
                                 const SizedBox(width: 8),
@@ -547,7 +702,7 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: day.isClosed ? const Color(0xFF94A3B8) : const Color(0xFF10B981),
+                                    color: day.isClosed ? const Color(0xFF94A3B8) : const Color(0xFF1E293B),
                                   ),
                                 ),
                               ],
@@ -587,13 +742,14 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
             ),
             const SizedBox(height: 24),
 
-            // Réseaux sociaux avec TikTok & Instagram
+            // Réseaux sociaux & Google Maps (App Mobile)
             _buildSectionCard(
-              title: 'Réseaux Sociaux & Liens Web',
+              title: 'Réseaux Sociaux & Carte Google Maps (App Mobile)',
               icon: Icons.public,
               iconColor: const Color(0xFF3B82F6),
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: _buildTextField(
@@ -602,6 +758,10 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                         hint: 'https://www.facebook.com/...',
                         icon: Icons.facebook,
                         iconColor: const Color(0xFF1877F2),
+                        isVisible: _showFacebook,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showFacebook = val;
+                        }),
                       ),
                     ),
                     const SizedBox(width: 20),
@@ -612,12 +772,17 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                         hint: 'https://www.instagram.com/...',
                         icon: Icons.camera_alt_rounded,
                         iconColor: const Color(0xFFE1306C),
+                        isVisible: _showInstagram,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showInstagram = val;
+                        }),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 20),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: _buildTextField(
@@ -626,27 +791,27 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
                         hint: 'https://www.tiktok.com/@...',
                         icon: Icons.music_note_rounded,
                         iconColor: const Color(0xFF000000),
+                        isVisible: _showTiktok,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showTiktok = val;
+                        }),
                       ),
                     ),
                     const SizedBox(width: 20),
                     Expanded(
                       child: _buildTextField(
-                        controller: _websiteController,
-                        label: 'Site Web / Portfolio',
-                        hint: 'https://...',
-                        icon: Icons.language,
-                        iconColor: const Color(0xFF8B5CF6),
+                        controller: _mapsController,
+                        label: 'Lien Google Maps (Itinéraire)',
+                        hint: 'https://www.google.com/maps/...',
+                        icon: Icons.map_outlined,
+                        iconColor: const Color(0xFFEF4444),
+                        isVisible: _showMaps,
+                        onVisibilityChanged: (val) => setState(() {
+                          _showMaps = val;
+                        }),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 20),
-                _buildTextField(
-                  controller: _mapsController,
-                  label: 'Lien Google Maps (Itinéraire)',
-                  hint: 'https://www.google.com/maps/...',
-                  icon: Icons.map_outlined,
-                  iconColor: const Color(0xFFEF4444),
                 ),
               ],
             ),
@@ -667,15 +832,15 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
         initialMinute = int.tryParse(parts[1]) ?? 0;
       }
     }
-    final picked = await showTimePicker(
+    final picked = await showModernTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: initialHour, minute: initialMinute),
+      title: 'Sélectionner une heure',
     );
     if (picked != null) {
       final formatted = '${picked.hour.toString().padLeft(2, '0')}h${picked.minute.toString().padLeft(2, '0')}';
       setState(() {
         controller.text = formatted;
-        _hasChanges = true;
       });
     }
   }
@@ -700,7 +865,7 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.access_time_rounded, size: 15, color: Color(0xFF6D4CF6)),
+            const Icon(Icons.access_time_rounded, size: 15, color: Color(0xFF1E293B)),
             const SizedBox(width: 8),
             Text(
               value,
@@ -774,51 +939,100 @@ class _ContactInfoScreenState extends ConsumerState<ContactInfoScreen> {
     TextInputType? keyboardType,
     List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
+    bool? isVisible,
+    ValueChanged<bool>? onVisibilityChanged,
   }) {
+    final visible = isVisible ?? true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF374151),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF374151),
+                ),
+              ),
+            ),
+            if (isVisible != null && onVisibilityChanged != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: visible
+                      ? const Color(0xFF0F172A).withValues(alpha: 0.08)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      visible ? 'Visible' : 'Masqué',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: visible
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ModernAnimatedSwitch(
+                      value: visible,
+                      activeColor: const Color(0xFF0F172A),
+                      width: 36,
+                      height: 20,
+                      onChanged: onVisibilityChanged,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 8),
-        TextFormField(
-          controller: controller,
-          maxLines: maxLines,
-          validator: validator,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
-          style: const TextStyle(fontSize: 14, color: Color(0xFF1E293B)),
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
-            prefixIcon: (icon != null && iconColor != null)
-                ? Icon(icon, color: iconColor, size: 18)
-                : null,
-            filled: true,
-            fillColor: const Color(0xFFF9FAFB),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFFF1F5F9)),
+        AnimatedOpacity(
+          duration: const Duration(milliseconds: 180),
+          opacity: visible ? 1.0 : 0.58,
+          child: TextFormField(
+            controller: controller,
+            maxLines: maxLines,
+            validator: validator,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
+            style: const TextStyle(fontSize: 14, color: Color(0xFF1E293B)),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
+              prefixIcon: (icon != null && iconColor != null)
+                  ? Icon(icon, color: iconColor, size: 18)
+                  : null,
+              filled: true,
+              fillColor: visible
+                  ? const Color(0xFFF9FAFB)
+                  : const Color(0xFFF1F5F9),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFF1F5F9)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFF1F5F9)),
+              ),
+              focusedBorder: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+                borderSide: BorderSide(color: Color(0xFF6D4CF6), width: 1.5),
+              ),
+              errorBorder: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+                borderSide: BorderSide(color: AppColors.error),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFFF1F5F9)),
-            ),
-            focusedBorder: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(10)),
-              borderSide: BorderSide(color: Color(0xFF6D4CF6), width: 1.5),
-            ),
-            errorBorder: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(10)),
-              borderSide: BorderSide(color: AppColors.error),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           ),
         ),
       ],

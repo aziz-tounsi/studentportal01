@@ -120,7 +120,9 @@ class StudentResultsRepository {
       if (schoolId.isNotEmpty) {
         query = query.eq('school_id', schoolId);
       }
-      final response = await query.order('number');
+      final response = await query
+          .order('number')
+          .timeout(const Duration(seconds: 5));
       final list = List<Map<String, dynamic>>.from(response);
       await OfflineCacheService.instance.setJson(
         cacheKey,
@@ -194,7 +196,8 @@ class StudentResultsRepository {
           .from('semesters')
           .select('number, school_id')
           .eq('id', semesterId)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
       final semNumber = semRow?['number'] as int?;
       final semSchoolId = semRow?['school_id']?.toString() ?? schoolId;
       if (semNumber != null && semSchoolId.isNotEmpty) {
@@ -202,7 +205,8 @@ class StudentResultsRepository {
             .from('semesters')
             .select('id')
             .eq('school_id', semSchoolId)
-            .eq('number', semNumber);
+            .eq('number', semNumber)
+            .timeout(const Duration(seconds: 5));
         for (final r in (matchingRows as List)) {
           final id = r['id']?.toString();
           if (id != null && id.isNotEmpty) {
@@ -222,7 +226,8 @@ class StudentResultsRepository {
           grade_value,
           status
         ''')
-        .eq('enrollment_id', enrollmentId);
+        .eq('enrollment_id', enrollmentId)
+        .timeout(const Duration(seconds: 5));
 
     final Set<String> gradedOfferingIds = (grades as List)
         .map((g) => g['subject_offering_id']?.toString())
@@ -254,9 +259,13 @@ class StudentResultsRepository {
 
     final dynamic rawOfferingsResponse;
     if (targetSemesterIds.length == 1) {
-      rawOfferingsResponse = await offeringsQuery.eq('semester_id', targetSemesterIds.first);
+      rawOfferingsResponse = await offeringsQuery
+          .eq('semester_id', targetSemesterIds.first)
+          .timeout(const Duration(seconds: 5));
     } else {
-      rawOfferingsResponse = await offeringsQuery.filter('semester_id', 'in', targetSemesterIds.toList());
+      rawOfferingsResponse = await offeringsQuery
+          .filter('semester_id', 'in', targetSemesterIds.toList())
+          .timeout(const Duration(seconds: 5));
     }
 
     final List<dynamic> rawOfferings = (rawOfferingsResponse as List?) ?? [];

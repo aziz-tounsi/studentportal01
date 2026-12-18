@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-api-version',
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS, PUT, DELETE',
 };
 
@@ -192,6 +192,25 @@ function safeHistory(history: unknown[]): Array<{ role: string; content: string 
     .filter((message) => message.role !== 'assistant' || message.content.length > 0);
 }
 
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
+async function parseResponseJson(response: Response): Promise<any> {
+  const raw = await response.text();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { error: { message: `Non-JSON response (${response.status}): ${raw.slice(0, 180)}` } };
+  }
+}
+
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
@@ -284,10 +303,14 @@ serve(async (req) => {
 
     // 3. Enforce AI Quota & Limits (fail-open if RPC has an issue, only block if explicitly disallowed)
     try {
-      const { data: limitCheck, error: limitErr } = await adminClient.rpc('check_student_daily_ai_limit', {
-        p_student_id: studentId,
-        p_school_id: schoolId,
-      });
+      const { data: limitCheck, error: limitErr } = await withTimeout(
+        adminClient.rpc('check_student_daily_ai_limit', {
+          p_student_id: studentId,
+          p_school_id: schoolId,
+        }),
+        2500,
+        'check_student_daily_ai_limit'
+      );
 
       if (!limitErr && limitCheck && limitCheck.allowed === false) {
         const reason = limitCheck.reason ?? 'limit_exceeded';
@@ -441,18 +464,25 @@ ${contextStr}
     let totalTokens = 0;
     let openRouterError: string | null = null;
 
-    // 7a. Try OpenRouter candidate models
+    // 7a. Try OpenRouter candidate models within a strict 20s wall-clock budget
+    const openRouterDeadline = Date.now() + 20000;
     if (openRouterApiKey) {
       for (const candidate of modelsToTry) {
+        if (Date.now() > openRouterDeadline) {
+          openRouterError ??= 'Délai OpenRouter dépassé, bascule vers le modèle de secours.';
+          break;
+        }
         const primaryReasoning = candidate === 'nvidia/nemotron-3-ultra-550b-a55b:free'
           ? { effort: 'none', exclude: true }
           : { enabled: false, exclude: true };
         const reasoningConfigs = [primaryReasoning, { exclude: true }];
 
         for (const reasoningCfg of reasoningConfigs) {
+          if (Date.now() > openRouterDeadline) break;
           try {
             const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
               method: 'POST',
+              signal: AbortSignal.timeout(8500),
               headers: {
                 'Authorization': `Bearer ${openRouterApiKey}`,
                 'Content-Type': 'application/json',
@@ -469,7 +499,7 @@ ${contextStr}
               }),
             });
 
-            const data = await response.json();
+            const data = await parseResponseJson(response);
             const firstChoice = data?.choices?.[0];
             // Never fall back to `message.reasoning`: it is private scratchpad.
             const rawContent = firstChoice?.message?.content;
@@ -484,7 +514,7 @@ ${contextStr}
               break;
             }
 
-            const errMsg = data?.error?.message ?? JSON.stringify(data?.error ?? 'Model error');
+            const errMsg = data?.error?.message ?? JSON.stringify(data?.error ?? `HTTP ${response.status}`);
             openRouterError = errMsg;
 
             // Only retry this same candidate with relaxed `{ exclude: true }` if it rejected reasoning config via HTTP 400
@@ -509,6 +539,7 @@ ${contextStr}
         try {
           const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
+            signal: AbortSignal.timeout(7500),
             headers: {
               'Authorization': `Bearer ${groqApiKey}`,
               'Content-Type': 'application/json',
@@ -521,7 +552,7 @@ ${contextStr}
             }),
           });
 
-          const data = await response.json();
+          const data = await parseResponseJson(response);
           const studentReply = cleanStudentReply(data?.choices?.[0]?.message?.content);
           if (response.ok && studentReply) {
             completionReply = studentReply;
@@ -531,8 +562,12 @@ ${contextStr}
             totalTokens = data.usage?.total_tokens ?? (promptTokens + completionTokens);
             break;
           }
+          if (data?.error?.message && !openRouterError) {
+            openRouterError = String(data.error.message);
+          }
         } catch (gErr) {
           console.warn('Groq model failed:', candidate, gErr);
+          if (!openRouterError) openRouterError = String(gErr);
         }
       }
     }
@@ -549,19 +584,23 @@ ${contextStr}
     // Calculate cost: approximate ~$0.15 per 1M tokens for fast models
     const costUsd = Number(((totalTokens / 1000000) * 0.15).toFixed(6));
 
-    // 8. Log Telemetry Asynchronously into Database
+    // 8. Log Telemetry into Database (bounded so telemetry never delays response)
     try {
-      await adminClient.rpc('record_ai_usage', {
-        p_school_id: schoolId,
-        p_student_id: studentId,
-        p_model: usedModel,
-        p_prompt_tokens: promptTokens,
-        p_completion_tokens: completionTokens,
-        p_total_tokens: totalTokens,
-        p_cost_usd: costUsd,
-        p_latency_ms: latencyMs,
-        p_status: 'success',
-      });
+      await withTimeout(
+        adminClient.rpc('record_ai_usage', {
+          p_school_id: schoolId,
+          p_student_id: studentId,
+          p_model: usedModel,
+          p_prompt_tokens: promptTokens,
+          p_completion_tokens: completionTokens,
+          p_total_tokens: totalTokens,
+          p_cost_usd: costUsd,
+          p_latency_ms: latencyMs,
+          p_status: 'success',
+        }),
+        2000,
+        'record_ai_usage'
+      );
     } catch (logErr) {
       console.error('Failed to log AI usage:', logErr);
     }

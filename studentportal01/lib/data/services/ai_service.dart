@@ -685,18 +685,25 @@ Future<String> callOpenRouter({
         'snapshot': buildAISystemContext(snapshot),
         'languageCode': languageCode,
       },
-    );
+    ).timeout(const Duration(seconds: 32));
 
-    if (response.status == 200 && response.data != null) {
-      final data = response.data;
-      if (data is Map) {
-        final cleanedReply = sanitizeStudentReply(data['reply'] as String?);
-        if (cleanedReply.isNotEmpty) {
-          return cleanedReply;
-        }
+    dynamic rawData = response.data;
+    if (rawData is String && rawData.trim().isNotEmpty) {
+      try {
+        rawData = jsonDecode(rawData);
+      } catch (_) {}
+    }
+
+    if (response.status == 200 && rawData is Map) {
+      final cleanedReply = sanitizeStudentReply(rawData['reply'] as String?);
+      if (cleanedReply.isNotEmpty) {
+        return cleanedReply;
       }
-    } else if (response.data is Map && response.data['error'] != null) {
-      throw Exception(response.data['error'].toString());
+      if (rawData['error'] != null) {
+        throw Exception(rawData['error'].toString());
+      }
+    } else if (rawData is Map && rawData['error'] != null) {
+      throw Exception(rawData['error'].toString());
     }
   } catch (e) {
     debugPrint('nova-ai-proxy exception: $e');
@@ -763,7 +770,7 @@ Future<String> callOpenRouter({
 
         final request = await client.postUrl(
           Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
-        );
+        ).timeout(const Duration(seconds: 15));
 
         request.headers.set('Authorization', 'Bearer $effectiveApiKey');
         request.headers.set('Content-Type', 'application/json; charset=utf-8');
@@ -785,9 +792,12 @@ Future<String> callOpenRouter({
         // CRITICAL: Always use utf8.encode to send proper UTF-8 bytes without Latin-1 crash
         request.add(utf8.encode(body));
         final response = await request.close().timeout(
-          const Duration(seconds: 25),
+          const Duration(seconds: 20),
         );
-        final responseBody = await response.transform(utf8.decoder).join();
+        final responseBody = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 10));
         client.close();
 
         final data = jsonDecode(responseBody) as Map<String, dynamic>;

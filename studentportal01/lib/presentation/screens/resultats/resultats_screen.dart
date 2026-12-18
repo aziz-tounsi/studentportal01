@@ -55,7 +55,9 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
   }
 
   try {
-    final allSemesters = await ref.watch(ctx.semestersProvider.future);
+    final allSemesters = await ref
+        .watch(ctx.semestersProvider.future)
+        .timeout(const Duration(seconds: 5));
     if (isSemesterLocked(semesterNumber, allSemesters)) {
       return [];
     }

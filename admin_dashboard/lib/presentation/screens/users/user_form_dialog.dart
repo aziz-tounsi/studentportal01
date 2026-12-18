@@ -86,7 +86,6 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
   DateTime? _dateOfBirth;
   bool _isLoading = false;
   bool _showPassword = false;
-  String? _generatedCredentials;
   List<Map<String, dynamic>> _schoolSubjects = [];
   final Set<String> _selectedSubjectIds = {};
   bool _subjectsLoading = false;
@@ -328,34 +327,14 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                       ),
                       const SizedBox(height: 32),
 
-                      // ── SECTION: RÔLE & SCOLARITÉ ──
-                      _buildSectionHeader(Icons.school_outlined, 'Rôle & Scolarité'),
-                      const SizedBox(height: 16),
-                      _buildPremiumDropdown<String>(
-                        fieldKey: ValueKey('role_$_selectedRole'),
-                        label: 'Rôle',
-                        value: _selectedRole,
-                        items: const [
-                          DropdownMenuItem(value: 'student', child: Text('Élève')),
-                          DropdownMenuItem(value: 'teacher', child: Text('Enseignant')),
-                          DropdownMenuItem(value: 'staff', child: Text('Personnel')),
-                          DropdownMenuItem(value: 'admin', child: Text('Administrateur')),
-                        ],
-                        onChanged: isEditing
-                            ? null
-                            : (v) {
-                                if (v == null) return;
-                                setState(() {
-                                  _selectedRole = v;
-                                  if (v != 'student') {
-                                    _selectedNiveauCode = null;
-                                    _selectedSectionCode = null;
-                                    _selectedClassId = null;
-                                  }
-                                });
-                              },
-                      ),
-                      const SizedBox(height: 16),
+                      // ── SECTION: SCOLARITÉ ──
+                      if (_selectedRole == 'student') ...[
+                        _buildSectionHeader(Icons.school_outlined, 'Scolarité'),
+                        const SizedBox(height: 16),
+                      ] else if (_selectedRole == 'teacher') ...[
+                        _buildSectionHeader(Icons.menu_book_outlined, 'Enseignement'),
+                        const SizedBox(height: 16),
+                      ],
                       if (_selectedRole == 'teacher') ...[
                         _buildFieldLabel(
                           'Matières enseignées (${_selectedSubjectIds.length} sélectionnée(s))',
@@ -674,31 +653,6 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                       ),
                       const SizedBox(height: 16),
                       _buildPasswordSection(),
-                      if (_generatedCredentials != null) ...[
-                        const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: AppColors.successSoft,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.success),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.check_circle, color: AppColors.success),
-                                  const SizedBox(width: 8),
-                                  Text('Utilisateur créé!', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.success)),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(_generatedCredentials!, style: const TextStyle(fontFamily: 'monospace')),
-                            ],
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -736,7 +690,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  isEditing ? 'Modifiez les informations du profil.' : 'Créez un profil complet pour le système académique.',
+                  isEditing ? 'Modifiez les informations du profil.' : 'Créez un compte élève et associez sa classe.',
                   style: const TextStyle(fontSize: 13, color: AppColors.textTertiary),
                 ),
               ],
@@ -1299,20 +1253,10 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
 
     if (success && mounted) {
       Navigator.pop(context);
-
-      if (!isEditing) {
-        final resolvedEmail =
-            ref.read(usersProvider).value?.lastCreatedEmail ?? email;
-        // Show credentials dialog for newly created user
-        _showCredentialsDialog(
-          context,
-          _fullNameController.text,
-          resolvedEmail,
-          password,
-        );
-      } else {
-        FeedbackPill.showSuccess(context, 'Utilisateur modifié avec succès');
-      }
+      FeedbackPill.showSuccess(
+        context,
+        isEditing ? 'Utilisateur modifié avec succès' : 'Élève créé avec succès',
+      );
     } else if (mounted) {
       final errMsg = ref.read(usersProvider).value?.error;
       Navigator.pop(context);
@@ -1324,176 +1268,4 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
       );
     }
   }
-
-  void _showCredentialsDialog(
-    BuildContext context,
-    String name,
-    String email,
-    String password,
-  ) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.successSoft,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.check_circle,
-                color: AppColors.success,
-                size: 28,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text('Utilisateur créé !', style: TextStyle(fontSize: 20)),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.warningSoft,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.warningSoft),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        color: AppColors.warning,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'IMPORTANT - Sauvegardez ces identifiants',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.warning,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Communiquez ces informations à l\'utilisateur pour qu\'il puisse se connecter.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.warning,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Nom: $name',
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 16),
-            _buildCredentialRow(ctx, 'Email', email),
-            const SizedBox(height: 12),
-            _buildCredentialRow(ctx, 'Mot de passe', password),
-          ],
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(
-                        ClipboardData(text: 'Email: $email\nMot de passe: $password'),
-                      );
-                      FeedbackPill.showSuccess(ctx, 'Identifiants copiés !');
-                    },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE8EAF0)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.copy_all, size: 16),
-                    label: const Text('Copier tout', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE8EAF0)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Fermer', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF6B7280))),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCredentialRow(BuildContext context, String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.slate100,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.copy, size: 18),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: value));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('$label copié !'),
-                  duration: const Duration(seconds: 1),
-                ),
-              );
-            },
-            tooltip: 'Copier',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-        ],
-      ),
-    );
-  }
-
 }

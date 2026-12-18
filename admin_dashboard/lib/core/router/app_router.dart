@@ -33,6 +33,9 @@ import '../../presentation/screens/teachers/teacher_profile_screen.dart';
 import '../../presentation/screens/teachers/professors_screen.dart';
 import '../../presentation/widgets/admin_sidebar.dart';
 
+final GlobalKey<NavigatorState> adminRootNavigatorKey =
+    GlobalKey<NavigatorState>();
+
 final routerProvider = Provider<GoRouter>((ref) {
   final authRefresh = ValueNotifier<int>(0);
   ref.onDispose(authRefresh.dispose);
@@ -48,6 +51,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
 
   final goRouter = GoRouter(
+    navigatorKey: adminRootNavigatorKey,
     initialLocation: '/login',
     refreshListenable: authRefresh,
     redirect: (context, state) {

@@ -10,6 +10,7 @@ import 'core/router/app_router.dart';
 import 'core/services/admin_session_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/providers/auth_provider.dart';
+import 'presentation/widgets/password_reset_realtime_listener.dart';
 import 'presentation/widgets/pwa_controls.dart';
 import 'presentation/widgets/startup_pill_loader.dart';
 
@@ -143,48 +144,50 @@ class AdminApp extends ConsumerWidget {
 
     // Past-due subscription warning banner
     if (authState.schoolSubscriptionStatus == 'past_due') {
-      return Column(
-        children: [
-          Material(
-            color: const Color(0xFFFEF3C7),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 8,
-              ),
-              decoration: const BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: Color(0xFFF59E0B)),
+      return AdminPasswordResetRealtimeBridge(
+        child: Column(
+          children: [
+            Material(
+              color: const Color(0xFFFEF3C7),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFF59E0B)),
+                  ),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 16,
+                      color: Color(0xFFB45309),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Abonnement en retard de paiement (past_due) — Veuillez régulariser avec l\'administrateur de la plateforme avant suspension.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 16,
-                    color: Color(0xFFB45309),
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Abonnement en retard de paiement (past_due) — Veuillez régulariser avec l\'administrateur de la plateforme avant suspension.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF92400E),
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
-          Expanded(child: content),
-        ],
+            Expanded(child: content),
+          ],
+        ),
       );
     }
 
-    return content;
+    return AdminPasswordResetRealtimeBridge(child: content);
   }
 }
 

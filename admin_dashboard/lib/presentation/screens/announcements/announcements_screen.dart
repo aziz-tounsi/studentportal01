@@ -28,6 +28,7 @@ import '../../widgets/user_avatar.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/modern_animated_switch.dart';
+import '../../widgets/modern_time_picker_dialog.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/feedback_pill.dart';
@@ -3563,12 +3564,10 @@ class _AnnouncementComposerDialogState
     TextEditingController ctrl, {
     TimeOfDay? initialTime,
   }) async {
-    final picked = await showTimePicker(
+    final picked = await showModernTimePicker(
       context: context,
       initialTime: initialTime ?? TimeOfDay.now(),
-      helpText: 'Sélectionner une heure',
-      cancelText: 'Annuler',
-      confirmText: 'OK',
+      title: 'Sélectionner une heure',
     );
     if (picked != null) {
       ctrl.text =

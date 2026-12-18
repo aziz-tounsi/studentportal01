@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/nav_bar_provider.dart';
 import '../../providers/school_provider.dart';
 import '../../widgets/bouncing_wrapper.dart';
@@ -41,7 +42,10 @@ class AboutScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final school = ref.watch(schoolProvider).valueOrNull;
+    final schoolAsync = ref.watch(schoolProvider);
+    final authSchool = ref.watch(authProvider.select((s) => s.school));
+    final school = schoolAsync.valueOrNull ?? authSchool;
+    final isSchoolLoading = school == null && schoolAsync.isLoading;
     final schoolName = (school != null && school.name.trim().isNotEmpty)
         ? school.name.trim()
         : 'Talim';
@@ -190,22 +194,11 @@ class AboutScreen extends ConsumerWidget {
                       ),
                       child: Column(
                         children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(22),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 18,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: SchoolLogoWidget(
-                              logoUrl: school?.logoUrl,
-                              size: 80,
-                              borderRadius: BorderRadius.circular(22),
-                            ),
+                          SchoolLogoWidget(
+                            logoUrl: school?.logoUrl,
+                            size: 80,
+                            borderRadius: BorderRadius.circular(22),
+                            isLoading: isSchoolLoading,
                           ),
                           const SizedBox(height: 18),
                           Text(
