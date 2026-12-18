@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/firebase_options.dart';
 import '../router/app_router.dart';
@@ -12,7 +14,17 @@ import '../router/app_router.dart';
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      } catch (_) {
+        if (Firebase.apps.isEmpty) {
+          await Firebase.initializeApp();
+        }
+      }
+    }
     debugPrint('Handling a background message: ${message.messageId}');
   } catch (e) {
     debugPrint('Background message handler error: $e');
@@ -22,10 +34,22 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 class LocalNotificationService {
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
+  static const MethodChannel _apnsChannel = MethodChannel('com.studentportal.apns');
+  static const String _lastFcmTokenKey = 'last_synced_fcm_token';
+  static const String _lastFcmTokenUserKey = 'last_synced_fcm_user_id';
+  static const List<int> _retryDelaysSeconds = [5, 15, 30, 60];
 
   static bool _isInitialized = false;
   static bool _permissionsRequested = false;
+  static bool get hasRequestedPermissions => _permissionsRequested;
+  static bool _apnsHandlerBound = false;
   static StreamSubscription<String>? _tokenRefreshSub;
+  static Future<void>? _syncInFlight;
+  static String? _syncInFlightUserId;
+  static String? _activeUserId;
+  static String? _lastSyncedToken;
+  static String? _lastSyncedUserId;
+  static Timer? _tokenRetryTimer;
   static final Map<String, DateTime> _recentNotifications = {};
 
   static int stableNotificationId(String key) => key.hashCode & 0x7fffffff;
@@ -162,6 +186,7 @@ class LocalNotificationService {
       }
 
       // 4. Configure Firebase messaging listeners (if Firebase is initialized)
+      _ensureApnsChannelBound();
       if (isFirebaseAvailable) {
         try {
           // Keep iOS native FCM presentation alerts off because showNotification presents unified OS alerts deduplicated with Realtime
@@ -286,39 +311,197 @@ class LocalNotificationService {
     }
   }
 
-  /// Synchronize the student's device token with Supabase
-  static Future<void> syncDeviceToken(String userId) async {
+  static void _ensureApnsChannelBound() {
+    if (kIsWeb || !Platform.isIOS || _apnsHandlerBound) return;
+    _apnsHandlerBound = true;
+    _apnsChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onApnsTokenRegistered') {
+        final uid = _activeUserId ??
+            Supabase.instance.client.auth.currentSession?.user.id;
+        if (uid != null && uid.isNotEmpty) {
+          unawaited(syncDeviceToken(uid));
+        }
+      }
+    });
+  }
+
+  static void _scheduleTokenRetry(String userId, int attempt) {
+    if (attempt >= _retryDelaysSeconds.length) return;
+    if (_activeUserId != userId) return;
+    _tokenRetryTimer?.cancel();
+    _tokenRetryTimer = Timer(
+      Duration(seconds: _retryDelaysSeconds[attempt]),
+      () {
+        if (_activeUserId == userId) {
+          unawaited(syncDeviceToken(userId, retryAttempt: attempt + 1));
+        }
+      },
+    );
+  }
+
+  static Future<void> _attachTokenRefreshListener(String userId) async {
+    await _tokenRefreshSub?.cancel();
+    _tokenRefreshSub =
+        // ignore: deprecated_member_use
+        FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+      if (newToken.isEmpty || _activeUserId != userId) return;
+      try {
+        await _upsertFcmToken(userId, newToken);
+        debugPrint('FCM token refreshed & synced for user $userId');
+      } catch (e) {
+        debugPrint('FCM token refresh sync error: $e');
+      }
+    });
+  }
+
+  static Future<void> _upsertFcmToken(String userId, String token) async {
+    if (token.isEmpty || userId.isEmpty) return;
+    if (_activeUserId != null && _activeUserId != userId) return;
+    final sessionUserId = Supabase.instance.client.auth.currentSession?.user.id;
+    if (sessionUserId != userId) return;
+
+    await Supabase.instance.client.from('user_fcm_tokens').upsert({
+      'user_id': userId,
+      'token': token,
+      'device_type': Platform.isIOS ? 'ios' : 'android',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,token');
+
+    _lastSyncedToken = token;
+    _lastSyncedUserId = userId;
+    _tokenRetryTimer?.cancel();
+    _tokenRetryTimer = null;
     try {
-      if (kIsWeb) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastFcmTokenKey, token);
+      await prefs.setString(_lastFcmTokenUserKey, userId);
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static String? selectDeviceTokenForRemoval({
+    required String userId,
+    String? liveToken,
+    String? cachedToken,
+    String? cachedUserId,
+  }) {
+    if (liveToken != null && liveToken.isNotEmpty) return liveToken;
+    if (cachedUserId == userId &&
+        cachedToken != null &&
+        cachedToken.isNotEmpty) {
+      return cachedToken;
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  static Duration? retryDelayForAttempt(int attempt) {
+    if (attempt < 0 || attempt >= _retryDelaysSeconds.length) return null;
+    return Duration(seconds: _retryDelaysSeconds[attempt]);
+  }
+
+  /// Synchronize the student's device token with Supabase
+  static Future<void> syncDeviceToken(
+    String userId, {
+    int retryAttempt = 0,
+  }) async {
+    if (kIsWeb || userId.isEmpty) return;
+    if (_activeUserId != userId) {
+      _tokenRetryTimer?.cancel();
+      _tokenRetryTimer = null;
+    }
+    _activeUserId = userId;
+
+    if (_syncInFlight != null && _syncInFlightUserId == userId) {
+      return _syncInFlight!;
+    }
+
+    final previousSync = _syncInFlight;
+    final completer = Completer<void>();
+    _syncInFlightUserId = userId;
+    _syncInFlight = completer.future;
+
+    () async {
+      if (previousSync != null) {
+        try {
+          await previousSync;
+        } catch (_) {}
+      }
+      try {
+        await _syncDeviceTokenInternal(userId, retryAttempt: retryAttempt);
+      } finally {
+        if (identical(_syncInFlight, completer.future)) {
+          _syncInFlight = null;
+          _syncInFlightUserId = null;
+        }
+        completer.complete();
+      }
+    }();
+
+    return completer.future;
+  }
+
+  static Future<void> _syncDeviceTokenInternal(
+    String userId, {
+    int retryAttempt = 0,
+  }) async {
+    try {
+      if (kIsWeb || _activeUserId != userId) return;
+      final sessionUserId =
+          Supabase.instance.client.auth.currentSession?.user.id;
+      if (sessionUserId != null && sessionUserId != userId) {
+        return;
+      }
+
       if (!_isInitialized) {
         await init();
       }
 
       if (!isFirebaseAvailable) {
-        debugPrint('Firebase not available on this device; skipping FCM token sync');
+        debugPrint(
+          'Firebase not available on this device; skipping FCM token sync',
+        );
         return;
       }
 
+      // Always keep onTokenRefresh active so late APNs/FCM issuance syncs automatically.
+      await _attachTokenRefreshListener(userId);
+
       String? token;
       if (Platform.isIOS) {
-        // Query APNs token first on iOS. On sideloaded builds without push entitlement,
-        // APNs token is null. We avoid calling getToken() when APNs is missing to prevent exceptions.
+        _ensureApnsChannelBound();
         String? apnsToken;
-        for (int i = 0; i < 4; i++) {
+        try {
+          apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+        } catch (e) {
+          debugPrint('[APNS] initial getAPNSToken error: $e');
+        }
+
+        if (apnsToken == null) {
           try {
-            apnsToken = await FirebaseMessaging.instance.getAPNSToken();
-            if (apnsToken != null) break;
-          } catch (e) {
-            debugPrint('[APNS] getAPNSToken attempt $i: $e');
+            // Under iOS UIScene, launch registration can race plugin/Firebase init.
+            await _apnsChannel.invokeMethod<String>(
+              'registerForRemoteNotifications',
+            );
+          } catch (_) {}
+
+          for (int i = 0; i < 6; i++) {
+            if (_activeUserId != userId) return;
+            await Future.delayed(const Duration(milliseconds: 750));
+            try {
+              apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+              if (apnsToken != null) break;
+            } catch (e) {
+              debugPrint('[APNS] getAPNSToken attempt $i: $e');
+            }
           }
-          await Future.delayed(const Duration(milliseconds: 1000));
         }
 
         if (apnsToken == null) {
           debugPrint(
-            '[APNS] No APNs token available from iOS (typical on personal Apple ID sideloading without Push entitlement). '
-            'In-app Realtime & Catch-up notifications will deliver all alerts.',
+            '[APNS] APNs token not ready yet (attempt $retryAttempt); scheduling retry.',
           );
+          _scheduleTokenRetry(userId, retryAttempt);
           return;
         }
 
@@ -340,36 +523,15 @@ class LocalNotificationService {
       }
 
       if (token != null && token.isNotEmpty) {
-        await Supabase.instance.client.from('user_fcm_tokens').upsert({
-          'user_id': userId,
-          'token': token,
-          'device_type': Platform.isIOS ? 'ios' : 'android',
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }, onConflict: 'user_id,token');
+        await _upsertFcmToken(userId, token);
         debugPrint('FCM token synchronized for user $userId');
       } else {
-        debugPrint('FCM token is null/empty for user $userId');
+        debugPrint('FCM token is null/empty for user $userId (attempt $retryAttempt)');
+        _scheduleTokenRetry(userId, retryAttempt);
       }
-
-      await _tokenRefreshSub?.cancel();
-      _tokenRefreshSub =
-          // ignore: deprecated_member_use
-          FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-        try {
-          if (newToken.isEmpty) return;
-          await Supabase.instance.client.from('user_fcm_tokens').upsert({
-            'user_id': userId,
-            'token': newToken,
-            'device_type': Platform.isIOS ? 'ios' : 'android',
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          }, onConflict: 'user_id,token');
-          debugPrint('FCM token refreshed & synced for user $userId');
-        } catch (e) {
-          debugPrint('FCM token refresh sync error: $e');
-        }
-      });
     } catch (e) {
       debugPrint('FCM token sync error: $e');
+      _scheduleTokenRetry(userId, retryAttempt);
     }
   }
 
@@ -377,24 +539,70 @@ class LocalNotificationService {
   static Future<void> removeDeviceTokenForUser(String userId) async {
     if (kIsWeb || userId.isEmpty) return;
     try {
+      if (_activeUserId == userId) {
+        _activeUserId = null;
+      }
+      _tokenRetryTimer?.cancel();
+      _tokenRetryTimer = null;
       await _tokenRefreshSub?.cancel();
       _tokenRefreshSub = null;
-      String? token;
+
+      String? liveToken;
+      if (isFirebaseAvailable) {
+        try {
+          if (!Platform.isIOS ||
+              await FirebaseMessaging.instance.getAPNSToken() != null) {
+            // ignore: deprecated_member_use
+            liveToken = await FirebaseMessaging.instance.getToken().timeout(
+              const Duration(seconds: 3),
+              onTimeout: () => null,
+            );
+          }
+        } catch (_) {}
+      }
+
+      String? cachedToken = _lastSyncedToken;
+      String? cachedUserId = _lastSyncedUserId;
+      if (cachedToken == null || cachedToken.isEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          cachedToken = prefs.getString(_lastFcmTokenKey);
+          cachedUserId = prefs.getString(_lastFcmTokenUserKey);
+        } catch (_) {}
+      }
+
+      final resolvedToken = selectDeviceTokenForRemoval(
+        userId: userId,
+        liveToken: liveToken,
+        cachedToken: cachedToken,
+        cachedUserId: cachedUserId,
+      );
+
+      if (_lastSyncedUserId == userId) {
+        _lastSyncedToken = null;
+        _lastSyncedUserId = null;
+      }
       try {
-        // ignore: deprecated_member_use
-        token = await FirebaseMessaging.instance.getToken().timeout(
-          const Duration(seconds: 3),
-          onTimeout: () => null,
-        );
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getString(_lastFcmTokenUserKey) == userId) {
+          await prefs.remove(_lastFcmTokenKey);
+          await prefs.remove(_lastFcmTokenUserKey);
+        }
       } catch (_) {}
-      var query = Supabase.instance.client
+
+      if (resolvedToken == null || resolvedToken.isEmpty) {
+        debugPrint(
+          'Skipping FCM token deletion for $userId (this device token is unavailable)',
+        );
+        return;
+      }
+
+      await Supabase.instance.client
           .from('user_fcm_tokens')
           .delete()
-          .eq('user_id', userId);
-      if (token != null && token.isNotEmpty) {
-        query = query.eq('token', token);
-      }
-      await query.timeout(const Duration(seconds: 4));
+          .eq('user_id', userId)
+          .eq('token', resolvedToken)
+          .timeout(const Duration(seconds: 4));
     } catch (e) {
       debugPrint('FCM token removal note: $e');
     }
@@ -402,6 +610,9 @@ class LocalNotificationService {
 
   /// Clears in-memory deduplication history and active OS notifications for the previous session.
   static void clearSessionAlerts() {
+    _activeUserId = null;
+    _tokenRetryTimer?.cancel();
+    _tokenRetryTimer = null;
     _recentNotifications.clear();
     if (kIsWeb || !_isInitialized) return;
     unawaited(

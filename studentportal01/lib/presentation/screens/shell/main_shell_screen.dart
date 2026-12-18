@@ -150,15 +150,19 @@ class _RealtimeNotificationWrapperState
       if (session == null) return;
       final userId = session.user.id;
 
-      // Sync FCM device token for background push notifications
-      unawaited(LocalNotificationService.syncDeviceToken(userId).catchError((_) {}));
-
       if (_subscribedUserId == userId && _globalRealtimeChannel != null) {
         return; // already subscribed for this user
       }
 
       _tearDownRealtime();
       _subscribedUserId = userId;
+
+      if (LocalNotificationService.hasRequestedPermissions) {
+        // Sync FCM device token for background push notifications
+        unawaited(
+          LocalNotificationService.syncDeviceToken(userId).catchError((_) {}),
+        );
+      }
 
       _globalRealtimeChannel =
           supabase.channel('student_portal_realtime_shell_$userId');
@@ -518,8 +522,10 @@ class _RealtimeNotificationWrapperState
           now.difference(_lastResumeSync!) > const Duration(seconds: 3)) {
         _lastResumeSync = now;
         final userId = Supabase.instance.client.auth.currentSession?.user.id;
-        if (userId != null) {
-          LocalNotificationService.syncDeviceToken(userId);
+        if (userId != null && LocalNotificationService.hasRequestedPermissions) {
+          unawaited(
+            LocalNotificationService.syncDeviceToken(userId).catchError((_) {}),
+          );
         }
         if (!mounted) return;
         unawaited(ref.read(authProvider.notifier).checkAccessStatusSilently());

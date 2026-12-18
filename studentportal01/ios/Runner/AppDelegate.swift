@@ -6,6 +6,8 @@ import UserNotifications
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var wasDeviceLocked = false
   private var deviceLockChannel: FlutterMethodChannel?
+  private var apnsChannel: FlutterMethodChannel?
+  private var lastApnsTokenHex: String?
 
   override func application(
     _ application: UIApplication,
@@ -49,19 +51,41 @@ import UserNotifications
       }
     }
     deviceLockChannel = channel
+
+    // Method channel to trigger/observe APNs registration after UIScene & Firebase init
+    let pushChannel = FlutterMethodChannel(
+      name: "com.studentportal.apns",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    pushChannel.setMethodCallHandler { [weak self] (call, result) in
+      switch call.method {
+      case "registerForRemoteNotifications":
+        DispatchQueue.main.async {
+          UIApplication.shared.registerForRemoteNotifications()
+        }
+        result(self?.lastApnsTokenHex)
+      case "getCachedApnsToken":
+        result(self?.lastApnsTokenHex)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    apnsChannel = pushChannel
   }
 
-  // Ensure foreground notifications display system banners, badge, and sound
+  // Forward foreground notification callbacks to FlutterAppDelegate plugins
+  // (FLTFirebaseMessagingPlugin handles remote FCM + Messaging#onMessage;
+  // FlutterLocalNotificationsPlugin handles local banners).
   override func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    if #available(iOS 14.0, *) {
-      completionHandler([.banner, .list, .badge, .sound])
-    } else {
-      completionHandler([.alert, .badge, .sound])
-    }
+    super.userNotificationCenter(
+      center,
+      willPresent: notification,
+      withCompletionHandler: completionHandler
+    )
   }
 
   override func application(
@@ -70,7 +94,11 @@ import UserNotifications
   ) {
     let tokenParts = deviceToken.map { data in String(format: "%02.2hhx", data) }
     let token = tokenParts.joined()
+    lastApnsTokenHex = token
     NSLog("[APNS] Successfully registered for remote notifications. APNs Token: %@", token)
+    DispatchQueue.main.async { [weak self] in
+      self?.apnsChannel?.invokeMethod("onApnsTokenRegistered", arguments: token)
+    }
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
   }
 

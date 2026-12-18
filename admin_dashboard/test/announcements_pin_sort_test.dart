@@ -178,4 +178,47 @@ void main() {
       },
     );
   });
+
+  group('AnnouncementModel.fromJson Class & Student Scope Parsing', () {
+    test('extracts className from nested classes map and detects student scope', () {
+      final studentRow = AnnouncementModel.fromJson({
+        'id': 'stu-1',
+        'title': '',
+        'body': '**@aziz** Un avertissement vous a été adressé',
+        'scope': 'class',
+        'class_id': 'cls-4',
+        'classes': {'name': '4eme-Lynne'},
+        'announcement_type': 'avertissement',
+        'payload': {
+          'target_student_id': 'stu-uid-1',
+          'scope': 'student',
+        },
+        'created_at': '2026-12-18T19:24:08.000Z',
+      });
+
+      expect(studentRow.scope, 'student');
+      expect(studentRow.className, '4eme-Lynne');
+      expect(studentRow.targetClassId, 'cls-4');
+      expect(studentRow.payload['target_student_id'], 'stu-uid-1');
+    });
+
+    test('parses string JSON payload and explicit class_name for class scope', () {
+      final classRow = AnnouncementModel.fromJson({
+        'id': 'cls-ann-1',
+        'title': 'Ratrapage',
+        'body': 'Cours de rattrapage demain',
+        'scope': 'class',
+        'class_id': 'cls-6',
+        'class_name': '6eme-Tafawek',
+        'classes': {'name': 'IgnoredFallback'},
+        'payload': '{"reason":"exam"}',
+        'published_at': '2026-12-17T12:22:34.000Z',
+      });
+
+      expect(classRow.scope, 'class');
+      expect(classRow.className, '6eme-Tafawek');
+      expect(classRow.payload['reason'], 'exam');
+      expect(classRow.title, 'Ratrapage');
+    });
+  });
 }

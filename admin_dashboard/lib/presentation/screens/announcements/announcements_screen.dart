@@ -2689,6 +2689,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
     String? initialScope,
     String? preSelectedStudentId,
   }) {
+    final screenContext = context;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -2699,9 +2700,29 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen>
           announcement: announcement,
           initialScope: initialScope,
           preSelectedStudentId: preSelectedStudentId,
-          onSave: () {
+          onSave: ({
+            required bool isEdit,
+            required String scope,
+            int failedAttachments = 0,
+          }) {
             ref.invalidate(announcementsProvider);
             Navigator.pop(ctx);
+            if (!mounted) return;
+            final baseMsg = isEdit
+                ? 'Annonce mise à jour avec succès'
+                : scope == 'student'
+                    ? 'Message élève envoyé et enregistré'
+                    : scope == 'class'
+                        ? 'Message de classe envoyé et enregistré'
+                        : 'Notification envoyée et enregistrée';
+            if (failedAttachments > 0) {
+              FeedbackPill.showWarning(
+                screenContext,
+                '$baseMsg ($failedAttachments pièce(s) jointe(s) non importée(s))',
+              );
+            } else {
+              FeedbackPill.showSuccess(screenContext, baseMsg);
+            }
           },
         ),
       ),
@@ -2722,7 +2743,11 @@ class _TypeInfo {
 
 class _AnnouncementComposerDialog extends ConsumerStatefulWidget {
   final AnnouncementModel? announcement;
-  final VoidCallback onSave;
+  final void Function({
+    required bool isEdit,
+    required String scope,
+    int failedAttachments,
+  }) onSave;
   final String? initialScope;
   final String? preSelectedStudentId;
 
@@ -8100,10 +8125,12 @@ class _AnnouncementComposerDialogState
           ? _contentCtrl.text.trim()
           : _generateContent();
 
+      String? targetAnnouncementId;
       if (widget.announcement != null) {
         // Editing existing announcement
+        targetAnnouncementId = widget.announcement!.id;
         await notifier.updateAnnouncement(
-          id: widget.announcement!.id,
+          id: targetAnnouncementId,
           title: title,
           content: content,
           targetClassId: _scope == 'student' ? null : _selectedClassId,
@@ -8127,42 +8154,9 @@ class _AnnouncementComposerDialogState
             debugPrint('Delete attachment error: $e');
           }
         }
-
-        // Upload new attachments
-        if (_pendingFiles.isNotEmpty) {
-          for (final file in _pendingFiles) {
-            try {
-              await notifier.uploadAttachment(
-                announcementId: widget.announcement!.id,
-                scope: _scope,
-                fileName: file.name,
-                fileBytes: file.bytes,
-                mimeType: file.mimeType,
-                displayName: file.customDisplayName,
-              );
-              debugPrint('Upload success: ${file.name}');
-            } catch (uploadError) {
-              debugPrint('Upload error: $uploadError');
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      UserFriendlyError.format(
-                        uploadError,
-                        fallback: 'Unable to upload attachment "${file.name}". Please try again.',
-                      ),
-                    ),
-                    backgroundColor: AppColors.error,
-                    duration: const Duration(seconds: 5),
-                  ),
-                );
-              }
-            }
-          }
-        }
       } else {
         // Creating new announcement
-        final announcementId = await notifier.create(
+        targetAnnouncementId = await notifier.create(
           title: title,
           content: content,
           targetClassId: _scope == 'student' ? null : _selectedClassId,
@@ -8178,42 +8172,50 @@ class _AnnouncementComposerDialogState
           payload: payload,
         );
         debugPrint(
-          'Created announcement: $announcementId, pending files: ${_pendingFiles.length}',
+          'Created announcement: $targetAnnouncementId, pending files: ${_pendingFiles.length}',
         );
-        if (_pendingFiles.isNotEmpty && announcementId != null) {
-          for (final file in _pendingFiles) {
-            debugPrint('Uploading: ${file.name} (${file.bytes.length} bytes)');
-            try {
-              await notifier.uploadAttachment(
-                announcementId: announcementId,
-                scope: _scope,
-                fileName: file.name,
-                fileBytes: file.bytes,
-                mimeType: file.mimeType,
-                displayName: file.customDisplayName,
-              );
-              debugPrint('Upload success: ${file.name}');
-            } catch (uploadError) {
-              debugPrint('Upload error: $uploadError');
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      UserFriendlyError.format(
-                        uploadError,
-                        fallback: 'Unable to upload attachment "${file.name}". Please try again.',
-                      ),
+      }
+
+      var failedAttachments = 0;
+      if (_pendingFiles.isNotEmpty && targetAnnouncementId != null) {
+        for (final file in _pendingFiles) {
+          debugPrint('Uploading: ${file.name} (${file.bytes.length} bytes)');
+          try {
+            await notifier.uploadAttachment(
+              announcementId: targetAnnouncementId,
+              scope: _scope,
+              fileName: file.name,
+              fileBytes: file.bytes,
+              mimeType: file.mimeType,
+              displayName: file.customDisplayName,
+            );
+            debugPrint('Upload success: ${file.name}');
+          } catch (uploadError) {
+            failedAttachments++;
+            debugPrint('Upload error: $uploadError');
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    UserFriendlyError.format(
+                      uploadError,
+                      fallback:
+                          'Unable to upload attachment "${file.name}". Please try again.',
                     ),
-                    backgroundColor: AppColors.error,
-                    duration: const Duration(seconds: 5),
                   ),
-                );
-              }
+                  backgroundColor: AppColors.error,
+                  duration: const Duration(seconds: 5),
+                ),
+              );
             }
           }
         }
       }
-      widget.onSave();
+      widget.onSave(
+        isEdit: widget.announcement != null,
+        scope: _scope,
+        failedAttachments: failedAttachments,
+      );
     } catch (e) {
       debugPrint('Save error: $e');
       if (mounted) {

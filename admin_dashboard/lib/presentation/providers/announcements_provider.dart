@@ -138,7 +138,10 @@ class AnnouncementModel {
       senderLabel: json['sender_label']?.toString(),
       senderAvatarText: json['sender_avatar_text']?.toString(),
       hasAttachment: json['has_attachment'] == true,
-      className: json['class_name']?.toString(),
+      className: json['class_name']?.toString() ??
+          (json['classes'] is Map
+              ? (json['classes'] as Map)['name']?.toString()
+              : null),
       payload: payload,
     );
   }
@@ -234,64 +237,66 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       return AnnouncementsState(announcements: []);
     }
 
-    try {
-      final data = await supabase
-          .from('vw_announcements')
-          .select()
-          .eq('school_id', schoolId)
-          .order('published_at', ascending: false);
-
-      return AnnouncementsState(
-        announcements: (data as List)
-            .where((e) => e is Map && e['deleted_at'] == null)
-            .map((e) => AnnouncementModel.fromJson(e))
-            .toList(),
-      );
-    } catch (e) {
+    Future<List<dynamic>> loadClassAnnouncements() async {
       try {
-        final results = await Future.wait<List<dynamic>>([
-          supabase
-              .from('announcements_global')
-              .select()
-              .eq('school_id', schoolId)
-              .order('published_at', ascending: false),
-          supabase
-              .from('announcements_class')
-              .select()
-              .eq('school_id', schoolId)
-              .order('published_at', ascending: false),
-        ]);
-
-        final globalData =
-            results[0].where((e) => e is Map && e['deleted_at'] == null);
-        final classData =
-            results[1].where((e) => e is Map && e['deleted_at'] == null);
-
-        final List<AnnouncementModel> announcements = [
-          ...globalData.map(
-            (e) => AnnouncementModel.fromJson({...e, 'scope': 'global'}),
-          ),
-          ...classData.map(
-            (e) {
-              final rawPayload = e['payload'];
-              bool isStudent = false;
-              if (rawPayload is Map && rawPayload['target_student_id'] != null) isStudent = true;
-              if (rawPayload is String && rawPayload.contains('target_student_id')) isStudent = true;
-              if ((e['body']?.toString() ?? '').startsWith('**@')) isStudent = true;
-              return AnnouncementModel.fromJson({
-                ...e,
-                'scope': isStudent ? 'student' : 'class',
-              });
-            },
-          ),
-        ];
-
-        announcements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        return AnnouncementsState(announcements: announcements);
+        return await supabase
+            .from('announcements_class')
+            .select('*, classes(name)')
+            .eq('school_id', schoolId)
+            .order('published_at', ascending: false);
       } catch (_) {
-        return AnnouncementsState(announcements: []);
+        return await supabase
+            .from('announcements_class')
+            .select()
+            .eq('school_id', schoolId)
+            .order('published_at', ascending: false);
       }
     }
+
+    final results = await Future.wait<List<dynamic>>([
+      supabase
+          .from('announcements_global')
+          .select()
+          .eq('school_id', schoolId)
+          .order('published_at', ascending: false),
+      loadClassAnnouncements(),
+    ]);
+
+    final globalData =
+        results[0].whereType<Map>().where((e) => e['deleted_at'] == null);
+    final classData =
+        results[1].whereType<Map>().where((e) => e['deleted_at'] == null);
+
+    final List<AnnouncementModel> announcements = [
+      ...globalData.map(
+        (e) => AnnouncementModel.fromJson(<String, dynamic>{
+          ...Map<String, dynamic>.from(e),
+          'scope': 'global',
+        }),
+      ),
+      ...classData.map(
+        (e) {
+          final map = Map<String, dynamic>.from(e);
+          final rawPayload = map['payload'];
+          bool isStudent = false;
+          if (rawPayload is Map && rawPayload['target_student_id'] != null) {
+            isStudent = true;
+          } else if (rawPayload is String &&
+              rawPayload.contains('target_student_id')) {
+            isStudent = true;
+          } else if ((map['body']?.toString() ?? '').startsWith('**@')) {
+            isStudent = true;
+          }
+          return AnnouncementModel.fromJson(<String, dynamic>{
+            ...map,
+            'scope': isStudent ? 'student' : 'class',
+          });
+        },
+      ),
+    ];
+
+    announcements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return AnnouncementsState(announcements: announcements);
   }
 
   Future<void> refresh() async {
