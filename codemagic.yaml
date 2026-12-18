@@ -32,11 +32,11 @@ workflows:
       tag_patterns:
         - pattern: 'v*'
           include: true
-      when:
-        changeset:
-          includes:
-            - 'studentportal01/**'
-            - 'codemagic.yaml'
+    when:
+      changeset:
+        includes:
+          - 'studentportal01/**'
+          - 'codemagic.yaml'
     scripts:
       - name: Configure Flutter & inspect toolchain
         script: |
