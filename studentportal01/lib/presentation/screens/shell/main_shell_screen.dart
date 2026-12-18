@@ -13,6 +13,8 @@ import '../../../data/models/document_model.dart';
 import '../../../data/services/offline_cache_service.dart';
 import '../../../data/services/student_seen_service.dart';
 import '../documents/documents_screen.dart';
+import '../emploi/emploi_screen.dart' as emploi show timetableProvider, isExamPeriodProvider;
+import '../resultats/resultats_screen.dart' show gradesProvider;
 
 /// Wraps authenticated app shell to manage FCM token sync and Supabase Realtime
 /// provider refreshes plus deduplicated native OS notifications.
@@ -443,12 +445,17 @@ class _RealtimeNotificationWrapperState
               WidgetsBinding.instance.lifecycleState ==
                   AppLifecycleState.resumed) {
             final rawTitle = record['title']?.toString().trim() ?? '';
+            final displayDocTitle =
+                doc.displayTitle.isNotEmpty ? doc.displayTitle : rawTitle;
             final title =
-                'Nouveau document : ${rawTitle.isNotEmpty ? rawTitle : 'Document'}';
+                'Nouveau document : ${displayDocTitle.isNotEmpty ? displayDocTitle : 'Document'}';
             final cleanDesc = doc.cleanDescription ?? '';
+            final attCount = doc.effectiveAttachments.length;
             final message = cleanDesc.isNotEmpty
                 ? cleanDesc
-                : 'Un nouveau document a été partagé.';
+                : (attCount > 1
+                    ? '$attCount fichiers partagés.'
+                    : 'Un nouveau document a été partagé.');
             final recId = record['id']?.toString();
             final route = recId != null && recId.isNotEmpty
                 ? '/documents?id=$recId'
@@ -470,7 +477,7 @@ class _RealtimeNotificationWrapperState
         },
       );
 
-      // 5. School branding updates (logo_url, name)
+      // 6. School branding updates (logo_url, name)
       _globalRealtimeChannel?.onPostgresChanges(
         event: PostgresChangeEvent.update,
         schema: 'public',
@@ -487,6 +494,265 @@ class _RealtimeNotificationWrapperState
           }
           debugPrint('Realtime Shell: school branding updated -> refreshing');
           ref.invalidate(schoolProvider);
+        },
+      );
+
+      // 7. Payments & Overdue installments (Mon Solde)
+      _globalRealtimeChannel?.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'payments',
+        callback: (payload) async {
+          if (!mounted) return;
+          final record = payload.eventType == PostgresChangeEvent.delete
+              ? payload.oldRecord
+              : payload.newRecord;
+          final mySchoolId = _currentSchoolId;
+          final recSchoolId = record['school_id']?.toString();
+          if (mySchoolId != null &&
+              recSchoolId != null &&
+              recSchoolId.isNotEmpty &&
+              recSchoolId != mySchoolId) {
+            return;
+          }
+          final recStudentId = record['student_id']?.toString();
+          if (recStudentId != null &&
+              recStudentId.isNotEmpty &&
+              recStudentId != userId) {
+            return;
+          }
+
+          debugPrint('Realtime Shell: payments updated -> refreshing');
+          ref.invalidate(paymentsDataProvider);
+
+          if (payload.eventType == PostgresChangeEvent.insert ||
+              payload.eventType == PostgresChangeEvent.update) {
+            final newStatus = record['status']?.toString().toLowerCase() ?? '';
+            final oldStatus =
+                payload.oldRecord['status']?.toString().toLowerCase() ?? '';
+            final statusChanged =
+                payload.eventType == PostgresChangeEvent.insert ||
+                    newStatus != oldStatus;
+            if (!statusChanged) return;
+
+            final recId = record['id']?.toString() ?? '';
+            final rawAmount = (record['amount'] as num?)?.toDouble() ?? 0;
+            final amountStr = rawAmount == rawAmount.roundToDouble()
+                ? rawAmount.toStringAsFixed(0)
+                : rawAmount.toStringAsFixed(2);
+
+            if (newStatus == 'paid') {
+              final dedupKey = recId.isNotEmpty ? 'payments:$recId:paid' : null;
+              await LocalNotificationService.showNotification(
+                id: LocalNotificationService.stableNotificationId(
+                    dedupKey ?? 'payment_paid_$recId'),
+                title: 'Paiement confirmé',
+                body:
+                    'Votre échéance de $amountStr DT a été marquée comme payée.',
+                routePayload: '/mon-solde',
+                dedupKey: dedupKey,
+              );
+            } else if (newStatus == 'overdue') {
+              final dedupKey =
+                  recId.isNotEmpty ? 'payments:$recId:overdue' : null;
+              await LocalNotificationService.showNotification(
+                id: LocalNotificationService.stableNotificationId(
+                    dedupKey ?? 'payment_overdue_$recId'),
+                title: 'Échéance en retard',
+                body:
+                    'Une échéance de $amountStr DT est en retard de paiement.',
+                routePayload: '/mon-solde',
+                dedupKey: dedupKey,
+              );
+            }
+          }
+        },
+      );
+
+      _globalRealtimeChannel?.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'payment_plans',
+        callback: (payload) {
+          if (!mounted) return;
+          final record = payload.eventType == PostgresChangeEvent.delete
+              ? payload.oldRecord
+              : payload.newRecord;
+          final mySchoolId = _currentSchoolId;
+          final recSchoolId = record['school_id']?.toString();
+          if (mySchoolId != null &&
+              recSchoolId != null &&
+              recSchoolId.isNotEmpty &&
+              recSchoolId != mySchoolId) {
+            return;
+          }
+          final myEnrollmentId = ref.read(authProvider).enrollment?.id;
+          final recEnrollmentId = record['enrollment_id']?.toString();
+          if (myEnrollmentId != null &&
+              recEnrollmentId != null &&
+              recEnrollmentId.isNotEmpty &&
+              recEnrollmentId != myEnrollmentId) {
+            return;
+          }
+          ref.invalidate(paymentsDataProvider);
+        },
+      );
+
+      // 8. Timetable updates (Emploi du temps)
+      _globalRealtimeChannel?.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'timetable_slots',
+        callback: (payload) async {
+          if (!mounted) return;
+          final record = payload.eventType == PostgresChangeEvent.delete
+              ? payload.oldRecord
+              : payload.newRecord;
+          final mySchoolId = _currentSchoolId;
+          final recSchoolId = record['school_id']?.toString();
+          if (mySchoolId != null &&
+              recSchoolId != null &&
+              recSchoolId.isNotEmpty &&
+              recSchoolId != mySchoolId) {
+            return;
+          }
+
+          final offeringId = record['subject_offering_id']?.toString();
+          String? slotClassId;
+          if (offeringId != null && offeringId.isNotEmpty) {
+            try {
+              final off = await supabase
+                  .from('subject_offerings')
+                  .select('class_id')
+                  .eq('id', offeringId)
+                  .maybeSingle();
+              slotClassId = off?['class_id']?.toString();
+            } catch (_) {}
+          }
+          if (!mounted) return;
+
+          final myClassId = _currentClassId;
+          if (myClassId != null &&
+              slotClassId != null &&
+              slotClassId.isNotEmpty &&
+              slotClassId != myClassId) {
+            return;
+          }
+
+          debugPrint('Realtime Shell: timetable_slots updated -> refreshing');
+          ref.invalidate(timetableProvider);
+          ref.invalidate(emploi.timetableProvider);
+          ref.invalidate(emploi.isExamPeriodProvider);
+
+          final bucket =
+              DateTime.now().toUtc().millisecondsSinceEpoch ~/ 15000;
+          final classKey = slotClassId ?? myClassId ?? mySchoolId ?? 'tt';
+          final dedupKey = 'timetable:$classKey:$bucket';
+          await LocalNotificationService.showNotification(
+            id: LocalNotificationService.stableNotificationId(dedupKey),
+            title: 'Emploi du temps mis à jour',
+            body: 'Votre emploi du temps a été mis à jour.',
+            routePayload: '/emploi',
+            dedupKey: dedupKey,
+          );
+        },
+      );
+
+      // 9. Saved Grades / Exam Notes (Résultats)
+      _globalRealtimeChannel?.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'grades',
+        callback: (payload) async {
+          if (!mounted) return;
+          final record = payload.eventType == PostgresChangeEvent.delete
+              ? payload.oldRecord
+              : payload.newRecord;
+          final mySchoolId = _currentSchoolId;
+          final recSchoolId = record['school_id']?.toString();
+          if (mySchoolId != null &&
+              recSchoolId != null &&
+              recSchoolId.isNotEmpty &&
+              recSchoolId != mySchoolId) {
+            return;
+          }
+          final myEnrollmentId = ref.read(authProvider).enrollment?.id;
+          final recEnrollmentId = record['enrollment_id']?.toString();
+          if (myEnrollmentId != null &&
+              recEnrollmentId != null &&
+              recEnrollmentId.isNotEmpty &&
+              recEnrollmentId != myEnrollmentId) {
+            return;
+          }
+
+          debugPrint('Realtime Shell: grades updated -> refreshing');
+          ref.invalidate(gradesProvider);
+
+          if (payload.eventType == PostgresChangeEvent.insert ||
+              payload.eventType == PostgresChangeEvent.update) {
+            final newVal = (record['grade_value'] as num?)?.toDouble();
+            if (newVal == null) return;
+            final oldVal =
+                (payload.oldRecord['grade_value'] as num?)?.toDouble();
+            final newStatus = record['status']?.toString() ?? '';
+            final oldStatus = payload.oldRecord['status']?.toString() ?? '';
+            if (payload.eventType == PostgresChangeEvent.update &&
+                newVal == oldVal &&
+                newStatus == oldStatus) {
+              return;
+            }
+
+            final recId = record['id']?.toString() ?? '';
+            final gradeStr = newVal == newVal.roundToDouble()
+                ? newVal.toStringAsFixed(0)
+                : newVal.toStringAsFixed(2);
+            String label = 'Nouvelle note : $gradeStr/20';
+            try {
+              final offId = record['subject_offering_id']?.toString();
+              final compId = record['component_id']?.toString();
+              if (offId != null && offId.isNotEmpty) {
+                final offRow = await supabase
+                    .from('subject_offerings')
+                    .select('subjects(name)')
+                    .eq('id', offId)
+                    .maybeSingle();
+                final subjName =
+                    (offRow?['subjects'] as Map?)?['name']?.toString().trim();
+                String? compName;
+                if (compId != null && compId.isNotEmpty) {
+                  final compRow = await supabase
+                      .from('grade_components')
+                      .select('display_name, exam_type_code, name')
+                      .eq('id', compId)
+                      .maybeSingle();
+                  compName = (compRow?['display_name'] ??
+                          compRow?['exam_type_code'] ??
+                          compRow?['name'])
+                      ?.toString()
+                      .trim();
+                }
+                if (subjName != null && subjName.isNotEmpty) {
+                  label = (compName != null && compName.isNotEmpty)
+                      ? '$subjName ($compName) : $gradeStr/20'
+                      : '$subjName : $gradeStr/20';
+                }
+              }
+            } catch (_) {}
+            if (!mounted) return;
+
+            final offKey =
+                record['subject_offering_id']?.toString() ?? 'grade';
+            final dedupKey = recId.isNotEmpty
+                ? 'grades:$recId:$gradeStr'
+                : 'grades:$offKey:$gradeStr';
+            await LocalNotificationService.showNotification(
+              id: LocalNotificationService.stableNotificationId(dedupKey),
+              title: 'Nouvelle note publiée',
+              body: label,
+              routePayload: '/resultats',
+              dedupKey: dedupKey,
+            );
+          }
         },
       );
 
@@ -535,6 +801,11 @@ class _RealtimeNotificationWrapperState
         ref.invalidate(classMessagesProvider);
         ref.invalidate(allStudentDocumentsProvider);
         ref.invalidate(suggestionsProvider);
+        ref.invalidate(paymentsDataProvider);
+        ref.invalidate(timetableProvider);
+        ref.invalidate(emploi.timetableProvider);
+        ref.invalidate(emploi.isExamPeriodProvider);
+        ref.invalidate(gradesProvider);
         Future.delayed(const Duration(milliseconds: 1200), () {
           if (mounted) {
             _syncExistingNotificationIdsAsAlerted();

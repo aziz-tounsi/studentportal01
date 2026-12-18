@@ -790,6 +790,15 @@ class SubjectsManagementNotifier
       }
     }
 
+    try {
+      await supabase.rpc(
+        'sync_curriculum_exam_types_to_offerings',
+        params: {'p_school_id': schoolId, 'p_subject_id': subjectId},
+      );
+    } catch (e) {
+      debugPrint('Curriculum offering/exam sync note: $e');
+    }
+
     ref.invalidateSelf();
     return subjectId;
   }
@@ -823,6 +832,18 @@ class SubjectsManagementNotifier
           assignment.toCurriculumJson()..['school_id'] = schoolId,
           onConflict: 'school_id,niveau_id,section_key,subject_id',
         );
+    try {
+      await Supabase.instance.client.rpc(
+        'sync_curriculum_exam_types_to_offerings',
+        params: {
+          'p_school_id': schoolId,
+          'p_subject_id': assignment.subjectId,
+          'p_niveau_id': assignment.gradeLevelId,
+        },
+      );
+    } catch (e) {
+      debugPrint('Curriculum assignment sync note: $e');
+    }
     ref.invalidateSelf();
   }
 
@@ -841,6 +862,18 @@ class SubjectsManagementNotifier
         )
         .eq('id', id)
         .eq('school_id', schoolId);
+    try {
+      await Supabase.instance.client.rpc(
+        'sync_curriculum_exam_types_to_offerings',
+        params: {
+          'p_school_id': schoolId,
+          'p_subject_id': assignment.subjectId,
+          'p_niveau_id': assignment.gradeLevelId,
+        },
+      );
+    } catch (e) {
+      debugPrint('Curriculum assignment update sync note: $e');
+    }
     ref.invalidateSelf();
   }
 

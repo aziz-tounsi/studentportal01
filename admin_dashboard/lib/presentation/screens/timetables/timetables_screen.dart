@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:collection/collection.dart';
@@ -603,6 +604,8 @@ class ClassTimetableSlotsNotifier
           className: classData?['name']?.toString(),
           teacherName: teacherName.isNotEmpty ? teacherName : null,
           teacherPhotoUrl: teacherPhoto.isNotEmpty ? teacherPhoto : null,
+          timetableType: slot['timetable_type']?.toString() ?? timetableType,
+          examPeriodId: slot['exam_period_id']?.toString(),
         );
       }).toList();
 
@@ -1118,6 +1121,40 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     super.dispose();
   }
 
+  Future<void> _handleUndo() async {
+    final notifier = ref.read(undoRedoProvider.notifier);
+    if (!ref.read(undoRedoProvider).canUndo('timetables')) return;
+    try {
+      final desc = await notifier.undo('timetables');
+      if (mounted && desc != null) {
+        FeedbackPill.showUndo(context, message: 'Action annulée : $desc');
+      }
+    } catch (e) {
+      if (mounted) {
+        FeedbackPill.showError(context, 'Impossible d\'annuler : $e');
+      }
+    }
+  }
+
+  Future<void> _handleRedo() async {
+    final notifier = ref.read(undoRedoProvider.notifier);
+    if (!ref.read(undoRedoProvider).canRedo('timetables')) return;
+    try {
+      final desc = await notifier.redo('timetables');
+      if (mounted && desc != null) {
+        FeedbackPill.show(
+          context,
+          message: 'Action rétablie : $desc',
+          type: FeedbackPillType.info,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        FeedbackPill.showError(context, 'Impossible de rétablir : $e');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<AuthTenantKey>(authTenantProvider, (prev, next) {
@@ -1135,10 +1172,23 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     final classesAsync = ref.watch(filteredClassesProvider);
     final selectedClass = ref.watch(selectedClassProvider);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      body: Stack(
-        children: [
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+            () => _handleUndo(),
+        const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+            () => _handleUndo(),
+        const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+            () => _handleRedo(),
+        const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
+            () => _handleRedo(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: const Color(0xFFF5F7FA),
+          body: Stack(
+            children: [
           Row(
             children: [
               const AdminSidebar(currentRoute: '/timetables'),
@@ -1211,6 +1261,8 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
           ],
         ],
       ),
+    ),
+    ),
     );
   }
 
@@ -3405,100 +3457,103 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     final color = _getSubjectColor(slot.subjectCode ?? 'default');
     showDialog(
       context: context,
-      barrierColor: Colors.black26,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: 380,
-          padding: const EdgeInsets.all(0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Header with gradient
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [color, color.withOpacity(0.85)],
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Dialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Container(
+            width: 380,
+            padding: const EdgeInsets.all(0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Header with gradient
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [color, color.withOpacity(0.85)],
+                    ),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                   ),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Center(
-                        child: Text(
-                          slot.subjectCode ?? '?',
-                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Center(
+                          child: Text(
+                            slot.subjectCode ?? '?',
+                            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            slot.subjectName ?? slot.subjectCode ?? 'N/A',
-                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
-                          if (slot.className != null)
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              'Classe: ${slot.className}',
-                              style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 12),
+                              slot.subjectName ?? slot.subjectCode ?? 'N/A',
+                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
                             ),
-                        ],
+                            if (slot.className != null)
+                              Text(
+                                'Classe: ${slot.className}',
+                                style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 12),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    InkWell(
-                      onTap: () => Navigator.pop(ctx),
-                      child: Icon(Icons.close, color: Colors.white.withOpacity(0.7), size: 20),
-                    ),
-                  ],
-                ),
-              ),
-              // Details
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    _buildTeacherRow(slot.teacherName ?? 'Non assigné', slot.teacherPhotoUrl),
-                    const SizedBox(height: 14),
-                    _buildDetailRow(Icons.calendar_today_outlined, 'Jour', _dayLabels[slot.dayOfWeek - 1]),
-                    const SizedBox(height: 14),
-                    _buildDetailRow(Icons.access_time_rounded, 'Horaire', '${_formatTime(slot.startTime)} - ${_formatTime(slot.endTime)}'),
-                    const SizedBox(height: 14),
-                    _buildDetailRow(Icons.door_sliding_outlined, 'Salle', slot.room ?? 'Non définie'),
-                  ],
-                ),
-              ),
-              // Footer
-              Container(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE5E7EB)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: const Text('Fermer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
+                      InkWell(
+                        onTap: () => Navigator.pop(ctx),
+                        child: Icon(Icons.close, color: Colors.white.withOpacity(0.7), size: 20),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                // Details
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      _buildTeacherRow(slot.teacherName ?? 'Non assigné', slot.teacherPhotoUrl),
+                      const SizedBox(height: 14),
+                      _buildDetailRow(Icons.calendar_today_outlined, 'Jour', _dayLabels[slot.dayOfWeek - 1]),
+                      const SizedBox(height: 14),
+                      _buildDetailRow(Icons.access_time_rounded, 'Horaire', '${_formatTime(slot.startTime)} - ${_formatTime(slot.endTime)}'),
+                      const SizedBox(height: 14),
+                      _buildDetailRow(Icons.door_sliding_outlined, 'Salle', slot.room ?? 'Non définie'),
+                    ],
+                  ),
+                ),
+                // Footer
+                Container(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFFE5E7EB)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: const Text('Fermer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -4257,13 +4312,21 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       if (schoolId == null || schoolId.isEmpty) {
         throw Exception('Établissement non identifié.');
       }
+      final oldSlotRow = await SupabaseConfig.adminClient
+          .from('timetable_slots')
+          .select(
+            'id, school_id, subject_offering_id, day_of_week, start_time, end_time, room, timetable_type, exam_period_id',
+          )
+          .eq('id', slotId)
+          .maybeSingle();
+
       final ownedSlot = await SupabaseConfig.adminClient
           .from('timetable_slots')
           .select('id, subject_offerings!inner(school_id)')
           .eq('id', slotId)
           .eq('subject_offerings.school_id', schoolId)
           .maybeSingle();
-      if (ownedSlot == null) {
+      if (ownedSlot == null || oldSlotRow == null) {
         throw Exception('Créneau introuvable pour cet établissement.');
       }
 
@@ -4291,22 +4354,68 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         );
       }
 
-      await SupabaseConfig.adminClient.from('timetable_slots').update({
+      final updatePayload = <String, dynamic>{
         if (resolvedOfferingId != null && resolvedOfferingId.isNotEmpty)
           'subject_offering_id': resolvedOfferingId,
         'day_of_week': _dayToEnum(dayOfWeek),
         'start_time': startTime,
         'end_time': endTime,
         'room': room,
-      }).eq('id', slotId);
+      };
+      final oldRestorePayload = <String, dynamic>{
+        'subject_offering_id': oldSlotRow['subject_offering_id'],
+        'day_of_week': oldSlotRow['day_of_week'],
+        'start_time': oldSlotRow['start_time'],
+        'end_time': oldSlotRow['end_time'],
+        'room': oldSlotRow['room'],
+      };
 
-      if (selectedClass != null) {
-        ref.invalidate(classTimetableSlotsProvider(selectedClass.id));
+      await SupabaseConfig.adminClient
+          .from('timetable_slots')
+          .update(updatePayload)
+          .eq('id', slotId);
+
+      final classId = selectedClass?.id;
+      if (classId != null) {
+        ref.invalidate(classTimetableSlotsProvider(classId));
       }
 
       final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length) ? _dayLabels[dayOfWeek - 1] : '';
       final subject = selectedOffering?.subjectName ?? existingSlot?.subjectName ?? 'Cours';
       final details = '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
+
+      ref.read(undoRedoProvider.notifier).recordAction(
+        AppAction(
+          scope: 'timetables',
+          title: 'Modification cours',
+          description: 'Modification du cours "$subject" ($details)',
+          undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            await SupabaseConfig.adminClient
+                .from('timetable_slots')
+                .update(oldRestorePayload)
+                .eq('id', slotId);
+            if (classId != null) {
+              r.invalidate(classTimetableSlotsProvider(classId));
+            } else {
+              r.invalidate(classTimetableSlotsProvider);
+            }
+          },
+          redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            await SupabaseConfig.adminClient
+                .from('timetable_slots')
+                .update(updatePayload)
+                .eq('id', slotId);
+            if (classId != null) {
+              r.invalidate(classTimetableSlotsProvider(classId));
+            } else {
+              r.invalidate(classTimetableSlotsProvider);
+            }
+          },
+        ),
+      );
+
       if (mounted) {
         FeedbackPill.showSuccess(context, 'Cours "$subject" ($details) modifié');
       }
@@ -4321,6 +4430,13 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
   }
 
   Future<void> _deleteSlot(TimetableSlotAdmin slot) async {
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) {
+      if (mounted) {
+        FeedbackPill.showError(context, 'Établissement non identifié.');
+      }
+      return;
+    }
     final selectedClass = ref.read(selectedClassProvider);
     final classId = selectedClass?.id;
     if (classId != null) {
@@ -4329,18 +4445,16 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     final dayName = (slot.dayOfWeek >= 1 && slot.dayOfWeek <= _dayLabels.length) ? _dayLabels[slot.dayOfWeek - 1] : '';
     final subject = slot.subjectName ?? 'Cours';
     final details = '$dayName ${slot.startTime} - ${slot.endTime}${slot.room != null && slot.room!.isNotEmpty ? ' (${slot.room})' : ''}';
-    if (mounted) {
-      FeedbackPill.showSuccess(context, 'Cours "$subject" ($details) supprimé');
-    }
 
     try {
-      await SupabaseConfig.client
+      await SupabaseConfig.adminClient
           .from('timetable_slots')
           .delete()
           .eq('id', slot.id);
 
-      final slotSnapshot = {
+      final slotSnapshot = <String, dynamic>{
         'id': slot.id,
+        'school_id': schoolId,
         'subject_offering_id': slot.subjectOfferingId,
         'day_of_week': _dayToEnum(slot.dayOfWeek),
         'start_time': slot.startTime,
@@ -4356,19 +4470,33 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
           title: 'Suppression cours',
           description: 'Suppression du cours "$subject" ($details)',
           undo: (r) async {
-            await SupabaseConfig.client.from('timetable_slots').insert(slotSnapshot);
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            await SupabaseConfig.adminClient
+                .from('timetable_slots')
+                .insert(slotSnapshot);
             if (classId != null) {
               r.invalidate(classTimetableSlotsProvider(classId));
+            } else {
+              r.invalidate(classTimetableSlotsProvider);
             }
           },
           redo: (r) async {
-            await SupabaseConfig.client.from('timetable_slots').delete().eq('id', slot.id);
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            await SupabaseConfig.adminClient
+                .from('timetable_slots')
+                .delete()
+                .eq('id', slot.id);
             if (classId != null) {
               r.invalidate(classTimetableSlotsProvider(classId));
+            } else {
+              r.invalidate(classTimetableSlotsProvider);
             }
           },
         ),
       );
+      if (mounted) {
+        FeedbackPill.showSuccess(context, 'Cours "$subject" ($details) supprimé');
+      }
     } catch (e) {
       if (classId != null) {
         ref.invalidate(classTimetableSlotsProvider(classId));
@@ -4720,27 +4848,48 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
   }
 
   Future<void> _deleteMultipleClassSlots(List<ClassInfo> classes) async {
+    final schoolId = ref.read(authTenantProvider).schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+
     int totalDeleted = 0;
-    List<String> errors = [];
+    final List<String> errors = [];
+    final List<Map<String, dynamic>> allDeletedSnapshots = [];
+    final Set<String> affectedClassIds = {};
 
     for (final classInfo in classes) {
       try {
-        // Get all subject_offering_ids for this class
-        final offerings = await SupabaseConfig.client
+        final offerings = await SupabaseConfig.adminClient
             .from('subject_offerings')
             .select('id')
+            .eq('school_id', schoolId)
             .eq('class_id', classInfo.id);
 
         if ((offerings as List).isNotEmpty) {
           final offeringIds = offerings.map((o) => o['id'] as String).toList();
+          final existingSlots = await SupabaseConfig.adminClient
+              .from('timetable_slots')
+              .select(
+                'id, school_id, subject_offering_id, day_of_week, start_time, end_time, room, timetable_type, exam_period_id',
+              )
+              .inFilter('subject_offering_id', offeringIds)
+              .eq('timetable_type', _timetableType);
 
-          // Delete only slots of the current timetable type
-          await SupabaseConfig.client
+          for (final raw in (existingSlots as List)) {
+            if (raw is Map) {
+              allDeletedSnapshots.add(<String, dynamic>{
+                ...Map<String, dynamic>.from(raw),
+                'school_id': raw['school_id'] ?? schoolId,
+              });
+            }
+          }
+
+          await SupabaseConfig.adminClient
               .from('timetable_slots')
               .delete()
               .inFilter('subject_offering_id', offeringIds)
               .eq('timetable_type', _timetableType);
 
+          affectedClassIds.add(classInfo.id);
           totalDeleted++;
         }
       } catch (e) {
@@ -4750,23 +4899,56 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       }
     }
 
+    if (allDeletedSnapshots.isNotEmpty) {
+      final deletedIds = allDeletedSnapshots
+          .map((s) => s['id']?.toString())
+          .whereType<String>()
+          .toList();
+      ref.read(undoRedoProvider.notifier).recordAction(
+        AppAction(
+          scope: 'timetables',
+          title: 'Suppression emplois du temps',
+          description: 'Suppression de $totalDeleted emploi(s) du temps',
+          undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            await SupabaseConfig.adminClient
+                .from('timetable_slots')
+                .insert(allDeletedSnapshots);
+            for (final cid in affectedClassIds) {
+              r.invalidate(classTimetableSlotsProvider(cid));
+            }
+            r.invalidate(classTimetableSlotsProvider);
+          },
+          redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            if (deletedIds.isNotEmpty) {
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .delete()
+                  .inFilter('id', deletedIds);
+            }
+            for (final cid in affectedClassIds) {
+              r.invalidate(classTimetableSlotsProvider(cid));
+            }
+            r.invalidate(classTimetableSlotsProvider);
+          },
+        ),
+      );
+    }
+
+    for (final cid in affectedClassIds) {
+      ref.invalidate(classTimetableSlotsProvider(cid));
+    }
     ref.invalidate(classTimetableSlotsProvider);
 
     if (mounted) {
       if (errors.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$totalDeleted emploi(s) du temps supprimé(s)'),
-            backgroundColor: AppColors.success,
-          ),
+        FeedbackPill.showSuccess(
+          context,
+          '$totalDeleted emploi(s) du temps supprimé(s)',
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Unable to update: ${errors.join(", ")}'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackPill.showError(context, 'Erreur : ${errors.join(", ")}');
       }
     }
   }
@@ -5446,10 +5628,15 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
     }
 
     try {
+      final schoolId = ref.read(authTenantProvider).schoolId;
+      if (schoolId == null || schoolId.isEmpty) {
+        throw Exception('Établissement non identifié.');
+      }
       final resolvedOfferingId = selectedClass != null
           ? await _ensureSubjectOfferingId(offering, selectedClass.id)
           : offering.id;
       final data = <String, dynamic>{
+        'school_id': schoolId,
         'subject_offering_id': resolvedOfferingId,
         'day_of_week': _dayToEnum(dayOfWeek),
         'start_time': startTime,
@@ -5460,16 +5647,61 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       if (_timetableType == 'exam' && _selectedExamPeriodId != null) {
         data['exam_period_id'] = _selectedExamPeriodId;
       }
-      await SupabaseConfig.adminClient.from('timetable_slots').insert(data);
-      if (selectedClass != null) {
-        ref.invalidate(classTimetableSlotsProvider(selectedClass.id));
+      final inserted = await SupabaseConfig.adminClient
+          .from('timetable_slots')
+          .insert(data)
+          .select('id')
+          .single();
+      final insertedId = inserted['id']?.toString();
+      final classId = selectedClass?.id;
+
+      final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length)
+          ? _dayLabels[dayOfWeek - 1]
+          : '';
+      final sName = offering.subjectName;
+      final details =
+          '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
+
+      if (insertedId != null && insertedId.isNotEmpty) {
+        final restoreRow = <String, dynamic>{...data, 'id': insertedId};
+        ref.read(undoRedoProvider.notifier).recordAction(
+          AppAction(
+            scope: 'timetables',
+            title: _timetableType == 'exam' ? 'Ajout examen' : 'Ajout cours',
+            description: 'Ajout de "$sName" ($details)',
+            undo: (r) async {
+              if (r.read(authTenantProvider).schoolId != schoolId) return;
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .delete()
+                  .eq('id', insertedId);
+              if (classId != null) {
+                r.invalidate(classTimetableSlotsProvider(classId));
+              } else {
+                r.invalidate(classTimetableSlotsProvider);
+              }
+            },
+            redo: (r) async {
+              if (r.read(authTenantProvider).schoolId != schoolId) return;
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .insert(restoreRow);
+              if (classId != null) {
+                r.invalidate(classTimetableSlotsProvider(classId));
+              } else {
+                r.invalidate(classTimetableSlotsProvider);
+              }
+            },
+          ),
+        );
+      }
+
+      if (classId != null) {
+        ref.invalidate(classTimetableSlotsProvider(classId));
       } else {
         ref.invalidate(classTimetableSlotsProvider);
       }
       if (mounted) {
-        final dayName = (dayOfWeek >= 1 && dayOfWeek <= _dayLabels.length) ? _dayLabels[dayOfWeek - 1] : '';
-        final sName = offering.subjectName;
-        final details = '$dayName $startTime - $endTime${room != null && room.isNotEmpty ? ' ($room)' : ''}';
         FeedbackPill.showSuccess(
           context,
           _timetableType == 'exam'
@@ -6285,7 +6517,24 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
           .map((o) => o['id'].toString())
           .toList();
 
+      List<Map<String, dynamic>> previousSnapshots = [];
       if (offeringIdsToClear.isNotEmpty) {
+        final existingRows = await SupabaseConfig.adminClient
+            .from('timetable_slots')
+            .select(
+              'id, school_id, subject_offering_id, day_of_week, start_time, end_time, room, timetable_type, exam_period_id',
+            )
+            .inFilter('subject_offering_id', offeringIdsToClear);
+        previousSnapshots = (existingRows as List)
+            .whereType<Map>()
+            .map(
+              (m) => <String, dynamic>{
+                ...Map<String, dynamic>.from(m),
+                'school_id': m['school_id'] ?? schoolId,
+              },
+            )
+            .toList();
+
         await SupabaseConfig.adminClient
             .from('timetable_slots')
             .delete()
@@ -6315,16 +6564,80 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       final inserts = validRows
           .map(
             (row) => {
+              'school_id': schoolId,
               'subject_offering_id': row['offering_id'],
               'day_of_week': dayToEnum(row['day'] as int),
               'start_time': row['start'],
               'end_time': row['end'],
               'room': row['room'],
+              'timetable_type': _timetableType,
+              if (_timetableType == 'exam' && _selectedExamPeriodId != null)
+                'exam_period_id': _selectedExamPeriodId,
             },
           )
           .toList();
 
-      await SupabaseConfig.adminClient.from('timetable_slots').insert(inserts);
+      final insertedResp = await SupabaseConfig.adminClient
+          .from('timetable_slots')
+          .insert(inserts)
+          .select(
+            'id, school_id, subject_offering_id, day_of_week, start_time, end_time, room, timetable_type, exam_period_id',
+          );
+      final insertedSnapshots = (insertedResp as List)
+          .whereType<Map>()
+          .map(
+            (m) => <String, dynamic>{
+              ...Map<String, dynamic>.from(m),
+              'school_id': m['school_id'] ?? schoolId,
+            },
+          )
+          .toList();
+      final insertedIds = insertedSnapshots
+          .map((m) => m['id']?.toString())
+          .whereType<String>()
+          .toList();
+      final prevIds = previousSnapshots
+          .map((m) => m['id']?.toString())
+          .whereType<String>()
+          .toList();
+
+      ref.read(undoRedoProvider.notifier).recordAction(
+        AppAction(
+          scope: 'timetables',
+          title: 'Import emploi du temps',
+          description: 'Import de ${validRows.length} créneaux',
+          undo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            if (insertedIds.isNotEmpty) {
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .delete()
+                  .inFilter('id', insertedIds);
+            }
+            if (previousSnapshots.isNotEmpty) {
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .insert(previousSnapshots);
+            }
+            r.invalidate(classTimetableSlotsProvider(classId));
+          },
+          redo: (r) async {
+            if (r.read(authTenantProvider).schoolId != schoolId) return;
+            if (prevIds.isNotEmpty) {
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .delete()
+                  .inFilter('id', prevIds);
+            }
+            if (insertedSnapshots.isNotEmpty) {
+              await SupabaseConfig.adminClient
+                  .from('timetable_slots')
+                  .insert(insertedSnapshots);
+            }
+            r.invalidate(classTimetableSlotsProvider(classId));
+          },
+        ),
+      );
 
       // Invalidate providers to refresh the timetable display
       ref.invalidate(classTimetableSlotsProvider(classId));
@@ -6333,18 +6646,11 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
       ref.invalidate(uniqueSubjectsProvider((classId, semesterId)));
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${validRows.length} cours importés'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        FeedbackPill.showSuccess(context, '${validRows.length} cours importés');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserFriendlyError.format(e)), backgroundColor: AppColors.error),
-        );
+        FeedbackPill.showError(context, UserFriendlyError.format(e));
       }
     }
   }

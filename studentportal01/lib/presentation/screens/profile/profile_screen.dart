@@ -279,7 +279,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         UserModel(
           id: '',
           role: 'student',
-          fullName: 'Étudiant',
+          fullName: 'Élève',
           email: '',
           createdAt: now,
           updatedAt: now,
@@ -327,7 +327,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _InfoItem(
                     icon: Icons.badge_outlined,
                     label: l10n.studentCode,
-                    value: effectiveUser.studentCode ?? 'Non défini',
+                    value: effectiveUser.studentCode != null
+                        ? ArabicTypography.toLatinDigits(effectiveUser.studentCode!)
+                        : 'Non défini',
+                    valueDirection: effectiveUser.studentCode != null
+                        ? TextDirection.ltr
+                        : null,
                     color: const Color(0xFF6366F1),
                     onTap: effectiveUser.studentCode != null
                         ? () => _copyToClipboard(
@@ -350,7 +355,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _InfoItem(
                     icon: Icons.email_outlined,
                     label: l10n.email,
-                    value: effectiveUser.email.isNotEmpty ? effectiveUser.email : '-',
+                    value: effectiveUser.email.isNotEmpty
+                        ? effectiveUser.email
+                        : '-',
+                    valueDirection: effectiveUser.email.isNotEmpty
+                        ? TextDirection.ltr
+                        : null,
                     color: const Color(0xFF10B981),
                     onTap: effectiveUser.email.isNotEmpty
                         ? () => _copyToClipboard(
@@ -1090,6 +1100,7 @@ class _UnifiedSectionCard extends StatelessWidget {
                               const SizedBox(height: 2),
                               Text(
                                 item.value,
+                                textDirection: item.valueDirection,
                                 style: ArabicTypography.bodyStyle(
                                   context,
                                   fontSize: 14.5,
@@ -1120,6 +1131,7 @@ class _InfoItem {
   final IconData icon;
   final String label;
   final String value;
+  final TextDirection? valueDirection;
   final Color color;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -1128,6 +1140,7 @@ class _InfoItem {
     required this.icon,
     required this.label,
     required this.value,
+    this.valueDirection,
     required this.color,
     this.trailing,
     this.onTap,

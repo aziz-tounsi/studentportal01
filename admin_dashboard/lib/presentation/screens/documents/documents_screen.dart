@@ -1926,15 +1926,42 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            d.title,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  d.title,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (d.attachments.length > 1) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEDE9FE),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${d.attachments.length} fichiers',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF6D4CF6),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           if (d.cleanDescription.isNotEmpty) ...[
                             const SizedBox(height: 2),
@@ -3157,6 +3184,75 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                             const SizedBox(height: 20),
                           ],
 
+                          if (d.attachments.length > 1) ...[
+                            Text(
+                              'PIÈCES JOINTES (${d.attachments.length})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textTertiary,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Column(
+                                children: d.attachments.map((att) {
+                                  final label = (att.fileName != null &&
+                                          att.fileName!.isNotEmpty)
+                                      ? att.fileName!
+                                      : d.title;
+                                  return InkWell(
+                                    onTap: () => _openFile(att.fileUrl),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 8,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.attach_file_rounded,
+                                            size: 16,
+                                            color: Color(0xFF6D4CF6),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              label,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFF1E293B),
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.open_in_new_rounded,
+                                            size: 14,
+                                            color: Color(0xFF6D4CF6),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
+
                           // Metadata Grid
                           _buildDetailRow(
                             'Semestre',
@@ -3376,7 +3472,19 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
       _selectedCategory = d.category;
       _selectedClassId = d.classId;
       _selectedGroupId = d.groupId;
-      if (d.fileUrl.isNotEmpty) {
+      if (d.attachments.isNotEmpty) {
+        for (final att in d.attachments) {
+          if (att.fileUrl.isEmpty) continue;
+          _uploadedFiles.add(
+            _UploadedDocItem(
+              fileUrl: att.fileUrl,
+              fileName: att.fileName ?? d.fileName ?? d.title,
+              fileSize: att.fileSize ?? d.fileSize ?? 0,
+              mimeType: att.mimeType ?? d.mimeType ?? 'application/pdf',
+            ),
+          );
+        }
+      } else if (d.fileUrl.isNotEmpty) {
         _uploadedFiles.add(
           _UploadedDocItem(
             fileUrl: d.fileUrl,
@@ -3976,8 +4084,19 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
     try {
       final notifier = ref.read(documentsProvider.notifier);
 
+      final attachmentItems = _uploadedFiles
+          .map(
+            (f) => DocumentAttachmentItem(
+              fileUrl: f.fileUrl,
+              fileName: f.fileName,
+              fileSize: f.fileSize,
+              mimeType: f.mimeType,
+            ),
+          )
+          .toList();
+      final first = _uploadedFiles.first;
+
       if (isEditing) {
-        final first = _uploadedFiles.first;
         await notifier.updateDocument(
           id: widget.editDoc!.id,
           title: baseTitle,
@@ -3996,67 +4115,28 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
           groupName: targetGroupName,
           groupClassName: targetGroupClassName,
           students: targetStudents,
+          attachments: attachmentItems,
         );
       } else {
-        if (_uploadedFiles.length == 1) {
-          final first = _uploadedFiles.first;
-          await notifier.create(
-            title: baseTitle,
-            description: description,
-            fileUrl: first.fileUrl,
-            fileName: first.fileName,
-            fileSize: first.fileSize,
-            mimeType: first.mimeType,
-            classId: targetClassId,
-            category: _selectedCategory,
-            semester: targetSemester,
-            studentId: targetStudentId,
-            studentName: targetStudentName,
-            studentCode: targetStudentCode,
-            groupId: targetGroupId,
-            groupName: targetGroupName,
-            groupClassName: targetGroupClassName,
-            students: targetStudents,
-          );
-        } else {
-          final filesToInsert = <({
-            String title,
-            String fileUrl,
-            String? fileName,
-            int? fileSize,
-            String? mimeType,
-          })>[];
-
-          for (int i = 0; i < _uploadedFiles.length; i++) {
-            final f = _uploadedFiles[i];
-            final docTitle = _uploadedFiles.length > 1
-                ? '$baseTitle (${i + 1}/${_uploadedFiles.length})'
-                : baseTitle;
-
-            filesToInsert.add((
-              title: docTitle,
-              fileUrl: f.fileUrl,
-              fileName: f.fileName,
-              fileSize: f.fileSize,
-              mimeType: f.mimeType,
-            ));
-          }
-
-          await notifier.createMultiple(
-            files: filesToInsert,
-            description: description,
-            classId: targetClassId,
-            category: _selectedCategory,
-            semester: targetSemester,
-            studentId: targetStudentId,
-            studentName: targetStudentName,
-            studentCode: targetStudentCode,
-            groupId: targetGroupId,
-            groupName: targetGroupName,
-            groupClassName: targetGroupClassName,
-            students: targetStudents,
-          );
-        }
+        await notifier.create(
+          title: baseTitle,
+          description: description,
+          fileUrl: first.fileUrl,
+          fileName: first.fileName,
+          fileSize: first.fileSize,
+          mimeType: first.mimeType,
+          classId: targetClassId,
+          category: _selectedCategory,
+          semester: targetSemester,
+          studentId: targetStudentId,
+          studentName: targetStudentName,
+          studentCode: targetStudentCode,
+          groupId: targetGroupId,
+          groupName: targetGroupName,
+          groupClassName: targetGroupClassName,
+          students: targetStudents,
+          attachments: attachmentItems,
+        );
       }
 
       if (mounted) {

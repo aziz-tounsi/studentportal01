@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../core/router/app_router.dart';
 import '../../providers/suggestions_provider.dart';
 import '../../widgets/ios_loader.dart';
@@ -467,30 +468,34 @@ class _WriteSuggestionScreenState extends ConsumerState<WriteSuggestionScreen> {
                                   ),
                                 ],
                               ),
-                              child: TextField(
+                              child: DynamicBidiDirectionBuilder(
                                 controller: _contentController,
-                                maxLines: 6,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF1F2937),
-                                  height: 1.5,
-                                ),
-                                decoration: InputDecoration(
-                                  filled: true,
-                                  fillColor: Colors.transparent,
-                                  hintText: l10n.describeSuggestionHint,
-                                  hintStyle: const TextStyle(
-                                    color: Color(0xFF9CA3AF),
+                                builder: (context, inputDirection) => TextField(
+                                  controller: _contentController,
+                                  textDirection: inputDirection,
+                                  maxLines: 6,
+                                  style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF1F2937),
+                                    height: 1.5,
                                   ),
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  errorBorder: InputBorder.none,
-                                  focusedErrorBorder: InputBorder.none,
-                                  contentPadding: const EdgeInsets.all(20),
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: Colors.transparent,
+                                    hintText: l10n.describeSuggestionHint,
+                                    hintStyle: const TextStyle(
+                                      color: Color(0xFF9CA3AF),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    errorBorder: InputBorder.none,
+                                    focusedErrorBorder: InputBorder.none,
+                                    contentPadding: const EdgeInsets.all(20),
+                                  ),
                                 ),
                               ),
                             ),

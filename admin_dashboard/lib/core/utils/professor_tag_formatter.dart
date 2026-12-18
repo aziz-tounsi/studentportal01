@@ -193,22 +193,126 @@ String shortenProfessorNiveauLabel(String raw, {String? code}) {
   return shortenProfessorSubjectLabel(clean, code: code, maxLength: 10);
 }
 
-/// Returns a concise class label without losing distinguishing suffix (e.g. `1AP-A`).
-String shortenProfessorClassLabel(String className, {int maxLength = 14}) {
-  final clean = className.trim();
-  if (clean.isEmpty || clean.length <= maxLength) return clean;
-
-  final parts = clean.split(RegExp(r'\s*-\s*'));
-  if (parts.length >= 2) {
-    final suffix = parts.sublist(1).join('-').trim();
-    final prefixLimit = (maxLength - suffix.length - 1).clamp(4, maxLength);
-    final shortPrefix = shortenProfessorSubjectLabel(
-      parts.first,
-      maxLength: prefixLimit,
-    );
-    final candidate = '$shortPrefix-$suffix';
-    if (candidate.length <= maxLength) return candidate;
+/// Derives a crisp, consistent class shortcut from a class name (e.g. `4eme-Lynne` -> `4-LYN`).
+String deriveClassShortcut(
+  String className, {
+  String? niveauCode,
+  int maxLength = 10,
+}) {
+  var clean = className.trim();
+  if (clean.isEmpty) {
+    final code = niveauCode?.trim() ?? '';
+    return code.isNotEmpty ? code.toUpperCase() : 'CLS';
   }
 
-  return shortenProfessorSubjectLabel(clean, maxLength: maxLength);
+  final norm = clean
+      .toUpperCase()
+      .replaceAll(RegExp(r'[ÉÈÊË]'), 'E')
+      .replaceAll(RegExp(r'[ÀÂÄ]'), 'A')
+      .replaceAll(RegExp(r'[ÔÖ]'), 'O')
+      .replaceAll(RegExp(r'[ÙÛÜ]'), 'U')
+      .replaceAll(RegExp(r'[ÎÏ]'), 'I')
+      .replaceAll('Ç', 'C');
+
+  final hasVerboseWord = RegExp(
+    r'(ERE|EME|ANNEE|PRIMAIRE|BASE|COLLEGE|LYCEE|GROUPE|CLASSE)',
+  ).hasMatch(norm);
+  if (norm.length <= 8 && !hasVerboseWord && !norm.contains(' ')) {
+    return norm;
+  }
+
+  final tokens = norm.split(RegExp(r'[\s\-_/]+'));
+  String gradePart = '';
+  final restParts = <String>[];
+  const stopWords = {
+    'ANNEE',
+    'DE',
+    'DU',
+    'DES',
+    'LA',
+    'LE',
+    'LES',
+    'EN',
+    'ET',
+    'CLASSE',
+    'GROUPE',
+    'GRP',
+    'SECTION',
+  };
+
+  for (final rawTok in tokens) {
+    final w = rawTok.trim();
+    if (w.isEmpty || stopWords.contains(w)) continue;
+
+    if (gradePart.isEmpty && RegExp(r'^[0-9]+(ERE|EME|ER|E)?$').hasMatch(w)) {
+      gradePart = w.replaceAll(RegExp(r'[^0-9]'), '');
+      continue;
+    }
+
+    if (w == 'PRIMAIRE' || w == 'PRIM') {
+      if (RegExp(r'^[0-9]+$').hasMatch(gradePart)) {
+        gradePart = '${gradePart}P';
+      } else {
+        restParts.add('P');
+      }
+      continue;
+    }
+    if (w == 'BASE') {
+      if (RegExp(r'^[0-9]+$').hasMatch(gradePart)) {
+        gradePart = '${gradePart}B';
+      } else {
+        restParts.add('B');
+      }
+      continue;
+    }
+    if (w == 'COLLEGE' || w == 'COL') {
+      if (RegExp(r'^[0-9]+$').hasMatch(gradePart)) {
+        gradePart = '${gradePart}C';
+      } else {
+        restParts.add('C');
+      }
+      continue;
+    }
+    if (w == 'LYCEE' || w == 'SECONDAIRE' || w == 'SEC') {
+      if (RegExp(r'^[0-9]+$').hasMatch(gradePart)) {
+        gradePart = '${gradePart}S';
+      } else {
+        restParts.add('S');
+      }
+      continue;
+    }
+
+    restParts.add(w.length <= 3 ? w : w.substring(0, 3));
+  }
+
+  String result;
+  if (gradePart.isNotEmpty && restParts.isNotEmpty) {
+    result = '$gradePart-${restParts.join('-')}';
+  } else if (gradePart.isNotEmpty) {
+    final nCode = niveauCode?.trim() ?? '';
+    result = (nCode.isNotEmpty && gradePart.length == 1)
+        ? nCode.toUpperCase()
+        : gradePart;
+  } else if (restParts.isNotEmpty) {
+    result = restParts.join('-');
+  } else {
+    final alnum = norm.replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    result = alnum.length <= 6 ? alnum : alnum.substring(0, 6);
+  }
+
+  if (result.length > maxLength) {
+    result = result.substring(0, maxLength);
+  }
+  return result.isNotEmpty ? result : 'CLS';
+}
+
+/// Returns a concise class label, preferring persisted `classes.short_name`.
+String shortenProfessorClassLabel(
+  String className, {
+  String? shortName,
+  int maxLength = 14,
+}) {
+  final saved = shortName?.trim() ?? '';
+  if (saved.isNotEmpty) return saved;
+  return deriveClassShortcut(className, maxLength: maxLength);
 }

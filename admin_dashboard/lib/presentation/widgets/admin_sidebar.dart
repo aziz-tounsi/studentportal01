@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/services/school_branding_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/password_reset_badge_provider.dart';
+import '../providers/suggestions_badge_provider.dart';
 import 'logout_confirmation_dialog.dart';
 import 'school_logo_preview.dart';
 
@@ -38,6 +39,10 @@ class AdminSidebar extends ConsumerWidget {
     final pendingCountAsync = ref.watch(pendingPasswordResetCountProvider);
     final liveOverrideCount = ref.watch(livePendingResetCountProvider);
     final pendingCount = liveOverrideCount ?? pendingCountAsync.value ?? 0;
+    final suggestionsCountAsync = ref.watch(pendingSuggestionsCountProvider);
+    final liveSuggestionsOverride = ref.watch(livePendingSuggestionsCountProvider);
+    final suggestionsBadgeCount =
+        liveSuggestionsOverride ?? suggestionsCountAsync.value ?? 0;
     final schoolBranding = ref.watch(currentSchoolBrandingProvider).value;
     final schoolLogoUrl = schoolBranding?['logo_url'] as String?;
     final schoolName = (schoolBranding?['name'] as String?)?.trim();
@@ -263,6 +268,7 @@ class AdminSidebar extends ConsumerWidget {
                         label: 'Suggestions',
                         route: '/suggestions',
                         currentRoute: currentRoute,
+                        badgeCount: suggestionsBadgeCount,
                       ),
                       const SizedBox(height: 16),
                       _SectionTitle(title: 'INFRASTRUCTURE'),

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/arabic_typography.dart';
 import '../../../data/models/course_model.dart';
 import '../../providers/course_provider.dart';
 import '../../widgets/ios_loader.dart';
@@ -215,7 +216,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                         ),
                         const SizedBox(width: AppSizes.paddingS),
                         Text(
-                          'Publié le ${dateFormat.format(course.publishedAt)}',
+                          'Publié le ${ArabicTypography.toLatinDigits(dateFormat.format(course.publishedAt))}',
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: AppColors.textLight,

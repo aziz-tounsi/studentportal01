@@ -17,6 +17,7 @@ import '../../providers/nav_bar_provider.dart';
 import '../../widgets/notifications_screen_skeleton.dart';
 import '../../widgets/ios_photo_gallery_viewer.dart';
 import '../../../core/utils/file_download_helper.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../data/services/student_seen_service.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -327,34 +328,38 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Center(
-                                  child: TextField(
+                                  child: DynamicBidiDirectionBuilder(
                                     controller: _searchController,
-                                    focusNode: _searchFocusNode,
-                                    cursorColor: Colors.grey[800],
-                                    textAlignVertical: TextAlignVertical.center,
-                                    onChanged: (value) =>
-                                        setState(() => _searchQuery = value),
-                                    style: ArabicTypography.bodyStyle(
-                                      context,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.grey[900],
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: AppLocalizations.of(context).search,
-                                      hintStyle: ArabicTypography.bodyStyle(
+                                    builder: (context, inputDirection) => TextField(
+                                      controller: _searchController,
+                                      focusNode: _searchFocusNode,
+                                      textDirection: inputDirection,
+                                      cursorColor: Colors.grey[800],
+                                      textAlignVertical: TextAlignVertical.center,
+                                      onChanged: (value) =>
+                                          setState(() => _searchQuery = value),
+                                      style: ArabicTypography.bodyStyle(
                                         context,
-                                        color: Colors.grey[500],
                                         fontSize: 16,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey[900],
                                       ),
-                                      filled: false,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      isDense: true,
-                                      isCollapsed: true,
-                                      contentPadding: EdgeInsets.zero,
+                                      decoration: InputDecoration(
+                                        hintText: AppLocalizations.of(context).search,
+                                        hintStyle: ArabicTypography.bodyStyle(
+                                          context,
+                                          color: Colors.grey[500],
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        filled: false,
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
+                                        isDense: true,
+                                        isCollapsed: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -565,30 +570,33 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Center(
-                    child: TextField(
+                    child: DynamicBidiDirectionBuilder(
                       controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      cursorColor: Colors.grey[800],
-                      textAlignVertical: TextAlignVertical.center,
-                      onChanged: (value) => setState(() => _searchQuery = value),
-                      style: ArabicTypography.bodyStyle(
-                        context,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.grey[900],
-                      ),
-                      decoration: InputDecoration(
-                        hintText: AppLocalizations.of(context).search,
-                        hintStyle: ArabicTypography.bodyStyle(
+                      builder: (context, inputDirection) => TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        textDirection: inputDirection,
+                        cursorColor: Colors.grey[800],
+                        textAlignVertical: TextAlignVertical.center,
+                        onChanged: (value) => setState(() => _searchQuery = value),
+                        style: ArabicTypography.bodyStyle(
                           context,
-                          color: Colors.grey[500],
                           fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.grey[900],
                         ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
+                        decoration: InputDecoration(
+                          hintText: AppLocalizations.of(context).search,
+                          hintStyle: ArabicTypography.bodyStyle(
+                            context,
+                            color: Colors.grey[500],
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                         isDense: true,
                         isCollapsed: true,
                         contentPadding: EdgeInsets.zero,
@@ -596,6 +604,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                     ),
                   ),
                 ),
+              ),
                 if (_searchQuery.isNotEmpty)
                   GestureDetector(
                     onTap: () {

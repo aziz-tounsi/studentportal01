@@ -217,6 +217,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       if (acc.studentCode != null && acc.studentCode!.isNotEmpty)
                                         acc.studentCode!,
                                     ].join(' • '),
+                                    textDirection: TextDirection.ltr,
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey.shade600,
@@ -426,7 +427,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       );
 
       try {
-        final updatedEmail = await ref
+        await ref
             .read(authProvider.notifier)
             .completeApprovedPasswordReset(
               requestId: requestId,
@@ -436,11 +437,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         if (mounted) {
           setState(() {
             _hasPendingReset = false;
-            if (updatedEmail != null && updatedEmail.isNotEmpty) {
-              _emailController.text = updatedEmail;
-            } else if (email.isNotEmpty) {
-              _emailController.text = email;
-            }
+            _emailController.clear();
             _passwordController.clear();
           });
           _resetStatusTimer?.cancel();
@@ -739,6 +736,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     TextFormField(
                                       controller: _emailController,
                                       focusNode: _emailFocusNode,
+                                      textDirection: TextDirection.ltr,
                                       keyboardType: TextInputType.text,
                                       textInputAction: TextInputAction.next,
                                       scrollPadding: const EdgeInsets.only(bottom: 120, top: 40),
@@ -832,6 +830,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     ),
                                     TextFormField(
                                       controller: _passwordController,
+                                      textDirection: TextDirection.ltr,
                                       inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
                                       focusNode: _passwordFocusNode,
                                       obscureText: _obscurePassword,
@@ -1238,44 +1237,11 @@ class _SetNewPasswordDialogState extends State<_SetNewPasswordDialog> {
                 l10n.translate('reset_approved_desc'),
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 13.5),
               ),
-              if (widget.email.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.alternate_email_rounded,
-                        size: 16,
-                        color: Color(0xFF64748B),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          widget.email,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: 16),
               TextField(
                 controller: _newPasswordCtrl,
                 obscureText: _obscureNew,
+                textDirection: TextDirection.ltr,
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
@@ -1325,6 +1291,7 @@ class _SetNewPasswordDialogState extends State<_SetNewPasswordDialog> {
               TextField(
                 controller: _confirmPasswordCtrl,
                 obscureText: _obscureConfirm,
+                textDirection: TextDirection.ltr,
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
@@ -1571,6 +1538,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                 TextField(
                   controller: _emailController,
                   enabled: !_isSubmitting,
+                  textDirection: TextDirection.ltr,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _handleSubmit(),

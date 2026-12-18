@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../data/services/offline_cache_service.dart';
 import '../../../data/services/core_data_service.dart';
@@ -812,32 +813,36 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Center(
-                                  child: TextField(
+                                  child: DynamicBidiDirectionBuilder(
                                     controller: _searchController,
-                                    focusNode: _searchFocusNode,
-                                    cursorColor: Colors.grey[800],
-                                    textAlignVertical: TextAlignVertical.center,
-                                    style: ArabicTypography.bodyStyle(
-                                      context,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.grey[900],
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: l10n.search,
-                                      hintStyle: ArabicTypography.bodyStyle(
+                                    builder: (context, inputDirection) => TextField(
+                                      controller: _searchController,
+                                      focusNode: _searchFocusNode,
+                                      textDirection: inputDirection,
+                                      cursorColor: Colors.grey[800],
+                                      textAlignVertical: TextAlignVertical.center,
+                                      style: ArabicTypography.bodyStyle(
                                         context,
-                                        color: Colors.grey[500],
                                         fontSize: 16,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey[900],
                                       ),
-                                      filled: false,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      isDense: true,
-                                      isCollapsed: true,
-                                      contentPadding: EdgeInsets.zero,
+                                      decoration: InputDecoration(
+                                        hintText: l10n.search,
+                                        hintStyle: ArabicTypography.bodyStyle(
+                                          context,
+                                          color: Colors.grey[500],
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        filled: false,
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
+                                        isDense: true,
+                                        isCollapsed: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
                                     ),
                                   ),
                                 ),

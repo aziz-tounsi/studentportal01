@@ -149,9 +149,9 @@ class StudentResultsRepository {
     final schoolId = OfflineCacheService.instance.activeSchoolId ?? '';
     if (userId.isEmpty || enrollmentId.isEmpty) return [];
 
-    final cacheKey = 'cached_grades_${userId}_${schoolId}_${enrollmentId}_$semesterId';
+    final cacheKey = 'cached_grades_v2_${userId}_${schoolId}_${enrollmentId}_$semesterId';
     final semCacheKey = semesterNumber != null
-        ? 'cached_grades_sem_${userId}_${enrollmentId}_$semesterNumber'
+        ? 'cached_grades_v2_sem_${userId}_${enrollmentId}_$semesterNumber'
         : null;
 
     List<SubjectGradesSummary>? getCachedGrades() {
@@ -222,6 +222,44 @@ class StudentResultsRepository {
 
     final examTypeLookup = await _loadExamTypeLookup(resolvedSchoolId);
 
+    // Load active curriculum exam_types per subject so newly configured subjects
+    // always show their exam types even if grade_components weren't populated yet.
+    final Map<String, List<String>> curriculumExamCodesBySubjectId = {};
+    if (resolvedSchoolId.isNotEmpty && gradeLevelId != null) {
+      try {
+        final curRows = await _client
+            .from('curriculum')
+            .select('subject_id, section_id, exam_types')
+            .eq('school_id', resolvedSchoolId)
+            .eq('niveau_id', gradeLevelId)
+            .eq('is_active', true)
+            .timeout(const Duration(seconds: 4));
+        for (final row in (curRows as List)) {
+          final rowSection = row['section_id']?.toString();
+          if (rowSection != null &&
+              rowSection.isNotEmpty &&
+              sectionId != null &&
+              rowSection != sectionId.toString()) {
+            continue;
+          }
+          final sid = row['subject_id']?.toString();
+          if (sid == null || sid.isEmpty) continue;
+          final rawCodes = row['exam_types'];
+          if (rawCodes is List && rawCodes.isNotEmpty) {
+            final codes = rawCodes
+                .map((e) => e.toString().trim())
+                .where((s) => s.isNotEmpty)
+                .toList();
+            if (codes.isNotEmpty &&
+                (rowSection == sectionId?.toString() ||
+                    !curriculumExamCodesBySubjectId.containsKey(sid))) {
+              curriculumExamCodesBySubjectId[sid] = codes;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     // 2. Get all grades for this enrollment first so we know which offerings have grades
     final grades = await _client
         .from('grades')
@@ -258,6 +296,9 @@ class StudentResultsRepository {
           grade_components (
             id,
             name,
+            display_name,
+            exam_type_id,
+            exam_type_code,
             name_ar,
             name_en,
             weight_percent
@@ -339,6 +380,7 @@ class StudentResultsRepository {
       final subject = offering['subjects'] as Map<String, dynamic>;
       final components = (offering['grade_components'] as List?) ?? [];
       final coefficient = (offering['coefficient'] as num?)?.toDouble() ?? 1.0;
+      final subjectId = offering['subject_id'] as String?;
 
       // Build component grades
       final List<ComponentGrade> componentGrades = [];
@@ -357,8 +399,28 @@ class StudentResultsRepository {
         final gradeValue = (grade['grade_value'] as num?)?.toDouble();
         final weightPercent = (comp['weight_percent'] as num?)?.toDouble() ?? 0;
         final status = grade['status']?.toString() ?? 'ND';
-        final rawCompName = comp['name']?.toString() ?? '';
-        final matchedExam = _matchExamTypeEntry(rawCompName, examTypeLookup);
+        final rawExamTypeId = comp['exam_type_id']?.toString().trim() ?? '';
+        final rawExamCode = comp['exam_type_code']?.toString().trim() ?? '';
+        final rawDisplayName = comp['display_name']?.toString().trim() ?? '';
+        final rawCompName = comp['name']?.toString().trim() ?? '';
+
+        final matchedExam = (rawExamTypeId.isNotEmpty
+                ? examTypeLookup[rawExamTypeId]
+                : null) ??
+            (rawExamCode.isNotEmpty
+                ? _matchExamTypeEntry(rawExamCode, examTypeLookup)
+                : null) ??
+            (rawDisplayName.isNotEmpty
+                ? _matchExamTypeEntry(rawDisplayName, examTypeLookup)
+                : null) ??
+            _matchExamTypeEntry(rawCompName, examTypeLookup);
+
+        final resolvedCompName = rawDisplayName.isNotEmpty
+            ? rawDisplayName
+            : ((matchedExam?['name']?.trim().isNotEmpty == true)
+                ? matchedExam!['name']!.trim()
+                : (rawCompName.isNotEmpty ? rawCompName : rawExamCode));
+
         final compNameAr = (comp['name_ar'] as String?)?.trim().isNotEmpty == true
             ? (comp['name_ar'] as String).trim()
             : matchedExam?['name_ar'];
@@ -369,7 +431,7 @@ class StudentResultsRepository {
         componentGrades.add(
           ComponentGrade(
             componentId: comp['id'],
-            componentName: rawCompName,
+            componentName: resolvedCompName,
             componentNameAr: compNameAr,
             componentNameEn: compNameEn,
             weightPercent: weightPercent,
@@ -383,6 +445,32 @@ class StudentResultsRepository {
           totalWeight += weightPercent;
         } else {
           allGraded = false;
+        }
+      }
+
+      // Fallback to active curriculum exam_types if offering has no grade_components yet
+      if (componentGrades.isEmpty && subjectId != null) {
+        final fallbackCodes = curriculumExamCodesBySubjectId[subjectId];
+        if (fallbackCodes != null && fallbackCodes.isNotEmpty) {
+          final equalWeight = 100.0 / fallbackCodes.length;
+          allGraded = false;
+          for (final code in fallbackCodes) {
+            final matchedExam = _matchExamTypeEntry(code, examTypeLookup);
+            final displayName = (matchedExam?['name']?.trim().isNotEmpty == true)
+                ? matchedExam!['name']!.trim()
+                : code;
+            componentGrades.add(
+              ComponentGrade(
+                componentId: '${offering['id']}_cur_$code',
+                componentName: displayName,
+                componentNameAr: matchedExam?['name_ar'],
+                componentNameEn: matchedExam?['name_en'],
+                weightPercent: equalWeight,
+                grade: null,
+                status: 'ND',
+              ),
+            );
+          }
         }
       }
 
@@ -403,7 +491,6 @@ class StudentResultsRepository {
           })
           .join(' | ');
 
-      final subjectId = offering['subject_id'] as String?;
       final teacher = subjectId != null ? teacherMap[subjectId] : null;
 
       summaries.add(
@@ -626,21 +713,26 @@ class StudentResultsRepository {
     try {
       final rows = await _client
           .from('exam_types')
-          .select('code, name, name_ar, name_en')
+          .select('id, code, name, name_ar, name_en')
           .eq('school_id', trimmedSchoolId)
-          .eq('is_active', true)
           .timeout(const Duration(seconds: 4));
 
       final map = <String, Map<String, String?>>{};
       for (final r in (rows as List)) {
+        final id = r['id']?.toString().trim() ?? '';
         final code = r['code']?.toString().trim().toUpperCase() ?? '';
-        final name = r['name']?.toString().trim().toUpperCase() ?? '';
+        final rawName = r['name']?.toString().trim();
+        final nameKey = rawName?.toUpperCase() ?? '';
         final entry = <String, String?>{
+          'id': id,
+          'code': code,
+          'name': rawName,
           'name_ar': r['name_ar'] as String?,
           'name_en': r['name_en'] as String?,
         };
+        if (id.isNotEmpty) map.putIfAbsent(id, () => entry);
         if (code.isNotEmpty) map.putIfAbsent(code, () => entry);
-        if (name.isNotEmpty) map.putIfAbsent(name, () => entry);
+        if (nameKey.isNotEmpty) map.putIfAbsent(nameKey, () => entry);
       }
       return map;
     } catch (_) {

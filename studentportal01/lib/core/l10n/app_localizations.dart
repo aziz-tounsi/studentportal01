@@ -883,13 +883,13 @@ class AppLocalizations {
       // Documents Extended
       'certificates': 'Attestations',
       'transcripts': 'Relevés de notes',
-      'id_cards': 'Cartes d\'étudiant',
+      'id_cards': 'Cartes d\'élève',
       'other_docs': 'Autres documents',
       'no_documents': 'Aucun document disponible',
       'downloading': 'Téléchargement',
 
       // Group Extended
-      'search_students': 'Rechercher des étudiants...',
+      'search_students': 'Rechercher des élèves...',
 
       // Profile
       'personal_info': 'Informations Personnelles',
@@ -899,12 +899,12 @@ class AppLocalizations {
       'birth_date': 'Date de Naissance',
       'group_name': 'Groupe',
       'academic_year': 'Année Académique',
-      'student_id': 'Numéro Étudiant',
+      'student_id': 'Numéro Élève',
 
       // Profile Extended
       'date_of_birth': 'Date de Naissance',
       'address': 'Adresse',
-      'student_code': 'Code Étudiant',
+      'student_code': 'Code Élève',
       'current_class': 'Classe Actuelle',
 
       // Documents Extended FR
@@ -921,7 +921,7 @@ class AppLocalizations {
       'doc_type_attestation': 'Attestation de scolarité',
       'doc_type_releve_notes': 'Relevé de notes',
       'doc_type_certificat': 'Certificat d\'inscription',
-      'doc_type_carte_etudiant': 'Carte d\'étudiant',
+      'doc_type_carte_etudiant': 'Carte d\'élève',
       'doc_type_exams': 'Examens & Évaluations',
       'doc_type_planning': 'Emploi du temps & Planning',
       'doc_type_courses': 'Supports de cours & Syllabus',
@@ -1007,7 +1007,7 @@ class AppLocalizations {
       'enrollment_status': 'Statut de scolarité',
       'enrolled_and_active': 'Inscrit & Actif',
       'personal_info_title': 'Informations Personnelles',
-      'student_code_copied': 'Code étudiant copié !',
+      'student_code_copied': 'Code élève copié !',
       'email_copied': 'Email copié dans le presse-papiers !',
       'phone_copied': 'Numéro de téléphone copié dans le presse-papiers !',
       'settings_subtitle': 'Préférences et personnalisation',
@@ -1059,7 +1059,7 @@ class AppLocalizations {
       'terms_of_use': 'Conditions d\'utilisation',
       'terms_of_use_subtitle': 'Règles d\'accès et d\'utilisation',
       'developed_with_love': 'Application développée avec ❤️',
-      'student_card_title': "CARTE\nD'ÉTUDIANT",
+      'student_card_title': "CARTE\nD'ÉLÈVE",
       'card_name': 'Nom',
       'card_class': 'Cl',
       'card_dob': 'D.D.N',
@@ -1229,7 +1229,7 @@ class AppLocalizations {
       'password_reset_sending': 'Envoi de la demande...',
       'rejection_reason_label': 'Motif',
       'access_denied': 'Accès Refusé',
-      'access_denied_student_only': 'Cette application est réservée aux étudiants uniquement.',
+      'access_denied_student_only': 'Cette application est réservée aux élèves uniquement.',
       'access_denied_admin_dashboard': 'Si vous êtes administrateur, veuillez utiliser le tableau de bord admin.',
       'not_assigned': 'Non assigné',
       'file_label': 'Fichier',
@@ -1259,7 +1259,7 @@ class AppLocalizations {
       'photo_upload_error': 'Échec de l\'envoi de la photo. Veuillez réessayer',
       'adjust_photo': 'Ajuster la photo',
       'crop_photo_hint': 'Pincez et glissez pour cadrer',
-      'crop_card_shape': 'Carte Étudiant',
+      'crop_card_shape': 'Carte Élève',
       'crop_avatar_shape': 'Cercle Profil',
       'crop_rotate': 'Pivoter',
       'crop_reset': 'Réinitialiser',
@@ -1308,7 +1308,7 @@ class AppLocalizations {
 
       // AI Chat
       'ai_assistant_name': 'Timo',
-      'ai_assistant_role': 'Assistant Étudiant',
+      'ai_assistant_role': 'Assistant Élève',
       'ai_thinking': 'Réfléchit...',
       'ai_welcome_message': 'Bonjour, comment puis-je vous aider aujourd\'hui ?',
       'ask_ai_question_hint': 'Posez votre question...',
@@ -1361,7 +1361,7 @@ class AppLocalizations {
       'suggestions': 'الاقتراحات',
       'absences': 'الغيابات',
       'resultats': 'النتائج',
-      'emploi': 'الجدول الزمني',
+      'emploi': 'جدول التوقيت',
       'mon_groupe': 'مجموعتي',
       'mon_solde': 'رصيدي',
       'documents': 'الوثائق',
@@ -1522,13 +1522,13 @@ class AppLocalizations {
       // Documents Extended
       'certificates': 'الشهادات',
       'transcripts': 'كشوف الدرجات',
-      'id_cards': 'بطاقات الطالب',
+      'id_cards': 'بطاقات التلميذ',
       'other_docs': 'مستندات أخرى',
       'no_documents': 'لا توجد مستندات متاحة',
       'downloading': 'جاري التحميل',
 
       // Group Extended
-      'search_students': 'البحث عن طلاب...',
+      'search_students': 'البحث عن تلاميذ...',
 
       // Profile
       'personal_info': 'المعلومات الشخصية',
@@ -1538,12 +1538,12 @@ class AppLocalizations {
       'birth_date': 'تاريخ الميلاد',
       'group_name': 'المجموعة',
       'academic_year': 'السنة الدراسية',
-      'student_id': 'رقم الطالب',
+      'student_id': 'رقم التلميذ',
 
       // Profile Extended
       'date_of_birth': 'تاريخ الميلاد',
       'address': 'العنوان',
-      'student_code': 'رمز الطالب',
+      'student_code': 'رمز التلميذ',
       'current_class': 'الصف الحالي',
 
       // Documents Extended AR
@@ -1560,7 +1560,7 @@ class AppLocalizations {
       'doc_type_attestation': 'شهادة مدرسية',
       'doc_type_releve_notes': 'كشف الأعداد',
       'doc_type_certificat': 'شهادة ترسيم',
-      'doc_type_carte_etudiant': 'بطاقة طالب',
+      'doc_type_carte_etudiant': 'بطاقة تلميذ',
       'doc_type_exams': 'امتحانات وتقييمات',
       'doc_type_planning': 'جدول الأوقات والتخطيط',
       'doc_type_courses': 'دروس ومناهج تعليمية',
@@ -1647,7 +1647,7 @@ class AppLocalizations {
       'enrollment_status': 'حالة التسجيل',
       'enrolled_and_active': 'مسجل ونشط',
       'personal_info_title': 'المعلومات الشخصية',
-      'student_code_copied': 'تم نسخ رمز الطالب!',
+      'student_code_copied': 'تم نسخ رمز التلميذ!',
       'email_copied': 'تم نسخ البريد الإلكتروني!',
       'phone_copied': 'تم نسخ رقم الهاتف!',
       'settings_subtitle': 'التفضيلات والتخصيص',
@@ -1699,7 +1699,7 @@ class AppLocalizations {
       'terms_of_use': 'شروط الاستخدام',
       'terms_of_use_subtitle': 'شروط الدخول والاستخدام',
       'developed_with_love': 'تطبيق طُوِّر بـ ❤️',
-      'student_card_title': 'بطاقة الطالب',
+      'student_card_title': 'بطاقة التلميذ',
       'card_name': 'الاسم',
       'card_class': 'القسم',
       'card_dob': 'ت.الولادة',
@@ -1838,7 +1838,7 @@ class AppLocalizations {
       'email_required': 'الرجاء إدخال البريد الإلكتروني',
       'email_invalid': 'بريد إلكتروني غير صالح',
       'login_identifier_label': 'البريد الإلكتروني أو رقم الهاتف',
-      'login_identifier_hint': 'example@email.com أو 25 123 456',
+      'login_identifier_hint': 'example@email.com أو \u200E25 123 456\u200E',
       'login_identifier_required': 'الرجاء إدخال البريد الإلكتروني أو رقم الهاتف',
       'login_identifier_invalid': 'البريد الإلكتروني أو رقم الهاتف غير صالح',
       'choose_student_profile': 'اختر حساب التلميذ',
@@ -1855,7 +1855,7 @@ class AppLocalizations {
       'btn_send_request': 'إرسال الطلب',
       'password_min_8': 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل',
       'forgot_password_email_or_code': 'أدخل بريدك الإلكتروني أو رقم هاتفك',
-      'forgot_password_identifier_hint': 'example@email.com أو 25 123 456',
+      'forgot_password_identifier_hint': 'example@email.com أو \u200E25 123 456\u200E',
       'reset_account_not_found': 'البريد الإلكتروني أو الرقم غير صحيح: لم يتم العثور على حساب في المؤسسة',
       'reset_ambiguous_phone': 'عدة تلاميذ مسجلون بهذا الرقم. يرجى إدخال البريد الإلكتروني.',
       'reset_approved_title': 'تمت الموافقة على الطلب!',
@@ -1869,7 +1869,7 @@ class AppLocalizations {
       'password_reset_sending': 'جاري إرسال الطلب...',
       'rejection_reason_label': 'السبب',
       'access_denied': 'تم رفض الوصول',
-      'access_denied_student_only': 'هذا التطبيق مخصص للطلاب فقط.',
+      'access_denied_student_only': 'هذا التطبيق مخصص للتلاميذ فقط.',
       'access_denied_admin_dashboard': 'إذا كنت مسؤولاً، يرجى استخدام لوحة تحكم المسؤول.',
       'not_assigned': 'غير محدد',
       'file_label': 'الملف',
@@ -1899,7 +1899,7 @@ class AppLocalizations {
       'photo_upload_error': 'فشل تحميل الصورة الشخصية. يرجى المحاولة مرة أخرى',
       'adjust_photo': 'تعديل وتوسيط الصورة',
       'crop_photo_hint': 'اسحب وقرّب للتوسيط',
-      'crop_card_shape': 'بطاقة الطالب',
+      'crop_card_shape': 'بطاقة التلميذ',
       'crop_avatar_shape': 'صورة الحساب',
       'crop_rotate': 'تدوير',
       'crop_reset': 'إعادة ضبط',

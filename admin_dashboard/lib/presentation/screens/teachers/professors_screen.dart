@@ -92,17 +92,17 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
             .select(
               'teacher_id, subject_id, niveau_id, class_id, '
               'subjects(name, code), '
-              'classes(name, niveaux(code, name)), '
+              'classes(name, short_name, niveaux(code, name)), '
               'niveaux(code, name)',
             )
             .eq('school_id', schoolId)
             .inFilter('teacher_id', teacherIds)
             .eq('is_active', true);
 
-        // Group subjects (with codes), classes, and niveaux by teacher_id
+        // Group subjects (with codes), classes (with shortcuts), and niveaux by teacher_id
         final Map<String, Set<String>> teacherSubjects = {};
         final Map<String, Map<String, String>> teacherSubjectCodes = {};
-        final Map<String, Set<String>> teacherClasses = {};
+        final Map<String, Map<String, String>> teacherClasses = {};
         final Map<String, Map<String, String>> teacherNiveaux = {};
         for (final a in assignmentsResp as List) {
           final teacherId = a['teacher_id'] as String?;
@@ -111,6 +111,7 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
           final subjectCode = (subjMap?['code'] as String?)?.trim();
           final classMap = a['classes'] as Map?;
           final className = (classMap?['name'] as String?)?.trim();
+          final classShortName = (classMap?['short_name'] as String?)?.trim();
           final directNiveau = a['niveaux'] as Map?;
           final classNiveau = classMap?['niveaux'] as Map?;
           final niveauCode = ((directNiveau?['code'] as String?) ??
@@ -130,7 +131,11 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
               }
             }
             if (className != null && className.isNotEmpty) {
-              teacherClasses.putIfAbsent(teacherId, () => {}).add(className);
+              teacherClasses.putIfAbsent(teacherId, () => {})[className] =
+                  shortenProfessorClassLabel(
+                    className,
+                    shortName: classShortName,
+                  );
             }
             if (niveauKey != null && niveauKey.isNotEmpty) {
               teacherNiveaux.putIfAbsent(teacherId, () => {})[niveauKey] =
@@ -144,7 +149,9 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
         for (final prof in professors) {
           final id = prof['id'] as String;
           final subjects = (teacherSubjects[id]?.toList() ?? <String>[])..sort();
-          final classes = (teacherClasses[id]?.toList() ?? <String>[])..sort();
+          final classMap = teacherClasses[id] ?? const <String, String>{};
+          final classes = classMap.keys.toList()..sort();
+          final classShortcuts = classes.map((c) => classMap[c] ?? c).toList();
           final niveauxMap = teacherNiveaux[id] ?? const <String, String>{};
           final niveauxKeys = niveauxMap.keys.toList()
             ..sort((a, b) {
@@ -157,6 +164,7 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
           prof['all_subjects'] = subjects;
           prof['subject_codes'] = teacherSubjectCodes[id] ?? const <String, String>{};
           prof['classes'] = classes;
+          prof['class_shortcuts'] = classShortcuts;
           prof['niveaux'] = niveauxKeys;
           prof['niveau_names'] = niveauxMap;
         }
@@ -166,6 +174,7 @@ class ProfessorsNotifier extends AsyncNotifier<List<Map<String, dynamic>>> {
           prof['all_subjects'] = <String>[];
           prof['subject_codes'] = const <String, String>{};
           prof['classes'] = <String>[];
+          prof['class_shortcuts'] = <String>[];
           prof['niveaux'] = <String>[];
           prof['niveau_names'] = const <String, String>{};
         }
@@ -2299,6 +2308,11 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                     final photoUrl = prof['photo_url'] as String?;
                     final speciality = prof['speciality'] as String?;
                     final profClasses = (prof['classes'] as List?)?.cast<String>() ?? [];
+                    final profClassShortcuts =
+                        (prof['class_shortcuts'] as List?)?.cast<String>() ??
+                        profClasses
+                            .map((c) => shortenProfessorClassLabel(c))
+                            .toList();
                     final profNiveaux = (prof['niveaux'] as List?)?.cast<String>() ?? [];
                     final createdAt = prof['created_at'] != null ? DateTime.tryParse(prof['created_at']) : null;
                     final isSelected = _selectedProfIds.contains(id);
@@ -2459,14 +2473,12 @@ class _ProfessorsScreenState extends ConsumerState<ProfessorsScreen> {
                             ),
                           ),
                         ),
-                        // Classes (all assigned classes, shortened if long)
+                        // Classes (all assigned classes, using saved/derived class shortcuts)
                         DataCell(
                           SizedBox(
                             width: classesW,
                             child: _buildProfessorTagWrap(
-                              displayTags: profClasses
-                                  .map((c) => shortenProfessorClassLabel(c))
-                                  .toList(),
+                              displayTags: profClassShortcuts,
                               tooltipTags: profClasses,
                               colorBuilder: (_, __) => AppColors.textSecondary,
                               bgColorBuilder: (_) => AppColors.successSoft,

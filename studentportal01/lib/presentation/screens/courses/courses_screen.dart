@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/arabic_typography.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../data/models/course_model.dart';
 import '../../providers/course_provider.dart';
 import '../../widgets/ios_loader.dart';
@@ -73,34 +75,38 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                 ),
               ],
             ),
-            child: TextField(
+            child: DynamicBidiDirectionBuilder(
               controller: _searchController,
-              decoration: InputDecoration(
-                hintText: AppLocalizations.of(context).search,
-                prefixIcon: const Icon(Icons.search, color: AppColors.textLight),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 20),
-                        onPressed: () {
-                          _searchController.clear();
-                          filterNotifier.setSearchQuery(null);
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: AppColors.background,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppSizes.radiusL),
-                  borderSide: BorderSide.none,
+              builder: (context, inputDirection) => TextField(
+                controller: _searchController,
+                textDirection: inputDirection,
+                decoration: InputDecoration(
+                  hintText: AppLocalizations.of(context).search,
+                  prefixIcon: const Icon(Icons.search, color: AppColors.textLight),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 20),
+                          onPressed: () {
+                            _searchController.clear();
+                            filterNotifier.setSearchQuery(null);
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppColors.background,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSizes.radiusL),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSizes.paddingM,
+                    vertical: AppSizes.paddingM,
+                  ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSizes.paddingM,
-                  vertical: AppSizes.paddingM,
-                ),
+                onChanged: (value) {
+                  filterNotifier.setSearchQuery(value.isEmpty ? null : value);
+                },
               ),
-              onChanged: (value) {
-                filterNotifier.setSearchQuery(value.isEmpty ? null : value);
-              },
             ),
           ),
 
@@ -407,7 +413,9 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        dateFormat.format(course.publishedAt),
+                        ArabicTypography.toLatinDigits(
+                          dateFormat.format(course.publishedAt),
+                        ),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                               color: AppColors.textLight,
                             ),

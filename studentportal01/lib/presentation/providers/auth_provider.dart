@@ -535,7 +535,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       id: userId,
       schoolId: meta['school_id']?.toString(),
       role: 'student',
-      fullName: meta['full_name']?.toString() ?? 'Étudiant',
+      fullName: meta['full_name']?.toString() ?? 'Élève',
       email: authUser.email ?? '',
       isActive: false,
       accountStatus: 'paused_unpaid',
@@ -1700,9 +1700,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         if (user?.schoolId != null && user!.schoolId!.isNotEmpty)
           'school_id': user.schoolId,
         'email': email,
-        'full_name': user?.fullName ?? 'Étudiant',
+        'full_name': user?.fullName ?? 'Élève',
         'status': 'approved',
-        'admin_notes': 'Mot de passe modifié par l\'étudiant depuis l\'application (mis à jour dans la fiche étudiant)',
+        'admin_notes': 'Mot de passe modifié par l\'élève depuis l\'application (mis à jour dans la fiche élève)',
         'new_password_sent': true,
         'processed_at': DateTime.now().toIso8601String(),
       });

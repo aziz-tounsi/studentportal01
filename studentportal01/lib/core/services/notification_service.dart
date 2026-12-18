@@ -82,7 +82,14 @@ class LocalNotificationService {
         case 'absences':
           return '/absences$suffix';
         case 'grades':
+        case 'student_grades':
           return '/resultats';
+        case 'payments':
+        case 'payment_plans':
+          return '/mon-solde';
+        case 'timetable_slots':
+        case 'timetables':
+          return '/emploi';
         default:
           break;
       }

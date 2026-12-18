@@ -253,7 +253,7 @@ serve(async (req) => {
           "student"
         );
         const suffix = body.student_code
-          ? slugify(body.student_code, "st")
+          ? crypto.randomUUID().slice(0, 4)
           : crypto.randomUUID().slice(0, 6);
         let candidate = `${studentSlug}.${suffix}@${schoolSlug}.app`;
         // Ensure zero collision

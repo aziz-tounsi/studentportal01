@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../data/models/announcement_model.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/skeleton_network_image.dart';
@@ -290,27 +291,31 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           // Search bar
           Padding(
             padding: const EdgeInsets.all(AppSizes.paddingM),
-            child: TextField(
+            child: DynamicBidiDirectionBuilder(
               controller: _searchController,
-              onChanged: _onSearchChanged,
-              decoration: InputDecoration(
-                hintText: AppLocalizations.of(context).search,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? BouncingWrapper(
-                        shrinkScale: 0.86,
-                        hitPadding: const EdgeInsets.all(8),
-                        onTap: () {
-                          _searchController.clear();
-                          ref.read(backSwipeInterceptorProvider.notifier).state = null;
-                          setState(() => _searchQuery = '');
-                        },
-                        child: const Icon(Icons.clear),
-                      )
-                    : null,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppSizes.radiusM)),
-                filled: true,
-                fillColor: Colors.white,
+              builder: (context, inputDirection) => TextField(
+                controller: _searchController,
+                textDirection: inputDirection,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  hintText: AppLocalizations.of(context).search,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? BouncingWrapper(
+                          shrinkScale: 0.86,
+                          hitPadding: const EdgeInsets.all(8),
+                          onTap: () {
+                            _searchController.clear();
+                            ref.read(backSwipeInterceptorProvider.notifier).state = null;
+                            setState(() => _searchQuery = '');
+                          },
+                          child: const Icon(Icons.clear),
+                        )
+                      : null,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppSizes.radiusM)),
+                  filled: true,
+                  fillColor: Colors.white,
+                ),
               ),
             ),
           ),

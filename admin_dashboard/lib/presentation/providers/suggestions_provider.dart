@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/config/school_context.dart';
 import 'auth_provider.dart';
+import 'suggestions_badge_provider.dart';
 
 // =====================================================
 // ENHANCED SUGGESTION MODEL WITH FILTERS
@@ -659,6 +660,14 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
         return item;
       }).toList();
       state = AsyncData(s.copyWith(suggestions: updated));
+      final unread = updated
+          .where((item) =>
+              !item.isRead &&
+              item.status != 'replied' &&
+              item.status != 'resolved' &&
+              item.status != 'closed')
+          .length;
+      ref.read(livePendingSuggestionsCountProvider.notifier).setCount(unread);
     });
 
     try {
@@ -666,6 +675,7 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
           .from('suggestions')
           .update({'status': status})
           .eq('id', id);
+      ref.invalidate(pendingSuggestionsCountProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -682,7 +692,16 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
         }
         return item;
       }).toList();
-      state = AsyncData(s.copyWith(suggestions: updated));
+      final nextState = s.copyWith(suggestions: updated);
+      state = AsyncData(nextState);
+      final unread = updated
+          .where((item) =>
+              !item.isRead &&
+              item.status != 'replied' &&
+              item.status != 'resolved' &&
+              item.status != 'closed')
+          .length;
+      ref.read(livePendingSuggestionsCountProvider.notifier).setCount(unread);
     });
 
     try {
@@ -690,6 +709,7 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
           .from('suggestions')
           .update({'is_read': true, 'read_at': now.toIso8601String()})
           .eq('id', id);
+      ref.invalidate(pendingSuggestionsCountProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -706,6 +726,14 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
         return item;
       }).toList();
       state = AsyncData(s.copyWith(suggestions: updated));
+      final unread = updated
+          .where((item) =>
+              !item.isRead &&
+              item.status != 'replied' &&
+              item.status != 'resolved' &&
+              item.status != 'closed')
+          .length;
+      ref.read(livePendingSuggestionsCountProvider.notifier).setCount(unread);
     });
 
     try {
@@ -713,6 +741,7 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
           .from('suggestions')
           .update({'is_read': false, 'read_at': null})
           .eq('id', id);
+      ref.invalidate(pendingSuggestionsCountProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -733,6 +762,7 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
       'admin_id': user.id,
       'message': content,
     });
+    ref.invalidate(pendingSuggestionsCountProvider);
   }
 
   Future<void> deleteReply(String replyId) async {
@@ -756,10 +786,19 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
     state.whenData((s) {
       final updated = s.suggestions.where((item) => item.id != id).toList();
       state = AsyncData(s.copyWith(suggestions: updated));
+      final unread = updated
+          .where((item) =>
+              !item.isRead &&
+              item.status != 'replied' &&
+              item.status != 'resolved' &&
+              item.status != 'closed')
+          .length;
+      ref.read(livePendingSuggestionsCountProvider.notifier).setCount(unread);
     });
 
     try {
       await SupabaseConfig.client.from('suggestions').delete().eq('id', id);
+      ref.invalidate(pendingSuggestionsCountProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -772,6 +811,14 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
     state.whenData((s) {
       final updated = s.suggestions.where((item) => !idSet.contains(item.id)).toList();
       state = AsyncData(s.copyWith(suggestions: updated));
+      final unread = updated
+          .where((item) =>
+              !item.isRead &&
+              item.status != 'replied' &&
+              item.status != 'resolved' &&
+              item.status != 'closed')
+          .length;
+      ref.read(livePendingSuggestionsCountProvider.notifier).setCount(unread);
     });
 
     try {
@@ -779,6 +826,7 @@ class SuggestionsNotifier extends AsyncNotifier<SuggestionsState> {
           .from('suggestions')
           .delete()
           .inFilter('id', ids);
+      ref.invalidate(pendingSuggestionsCountProvider);
     } catch (e) {
       if (previous != null) state = AsyncData(previous);
       rethrow;

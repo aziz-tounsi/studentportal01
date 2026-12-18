@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/arabic_typography.dart';
+import '../../core/utils/bidi_text_helper.dart';
 import 'bouncing_wrapper.dart';
 
 /// Reusable animated search header component
@@ -262,42 +263,46 @@ class AnimatedSearchHeader extends StatelessWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Center(
-                                  child: TextField(
+                                  child: DynamicBidiDirectionBuilder(
                                     controller: searchController,
-                                    focusNode: searchFocusNode,
-                                    cursorColor: Colors.grey[800],
-                                    textAlignVertical: TextAlignVertical.center,
-                                    style: ArabicTypography.isArabic(context)
-                                        ? GoogleFonts.tajawal(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.grey[900],
-                                          )
-                                        : const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFF212121),
-                                          ),
-                                    decoration: InputDecoration(
-                                      hintText: AppLocalizations.of(context).search,
-                                      hintStyle: ArabicTypography.isArabic(context)
+                                    builder: (context, inputDirection) => TextField(
+                                      controller: searchController,
+                                      focusNode: searchFocusNode,
+                                      textDirection: inputDirection,
+                                      cursorColor: Colors.grey[800],
+                                      textAlignVertical: TextAlignVertical.center,
+                                      style: ArabicTypography.isArabic(context)
                                           ? GoogleFonts.tajawal(
-                                              color: Colors.grey[500],
                                               fontSize: 16,
-                                              fontWeight: FontWeight.w600,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.grey[900],
                                             )
-                                          : TextStyle(
-                                              color: Colors.grey[500],
+                                          : const TextStyle(
                                               fontSize: 16,
-                                              fontWeight: FontWeight.w600,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF212121),
                                             ),
-                                      filled: false,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      isDense: true,
-                                      isCollapsed: true,
-                                      contentPadding: EdgeInsets.zero,
+                                      decoration: InputDecoration(
+                                        hintText: AppLocalizations.of(context).search,
+                                        hintStyle: ArabicTypography.isArabic(context)
+                                            ? GoogleFonts.tajawal(
+                                                color: Colors.grey[500],
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w600,
+                                              )
+                                            : TextStyle(
+                                                color: Colors.grey[500],
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        filled: false,
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
+                                        isDense: true,
+                                        isCollapsed: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
                                     ),
                                   ),
                                 ),

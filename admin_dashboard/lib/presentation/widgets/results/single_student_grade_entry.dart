@@ -1139,23 +1139,31 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: components.map<Widget>((c) {
                                           final compMap = c as Map<String, dynamic>;
-                                          final compName = compMap['name']?.toString() ?? '';
+                                          final rawCode = (compMap['exam_type_code']?.toString() ?? '').trim();
+                                          final rawDisplay = (compMap['display_name']?.toString() ?? '').trim();
+                                          final rawName = compMap['name']?.toString() ?? '';
+                                          final label = rawCode.isNotEmpty
+                                              ? rawCode
+                                              : (rawDisplay.isNotEmpty ? rawDisplay : rawName);
                                           final weight = compMap['weight_percent'] ?? 0;
-                                          final col = _getComponentColor(compName);
+                                          final col = _getComponentColor(rawName);
                                           return Padding(
                                             padding: const EdgeInsets.only(right: 6),
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: col.withOpacity(0.08),
-                                                borderRadius: BorderRadius.circular(9999),
-                                              ),
-                                              child: Text(
-                                                '$compName ($weight%)',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: col,
+                                            child: Tooltip(
+                                              message: rawDisplay.isNotEmpty ? rawDisplay : label,
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: col.withOpacity(0.08),
+                                                  borderRadius: BorderRadius.circular(9999),
+                                                ),
+                                                child: Text(
+                                                  '$label ($weight%)',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: col,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1677,8 +1685,12 @@ class _SingleStudentGradeEntryState extends State<SingleStudentGradeEntry> {
   ) {
     final compId = component['id'] as String;
     final name = component['name'] as String? ?? 'Note';
+    final rawDisplay = (component['display_name']?.toString() ?? '').trim();
+    final rawCode = (component['exam_type_code']?.toString() ?? '').trim();
     final weight = component['weight_percent'] as num? ?? 0;
-    final displayName = _getComponentDisplayName(name);
+    final displayName = rawDisplay.isNotEmpty
+        ? rawDisplay
+        : (rawCode.isNotEmpty ? rawCode : _getComponentDisplayName(name));
     final color = _getComponentColor(name);
     final icon = _getComponentIcon(name);
 

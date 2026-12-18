@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../data/models/announcement_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/ios_loader.dart';
@@ -372,24 +373,28 @@ class _NoteInfoScreenState extends ConsumerState<NoteInfoScreen> {
           // Search bar
           Padding(
             padding: const EdgeInsets.all(AppSizes.paddingM),
-            child: TextField(
+            child: DynamicBidiDirectionBuilder(
               controller: _searchController,
-              onChanged: _onSearchChanged,
-              decoration: InputDecoration(
-                hintText: AppLocalizations.of(context).search,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppSizes.radiusM)),
-                filled: true,
-                fillColor: Colors.white,
+              builder: (context, inputDirection) => TextField(
+                controller: _searchController,
+                textDirection: inputDirection,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  hintText: AppLocalizations.of(context).search,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppSizes.radiusM)),
+                  filled: true,
+                  fillColor: Colors.white,
+                ),
               ),
             ),
           ),

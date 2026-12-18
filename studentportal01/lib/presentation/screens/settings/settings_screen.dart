@@ -156,6 +156,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TextField(
                       controller: oldPasswordCtrl,
                       obscureText: obscureOld,
+                      textDirection: TextDirection.ltr,
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),
@@ -187,6 +188,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TextField(
                       controller: newPasswordCtrl,
                       obscureText: obscureNew,
+                      textDirection: TextDirection.ltr,
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),
@@ -218,6 +220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TextField(
                       controller: confirmPasswordCtrl,
                       obscureText: obscureConfirm,
+                      textDirection: TextDirection.ltr,
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),

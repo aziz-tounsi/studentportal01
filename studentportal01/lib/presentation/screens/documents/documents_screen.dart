@@ -198,7 +198,7 @@ final allStudentDocumentsProvider = FutureProvider<List<DocumentModel>>((ref) as
     final response = await supabase
         .from('documents')
         .select(
-          'id, school_id, class_id, title, description, category, file_url, file_name, file_size, mime_type, uploaded_by, created_at',
+          'id, school_id, class_id, title, description, category, file_url, file_name, file_size, mime_type, attachments, uploaded_by, created_at',
         )
         .eq('school_id', schoolId)
         .order('created_at', ascending: false)
@@ -503,9 +503,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
   }
 
   Widget _buildContent(List<DocumentModel> documents, AppLocalizations l10n, int selectedSemester) {
+    final groupedDocs = DocumentModel.groupLegacyBatches(documents);
+
     // 1. Strictly filter documents for the selected semester
     // All document types including courses are supported in the document page
-    final semesterDocs = documents.where((doc) {
+    final semesterDocs = groupedDocs.where((doc) {
       return doc.effectiveSemester == selectedSemester;
     }).toList();
 
@@ -525,9 +527,12 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
       filteredDocs = filteredDocs.where((doc) {
-        return doc.title.toLowerCase().contains(query) ||
-            (doc.description?.toLowerCase().contains(query) ?? false) ||
+        final attMatch = doc.effectiveAttachments
+            .any((a) => a.fileName.toLowerCase().contains(query));
+        return doc.displayTitle.toLowerCase().contains(query) ||
+            (doc.cleanDescription?.toLowerCase().contains(query) ?? false) ||
             doc.fileName.toLowerCase().contains(query) ||
+            attMatch ||
             doc.displayCategory(l10n).toLowerCase().contains(query);
       }).toList();
     }
@@ -799,7 +804,9 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen>
         final weeks = (difference.inDays / 7).floor();
         return 'منذ $weeks أس';
       } else {
-        return DateFormat('d MMM', 'ar').format(localTime);
+        return ArabicTypography.toLatinDigits(
+          DateFormat('d MMM', 'ar').format(localTime),
+        );
       }
     } else if (lang == 'en') {
       if (difference.inMinutes < 60) {
@@ -937,9 +944,27 @@ class _DocumentCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final isRead = ref.watch(readDocumentsProvider).contains(document.id);
+    final readIds = ref.watch(readDocumentsProvider);
+    final isRead = document.allDocumentIds.any(readIds.contains);
     final categoryColor = _DocumentsScreenState.getCategoryColor(document.category);
     final categoryIcon = _DocumentsScreenState.getCategoryIcon(document.category);
+    final attachments = document.effectiveAttachments;
+    final totalFileSize = attachments.fold<int>(
+      0,
+      (sum, att) => sum + (att.fileSize ?? 0),
+    );
+    final effectiveSizeLabel = totalFileSize > 0
+        ? DocumentAttachment(
+            fileUrl: '',
+            fileName: '',
+            fileSize: totalFileSize,
+          ).displayFileSize
+        : document.displayFileSize;
+    final filesLabel = l10n.locale.languageCode == 'ar'
+        ? '${attachments.length} ملفات'
+        : (l10n.locale.languageCode == 'en'
+            ? '${attachments.length} files'
+            : '${attachments.length} fichiers');
 
     final iconBoxSize = (52 * context.responsiveScale).clamp(42.0, 52.0);
     final iconInnerSize = (26 * context.responsiveScale).clamp(20.0, 26.0);
@@ -951,7 +976,10 @@ class _DocumentCard extends ConsumerWidget {
         overshootScale: 1.055,
         delayNavigation: false,
         onTap: () {
-          ref.read(readDocumentsProvider.notifier).markAsRead(document.id);
+          final notifier = ref.read(readDocumentsProvider.notifier);
+          for (final id in document.allDocumentIds) {
+            notifier.markAsRead(id);
+          }
           _showDocumentDetails(context, document, allDocuments, ref);
         },
         child: Container(
@@ -1018,9 +1046,9 @@ class _DocumentCard extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 3),
-                      // Document Title
+                      // Document Title (without (1/2) batch suffix)
                       Text(
-                        document.title,
+                        document.displayTitle,
                         style: ArabicTypography.subtitleStyle(
                           context,
                           fontSize: 15,
@@ -1050,7 +1078,7 @@ class _DocumentCard extends ConsumerWidget {
                       // Bottom row: files count and size on left, since when received on right
                       Row(
                         children: [
-                          if (document.batchInfo != null) ...[
+                          if (attachments.length > 1) ...[
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                               decoration: BoxDecoration(
@@ -1058,7 +1086,7 @@ class _DocumentCard extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                '${document.batchInfo!['index']}/${document.batchInfo!['total']}',
+                                filesLabel,
                                 style: ArabicTypography.bodyStyle(
                                   context,
                                   fontSize: 10.5,
@@ -1067,11 +1095,11 @@ class _DocumentCard extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            if (document.fileSize != null) const SizedBox(width: 6),
+                            if (effectiveSizeLabel.isNotEmpty) const SizedBox(width: 6),
                           ],
-                          if (document.fileSize != null)
+                          if (effectiveSizeLabel.isNotEmpty)
                             Text(
-                              document.displayFileSize,
+                              effectiveSizeLabel,
                               style: ArabicTypography.bodyStyle(
                                 context,
                                 fontSize: 11,
@@ -1129,7 +1157,12 @@ class _DocumentCard extends ConsumerWidget {
     );
   }
 
-  static Widget _buildImageDocCard(BuildContext context, DocumentModel doc) {
+  static Widget _buildImageDocCard(
+    BuildContext context,
+    DocumentAttachment att,
+    String fallbackTitle,
+  ) {
+    final titleText = att.fileName.isNotEmpty ? att.fileName : fallbackTitle;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -1143,7 +1176,7 @@ class _DocumentCard extends ConsumerWidget {
           BouncingWrapper(
             shrinkScale: 0.90,
             overshootScale: 1.08,
-            onTap: () => _showImageViewer(context, doc.fileUrl, doc.fileName),
+            onTap: () => _showImageViewer(context, att.fileUrl, titleText),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: SizedBox(
@@ -1153,7 +1186,7 @@ class _DocumentCard extends ConsumerWidget {
                   fit: StackFit.expand,
                   children: [
                     SkeletonNetworkImage(
-                      imageUrl: doc.fileUrl,
+                      imageUrl: att.fileUrl,
                       width: 52,
                       height: 52,
                       placeholderHeight: 52,
@@ -1180,12 +1213,12 @@ class _DocumentCard extends ConsumerWidget {
               behavior: HitTestBehavior.opaque,
               shrinkScale: 0.96,
               overshootScale: 1.04,
-              onTap: () => _showImageViewer(context, doc.fileUrl, doc.fileName),
+              onTap: () => _showImageViewer(context, att.fileUrl, titleText),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    doc.fileName.isNotEmpty ? doc.fileName : doc.displayTitle,
+                    titleText,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -1196,7 +1229,9 @@ class _DocumentCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    doc.fileSize != null ? '${doc.fileExtension} • ${doc.displayFileSize}' : doc.fileExtension,
+                    att.fileSize != null
+                        ? '${att.fileExtension} • ${att.displayFileSize}'
+                        : att.fileExtension,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -1215,8 +1250,8 @@ class _DocumentCard extends ConsumerWidget {
               Navigator.of(context, rootNavigator: true).pop();
               FileDownloadHelper.downloadFile(
                 context: context,
-                url: doc.fileUrl,
-                fileName: doc.fileName,
+                url: att.fileUrl,
+                fileName: titleText,
               );
             },
             child: Container(
@@ -1237,7 +1272,12 @@ class _DocumentCard extends ConsumerWidget {
     );
   }
 
-  static Widget _buildFileDocCard(BuildContext context, DocumentModel doc) {
+  static Widget _buildFileDocCard(
+    BuildContext context,
+    DocumentAttachment att,
+    String fallbackTitle,
+  ) {
+    final titleText = att.fileName.isNotEmpty ? att.fileName : fallbackTitle;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -1254,8 +1294,8 @@ class _DocumentCard extends ConsumerWidget {
               overshootScale: 1.04,
               onTap: () => FileDownloadHelper.viewFile(
                 context: context,
-                url: doc.fileUrl,
-                fileName: doc.fileName,
+                url: att.fileUrl,
+                fileName: titleText,
               ),
               child: Row(
                 children: [
@@ -1267,7 +1307,7 @@ class _DocumentCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
-                      doc.isPdf ? Icons.picture_as_pdf_rounded : Icons.description_rounded,
+                      att.isPdf ? Icons.picture_as_pdf_rounded : Icons.description_rounded,
                       size: 22,
                       color: Colors.purple[700],
                     ),
@@ -1278,7 +1318,7 @@ class _DocumentCard extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          doc.fileName.isNotEmpty ? doc.fileName : doc.displayTitle,
+                          titleText,
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -1289,7 +1329,9 @@ class _DocumentCard extends ConsumerWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          doc.fileSize != null ? '${doc.fileExtension} • ${doc.displayFileSize}' : doc.fileExtension,
+                          att.fileSize != null
+                              ? '${att.fileExtension} • ${att.displayFileSize}'
+                              : att.fileExtension,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -1311,8 +1353,8 @@ class _DocumentCard extends ConsumerWidget {
               Navigator.of(context, rootNavigator: true).pop();
               FileDownloadHelper.downloadFile(
                 context: context,
-                url: doc.fileUrl,
-                fileName: doc.fileName,
+                url: att.fileUrl,
+                fileName: titleText,
               );
             },
             child: Container(
@@ -1340,7 +1382,10 @@ class _DocumentCard extends ConsumerWidget {
     WidgetRef? ref,
   ]) {
     if (ref != null) {
-      ref.read(readDocumentsProvider.notifier).markAsRead(document.id);
+      final notifier = ref.read(readDocumentsProvider.notifier);
+      for (final id in document.allDocumentIds) {
+        notifier.markAsRead(id);
+      }
     }
     final l10n = AppLocalizations.of(context);
     final categoryColor = _DocumentsScreenState.getCategoryColor(document.category);
@@ -1352,23 +1397,34 @@ class _DocumentCard extends ConsumerWidget {
         ? 14.0
         : (displayTitle.length > 24 ? 15.5 : 18.0);
 
-    List<DocumentModel> batchFiles = [];
-    if (batch != null && allDocs != null) {
-      batchFiles = allDocs.where((d) =>
+    final List<DocumentAttachment> attachments =
+        List<DocumentAttachment>.from(document.effectiveAttachments);
+    if (batch != null && allDocs != null && attachments.length <= 1) {
+      final seenUrls = attachments.map((a) => a.fileUrl).toSet();
+      final siblings = allDocs.where((d) =>
         d.displayTitle == document.displayTitle &&
         d.category == document.category
       ).toList();
-      batchFiles.sort((a, b) => (a.batchInfo?['index'] ?? 0).compareTo(b.batchInfo?['index'] ?? 0));
+      siblings.sort((a, b) => (a.batchInfo?['index'] ?? 0).compareTo(b.batchInfo?['index'] ?? 0));
+      for (final sib in siblings) {
+        for (final att in sib.effectiveAttachments) {
+          if (att.fileUrl.isNotEmpty && seenUrls.add(att.fileUrl)) {
+            attachments.add(att);
+          }
+        }
+      }
     }
-    if (batchFiles.isEmpty) {
-      batchFiles = [document];
-    }
-    final bool isMultiFile = batchFiles.length > 1;
+    final bool isMultiFile = attachments.length > 1;
+    final filesLabel = l10n.locale.languageCode == 'ar'
+        ? '${attachments.length} ملفات'
+        : (l10n.locale.languageCode == 'en'
+            ? '${attachments.length} files'
+            : '${attachments.length} fichiers');
 
     DetailModalSheet.show(
       context: context,
       initialChildSize: 0.65,
-      bottomAction: isMultiFile
+      bottomAction: isMultiFile || attachments.isEmpty
           ? null
           : BouncingWrapper(
               behavior: HitTestBehavior.opaque,
@@ -1377,10 +1433,11 @@ class _DocumentCard extends ConsumerWidget {
               delayNavigation: true,
               onTap: () async {
                 Navigator.of(context, rootNavigator: true).pop();
+                final firstAtt = attachments.first;
                 FileDownloadHelper.downloadFile(
                   context: context,
-                  url: document.fileUrl,
-                  fileName: document.fileName,
+                  url: firstAtt.fileUrl,
+                  fileName: firstAtt.fileName,
                 );
               },
               child: Container(
@@ -1486,7 +1543,7 @@ class _DocumentCard extends ConsumerWidget {
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
-                                  '${batchFiles.length} fichiers',
+                                  filesLabel,
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
@@ -1500,7 +1557,9 @@ class _DocumentCard extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      l10n.formatAnnouncementDateTime(document.createdAt),
+                      ArabicTypography.toLatinDigits(
+                        l10n.formatAnnouncementDateTime(document.createdAt),
+                      ),
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.grey[600],
@@ -1541,9 +1600,9 @@ class _DocumentCard extends ConsumerWidget {
           const SizedBox(height: 16),
           
           // Files list matching announcement attachment design
-          ...batchFiles.map((doc) => doc.isImage
-              ? _buildImageDocCard(context, doc)
-              : _buildFileDocCard(context, doc)),
+          ...attachments.map((att) => att.isImage
+              ? _buildImageDocCard(context, att, displayTitle)
+              : _buildFileDocCard(context, att, displayTitle)),
         ],
       ),
     );

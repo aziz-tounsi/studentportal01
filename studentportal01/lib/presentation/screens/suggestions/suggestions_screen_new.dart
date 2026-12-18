@@ -23,6 +23,7 @@ import '../../widgets/ios_photo_gallery_viewer.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
 import '../../widgets/empty_state_glass_card.dart';
 import '../../../core/utils/file_download_helper.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 
 class SuggestionsScreen extends ConsumerStatefulWidget {
   const SuggestionsScreen({super.key});
@@ -391,57 +392,65 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                 ),
               ),
               const SizedBox(height: 20),
-              TextField(
+              DynamicBidiDirectionBuilder(
                 controller: _titleController,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1F2937),
+                builder: (context, inputDirection) => TextField(
+                  controller: _titleController,
+                  textDirection: inputDirection,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1F2937),
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Titre',
+                    hintStyle: TextStyle(
+                      color: Colors.grey[400],
+                      fontWeight: FontWeight.w500,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 16,
+                    ),
+                  ),
                 ),
-                decoration: InputDecoration(
-                  hintText: 'Titre',
-                  hintStyle: TextStyle(
-                    color: Colors.grey[400],
+              ),
+              const SizedBox(height: 12),
+              DynamicBidiDirectionBuilder(
+                controller: _contentController,
+                builder: (context, inputDirection) => TextField(
+                  controller: _contentController,
+                  textDirection: inputDirection,
+                  maxLines: 4,
+                  style: const TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w500,
+                    color: Color(0xFF1F2937),
                   ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
+                  decoration: InputDecoration(
+                    hintText: 'Décrivez votre suggestion...',
+                    hintStyle: TextStyle(
+                      color: Colors.grey[400],
+                      fontWeight: FontWeight.w500,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
                     horizontal: 20,
                     vertical: 16,
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _contentController,
-                maxLines: 4,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF1F2937),
-                ),
-                decoration: InputDecoration(
-                  hintText: 'Décrivez votre suggestion...',
-                  hintStyle: TextStyle(
-                    color: Colors.grey[400],
-                    fontWeight: FontWeight.w500,
-                  ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                ),
               ),
               // File attachments
               if (_attachedFiles.isNotEmpty) ...[
@@ -1923,35 +1932,39 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Center(
-                                  child: TextField(
+                                  child: DynamicBidiDirectionBuilder(
                                     controller: _searchController,
-                                    focusNode: _searchFocusNode,
-                                    cursorColor: Colors.grey[800],
-                                    textAlignVertical: TextAlignVertical.center,
-                                    onChanged: (value) => setState(
-                                      () => _searchQuery = value.toLowerCase(),
-                                    ),
-                                    style: ArabicTypography.bodyStyle(
-                                      context,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.grey[900],
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: AppLocalizations.of(context).search,
-                                      hintStyle: ArabicTypography.bodyStyle(
-                                        context,
-                                        color: Colors.grey[500],
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
+                                    builder: (context, inputDirection) => TextField(
+                                      controller: _searchController,
+                                      focusNode: _searchFocusNode,
+                                      textDirection: inputDirection,
+                                      cursorColor: Colors.grey[800],
+                                      textAlignVertical: TextAlignVertical.center,
+                                      onChanged: (value) => setState(
+                                        () => _searchQuery = value.toLowerCase(),
                                       ),
-                                      filled: false,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      isDense: true,
-                                      isCollapsed: true,
-                                      contentPadding: EdgeInsets.zero,
+                                      style: ArabicTypography.bodyStyle(
+                                        context,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey[900],
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: AppLocalizations.of(context).search,
+                                        hintStyle: ArabicTypography.bodyStyle(
+                                          context,
+                                          color: Colors.grey[500],
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        filled: false,
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
+                                        isDense: true,
+                                        isCollapsed: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
                                     ),
                                   ),
                                 ),

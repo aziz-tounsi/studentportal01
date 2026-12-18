@@ -11,6 +11,7 @@ import 'core/services/admin_session_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/widgets/password_reset_realtime_listener.dart';
+import 'presentation/widgets/suggestions_realtime_listener.dart';
 import 'presentation/widgets/pwa_controls.dart';
 import 'presentation/widgets/startup_pill_loader.dart';
 
@@ -148,10 +149,16 @@ class AdminApp extends ConsumerWidget {
       );
     }
 
+    Widget wrapWithRealtimeBridges(Widget inner) {
+      return AdminPasswordResetRealtimeBridge(
+        child: AdminSuggestionsRealtimeBridge(child: inner),
+      );
+    }
+
     // Past-due subscription warning banner
     if (authState.schoolSubscriptionStatus == 'past_due') {
-      return AdminPasswordResetRealtimeBridge(
-        child: Column(
+      return wrapWithRealtimeBridges(
+        Column(
           children: [
             Material(
               color: const Color(0xFFFEF3C7),
@@ -193,7 +200,7 @@ class AdminApp extends ConsumerWidget {
       );
     }
 
-    return AdminPasswordResetRealtimeBridge(child: content);
+    return wrapWithRealtimeBridges(content);
   }
 }
 

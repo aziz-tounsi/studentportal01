@@ -279,6 +279,11 @@ class ResultsRepository {
           grade_components (
             id,
             name,
+            display_name,
+            exam_type_id,
+            exam_type_code,
+            name_ar,
+            name_en,
             weight_percent
           )
         ''')
@@ -309,6 +314,11 @@ class ResultsRepository {
           grade_components!inner (
             id,
             name,
+            display_name,
+            exam_type_id,
+            exam_type_code,
+            name_ar,
+            name_en,
             weight_percent,
             subject_offering_id
           ),

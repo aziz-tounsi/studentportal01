@@ -271,7 +271,7 @@ class _Kinetic3DStageScreenState extends ConsumerState<Kinetic3DStageScreen>
               final p = _ease((t - 7.5) / 10.5);
               sceneName = "SCENE 2: IDENTITÉ SCOLAIRE • PROFIL 360°";
               badgeText = "IDENTITÉ SCOLAIRE CONNECTÉE";
-              titleText = "CARTE ÉTUDIANT\nNFC EN DIRECT";
+              titleText = "CARTE ÉLÈVE\nNFC EN DIRECT";
               subText =
                   "Yasmine Ben Salem • 4ème Bac Maths 1 • Validation instantanée.";
               textOpacity = 1.0;

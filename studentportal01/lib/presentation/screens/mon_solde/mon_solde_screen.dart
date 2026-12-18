@@ -1636,10 +1636,11 @@ class _PaymentCircleCard extends StatelessWidget {
       monthLabel = '';
     }
     final isPaid = payment.status == 'paid';
-    final isOverdue =
-        !isPaid &&
-        payment.dueDate != null &&
-        payment.dueDate!.isBefore(DateTime.now());
+    final isOverdue = !isPaid &&
+        (payment.isOverdue ||
+            payment.status.toLowerCase() == 'overdue' ||
+            (payment.dueDate != null &&
+                payment.dueDate!.isBefore(DateTime.now())));
 
     final Color statusColor;
     final String statusText;

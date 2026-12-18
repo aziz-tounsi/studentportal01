@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
@@ -485,26 +486,30 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
                                     ),
                                   ],
                                 ),
-                                child: TextField(
+                                child: DynamicBidiDirectionBuilder(
                                   controller: _titleCtrl,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF1E293B),
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: l10n.bugTitleHint,
-                                    hintStyle: TextStyle(
-                                      color: Colors.grey.shade400,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w400,
+                                  builder: (context, inputDirection) => TextField(
+                                    controller: _titleCtrl,
+                                    textDirection: inputDirection,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF1E293B),
                                     ),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    errorBorder: InputBorder.none,
-                                    focusedErrorBorder: InputBorder.none,
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                    decoration: InputDecoration(
+                                      hintText: l10n.bugTitleHint,
+                                      hintStyle: TextStyle(
+                                        color: Colors.grey.shade400,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      focusedErrorBorder: InputBorder.none,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -538,28 +543,32 @@ class _ReportBugScreenState extends ConsumerState<ReportBugScreen> {
                                     ),
                                   ],
                                 ),
-                                child: TextField(
+                                child: DynamicBidiDirectionBuilder(
                                   controller: _descCtrl,
-                                  maxLines: 6,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                    color: Color(0xFF1E293B),
-                                    height: 1.5,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: l10n.bugDescHint,
-                                    hintStyle: TextStyle(
-                                      color: Colors.grey.shade400,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w400,
+                                  builder: (context, inputDirection) => TextField(
+                                    controller: _descCtrl,
+                                    textDirection: inputDirection,
+                                    maxLines: 6,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: Color(0xFF1E293B),
+                                      height: 1.5,
                                     ),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    errorBorder: InputBorder.none,
-                                    focusedErrorBorder: InputBorder.none,
-                                    contentPadding: const EdgeInsets.all(20),
+                                    decoration: InputDecoration(
+                                      hintText: l10n.bugDescHint,
+                                      hintStyle: TextStyle(
+                                        color: Colors.grey.shade400,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      focusedErrorBorder: InputBorder.none,
+                                      contentPadding: const EdgeInsets.all(20),
+                                    ),
                                   ),
                                 ),
                               ),

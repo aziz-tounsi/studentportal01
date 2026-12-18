@@ -453,7 +453,7 @@ final paymentsDataProvider = FutureProvider<List<PaymentPlanInfo>>((ref) async {
 // ============================================================
 
 extension StudentContextX on StudentContext {
-  String get displayName => fullName ?? email ?? 'Étudiant';
+  String get displayName => fullName ?? email ?? 'Élève';
   String get classDisplay => className ?? 'Classe inconnue';
   String get niveauDisplay => niveauCode ?? niveauName ?? '';
   String get sectionDisplay => sectionCode ?? sectionName ?? '';

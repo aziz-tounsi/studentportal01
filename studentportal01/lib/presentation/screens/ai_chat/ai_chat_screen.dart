@@ -17,6 +17,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/camera_photo_service.dart';
 import '../../../core/services/tenant_session_cleanup.dart';
 import '../../../core/theme/arabic_typography.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../data/services/ai_data_provider.dart';
 import '../../../data/services/ai_service.dart';
 import '../../providers/auth_provider.dart';
@@ -172,7 +173,7 @@ String? _checkPrivacyGuardrail(String userQuery, String languageCode) {
 
 أنا مساعدك الأكاديمي الشخصي. وفقاً لمعايير الخصوصية وحماية المعطيات الشخصية، لدي وصول حصري إلى **ملفك الدراسي الشخصي فقط**.
 
-ليس لدي **أي وصول** إلى لوحة تحكم الإدارة، ولا إلى ملفات أو أعداد بقية الطلاب أو إحصائيات المدرسة.''';
+ليس لدي **أي وصول** إلى لوحة تحكم الإدارة، ولا إلى ملفات أو أعداد بقية التلاميذ أو إحصائيات المدرسة.''';
     } else if (languageCode == 'fr') {
       return '''🔒 **Confidentialité & Protection des Données**
 *Respect de la vie privée (RGPD)*
@@ -1759,25 +1760,30 @@ I have **complete** access to your academic data — grades, timetable, absences
                   const SizedBox(width: 4),
                   // Text input (middle)
                   Expanded(
-                    child: TextField(
+                    child: DynamicBidiDirectionBuilder(
                       controller: _inputController,
-                      focusNode: _inputFocus,
-                      textInputAction: TextInputAction.send,
-                      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-                      textAlign: isRtl ? TextAlign.right : TextAlign.left,
-                      maxLines: 5,
-                      minLines: 1,
-                      style: _aiTextStyle(
-                        context,
-                        text: _inputController.text.isNotEmpty
-                            ? _inputController.text
-                            : (isRtl ? 'ع' : ''),
-                        fontSize: 15,
-                        color: const Color(0xFF475569),
-                      ),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.transparent,
+                      emptyFallback: isRtl ? TextDirection.rtl : TextDirection.ltr,
+                      builder: (context, inputDirection) {
+                        final alignRight = inputDirection == TextDirection.rtl;
+                        return TextField(
+                          controller: _inputController,
+                          focusNode: _inputFocus,
+                          textInputAction: TextInputAction.send,
+                          textDirection: inputDirection,
+                          textAlign: alignRight ? TextAlign.right : TextAlign.left,
+                          maxLines: 5,
+                          minLines: 1,
+                          style: _aiTextStyle(
+                            context,
+                            text: _inputController.text.isNotEmpty
+                                ? _inputController.text
+                                : (isRtl ? 'ع' : ''),
+                            fontSize: 15,
+                            color: const Color(0xFF475569),
+                          ),
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: Colors.transparent,
                         border: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         enabledBorder: InputBorder.none,
@@ -1796,6 +1802,8 @@ I have **complete** access to your academic data — grades, timetable, absences
                       ),
                       onSubmitted: (val) => _sendMessage(val),
                       onChanged: (_) => setState(() {}),
+                        );
+                      },
                     ),
                   ),
                   // Bouncing Send button (on the right)
@@ -1986,42 +1994,46 @@ I have **complete** access to your academic data — grades, timetable, absences
                       ),
                     ],
                   ),
-                  child: TextField(
+                  child: DynamicBidiDirectionBuilder(
                     controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: l10n.search,
-                      hintStyle: ArabicTypography.bodyStyle(
-                        context,
-                        color: const Color(0xFF94A3B8),
-                        fontSize: 14,
+                    builder: (context, inputDirection) => TextField(
+                      controller: _searchController,
+                      textDirection: inputDirection,
+                      decoration: InputDecoration(
+                        hintText: l10n.search,
+                        hintStyle: ArabicTypography.bodyStyle(
+                          context,
+                          color: const Color(0xFF94A3B8),
+                          fontSize: 14,
+                        ),
+                        prefixIcon: const Icon(Icons.search_rounded,
+                            color: Color(0xFF94A3B8), size: 20),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _searchQuery = '';
+                                    _searchController.clear();
+                                  });
+                                },
+                                child: const Icon(Icons.close_rounded,
+                                    color: Color(0xFF94A3B8), size: 18),
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       ),
-                      prefixIcon: const Icon(Icons.search_rounded,
-                          color: Color(0xFF94A3B8), size: 20),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _searchQuery = '';
-                                  _searchController.clear();
-                                });
-                              },
-                              child: const Icon(Icons.close_rounded,
-                                  color: Color(0xFF94A3B8), size: 18),
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      cursorColor: const Color(0xFF374151),
+                      style: ArabicTypography.bodyStyle(
+                        context,
+                        fontSize: 14,
+                        color: const Color(0xFF374151),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v),
                     ),
-                    cursorColor: const Color(0xFF374151),
-                    style: ArabicTypography.bodyStyle(
-                      context,
-                      fontSize: 14,
-                      color: const Color(0xFF374151),
-                    ),
-                    onChanged: (v) => setState(() => _searchQuery = v),
                   ),
                 ),
               ),

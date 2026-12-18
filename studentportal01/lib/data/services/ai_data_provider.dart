@@ -693,7 +693,7 @@ Future<List<Map<String, dynamic>>> _fetchDocuments(
   try {
     var query = supabase
         .from('documents')
-        .select('id, title, file_name, file_url, created_at, description, category')
+        .select('id, title, file_name, file_url, attachments, created_at, description, category')
         .eq('school_id', schoolId);
     if (classId != null && classId.isNotEmpty) {
       query = query.or('class_id.eq.$classId,class_id.is.null');
@@ -796,7 +796,7 @@ String buildAISystemContext(StudentAISnapshot snap) {
 
   // 1. Identity & Student Personal File
   sb.writeln('=== 1. STUDENT PERSONAL FILE & IDENTITY ===');
-  sb.writeln('Full Name: ${ctx?.fullName ?? 'Étudiant'}');
+  sb.writeln('Full Name: ${ctx?.fullName ?? 'Élève'}');
   sb.writeln('Student Code / Matricule: ${ctx?.studentCode ?? 'STU'}');
   if (ud != null) {
     if (ud['date_of_birth'] != null) sb.writeln('Date of Birth: ${_fmtDateStr(ud['date_of_birth'])}');

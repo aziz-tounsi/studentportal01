@@ -74,6 +74,38 @@ class DocumentRecipientStudent {
   }
 }
 
+class DocumentAttachmentItem {
+  final String fileUrl;
+  final String? fileName;
+  final int? fileSize;
+  final String? mimeType;
+
+  const DocumentAttachmentItem({
+    required this.fileUrl,
+    this.fileName,
+    this.fileSize,
+    this.mimeType,
+  });
+
+  factory DocumentAttachmentItem.fromJson(Map<String, dynamic> json) {
+    return DocumentAttachmentItem(
+      fileUrl: json['file_url']?.toString() ?? '',
+      fileName: json['file_name']?.toString(),
+      fileSize: json['file_size'] is int
+          ? json['file_size'] as int
+          : int.tryParse(json['file_size']?.toString() ?? ''),
+      mimeType: json['mime_type']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'file_url': fileUrl,
+    if (fileName != null) 'file_name': fileName,
+    if (fileSize != null) 'file_size': fileSize,
+    if (mimeType != null) 'mime_type': mimeType,
+  };
+}
+
 class Document {
   final String id;
   final String schoolId;
@@ -98,6 +130,7 @@ class Document {
   final String? groupName;
   final String? groupClassName;
   final List<DocumentRecipientStudent> targetStudents;
+  final List<DocumentAttachmentItem> attachments;
 
   Document({
     required this.id,
@@ -121,6 +154,7 @@ class Document {
     this.groupName,
     this.groupClassName,
     this.targetStudents = const [],
+    this.attachments = const [],
   });
 
   Document copyWith({
@@ -145,6 +179,7 @@ class Document {
     String? groupName,
     String? groupClassName,
     List<DocumentRecipientStudent>? targetStudents,
+    List<DocumentAttachmentItem>? attachments,
   }) => Document(
     id: id ?? this.id,
     schoolId: schoolId ?? this.schoolId,
@@ -167,6 +202,7 @@ class Document {
     groupName: groupName ?? this.groupName,
     groupClassName: groupClassName ?? this.groupClassName,
     targetStudents: targetStudents ?? this.targetStudents,
+    attachments: attachments ?? this.attachments,
   );
 
   bool get isMultiStudent => targetStudents.length > 1;
@@ -276,9 +312,39 @@ class Document {
     }
 
     final rawFileName = json['file_name']?.toString() ?? json['file_url']?.toString().split('/').last ?? '';
+    final fileUrlStr = json['file_url']?.toString() ?? '';
+    final parsedFileSize = json['file_size'] is int
+        ? json['file_size'] as int
+        : int.tryParse(json['file_size']?.toString() ?? '');
+    final parsedMimeType = json['mime_type']?.toString();
     String? ext;
     if (rawFileName.contains('.')) {
       ext = rawFileName.split('.').last.toUpperCase();
+    }
+
+    final parsedAttachments = <DocumentAttachmentItem>[];
+    final rawAttachments = json['attachments'];
+    if (rawAttachments is List) {
+      for (final item in rawAttachments) {
+        if (item is Map) {
+          final parsed = DocumentAttachmentItem.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.fileUrl.isNotEmpty) {
+            parsedAttachments.add(parsed);
+          }
+        }
+      }
+    }
+    if (parsedAttachments.isEmpty && fileUrlStr.isNotEmpty) {
+      parsedAttachments.add(
+        DocumentAttachmentItem(
+          fileUrl: fileUrlStr,
+          fileName: rawFileName,
+          fileSize: parsedFileSize,
+          mimeType: parsedMimeType,
+        ),
+      );
     }
 
     return Document(
@@ -289,10 +355,10 @@ class Document {
       description: rawDesc,
       category: parsedUiType ?? json['category']?.toString() ?? 'administrative',
       semester: sem,
-      fileUrl: json['file_url']?.toString() ?? '',
+      fileUrl: fileUrlStr,
       fileName: rawFileName,
-      fileSize: json['file_size'] is int ? json['file_size'] as int : int.tryParse(json['file_size']?.toString() ?? ''),
-      mimeType: json['mime_type']?.toString(),
+      fileSize: parsedFileSize,
+      mimeType: parsedMimeType,
       fileType: ext ?? 'PDF',
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
       className: json['classes']?['name']?.toString() ?? gClassName,
@@ -303,6 +369,7 @@ class Document {
       groupName: gName,
       groupClassName: gClassName,
       targetStudents: targetStudents,
+      attachments: parsedAttachments,
     );
   }
 }
@@ -393,6 +460,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? groupName,
     String? groupClassName,
     List<DocumentRecipientStudent>? students,
+    List<DocumentAttachmentItem>? attachments,
   }) async {
     final supabase = SupabaseConfig.client;
     final user = supabase.auth.currentUser;
@@ -417,6 +485,18 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
       students: students,
     );
 
+    final effectiveAttachments =
+        (attachments != null && attachments.isNotEmpty)
+            ? attachments
+            : [
+                DocumentAttachmentItem(
+                  fileUrl: fileUrl,
+                  fileName: fileName ?? title,
+                  fileSize: fileSize,
+                  mimeType: mimeType ?? 'application/pdf',
+                ),
+              ];
+
     final inserted = await supabase
         .from('documents')
         .insert({
@@ -430,6 +510,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
           'mime_type': mimeType ?? 'application/pdf',
           'category': dbCategory,
           'uploaded_by': user.id,
+          'attachments': effectiveAttachments.map((a) => a.toJson()).toList(),
         })
         .select('id');
 
@@ -460,20 +541,19 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     List<DocumentRecipientStudent>? students,
   }) async {
     if (files.isEmpty) return;
-    final supabase = SupabaseConfig.client;
-    final user = supabase.auth.currentUser;
-    if (user == null) throw Exception('Non connecté');
-
-    final profile = await supabase
-        .from('users')
-        .select('school_id')
-        .eq('id', user.id)
-        .single();
-    final dbCategory = AcademicDocumentType.toDbCategory(category);
-    final formattedDesc = formatDescription(
-      userDescription: description,
+    final cleanTitle = files.first.title
+        .replaceFirst(RegExp(r'\s*\(\d+/\d+\)\s*$'), '')
+        .trim();
+    await create(
+      title: cleanTitle.isEmpty ? files.first.title : cleanTitle,
+      description: description,
+      fileUrl: files.first.fileUrl,
+      fileName: files.first.fileName,
+      fileSize: files.first.fileSize,
+      mimeType: files.first.mimeType,
+      classId: classId,
+      category: category,
       semester: semester,
-      uiType: category,
       studentId: studentId,
       studentName: studentName,
       studentCode: studentCode,
@@ -481,30 +561,17 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
       groupName: groupName,
       groupClassName: groupClassName,
       students: students,
+      attachments: files
+          .map(
+            (f) => DocumentAttachmentItem(
+              fileUrl: f.fileUrl,
+              fileName: f.fileName,
+              fileSize: f.fileSize,
+              mimeType: f.mimeType ?? 'application/pdf',
+            ),
+          )
+          .toList(),
     );
-
-    final rows = files.map((f) => {
-      'school_id': profile['school_id'],
-      'class_id': classId,
-      'title': f.title,
-      'description': formattedDesc,
-      'file_url': f.fileUrl,
-      'file_name': f.fileName ?? f.title,
-      'file_size': f.fileSize,
-      'mime_type': f.mimeType ?? 'application/pdf',
-      'category': dbCategory,
-      'uploaded_by': user.id,
-    }).toList();
-
-    final inserted = await supabase
-        .from('documents')
-        .insert(rows)
-        .select('id');
-
-    if ((inserted as List).isEmpty) {
-      throw Exception('You do not have permission to create this document.');
-    }
-    state = AsyncData(await _load());
   }
 
   Future<void> updateDocument({
@@ -525,6 +592,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
     String? groupName,
     String? groupClassName,
     List<DocumentRecipientStudent>? students,
+    List<DocumentAttachmentItem>? attachments,
   }) async {
     final supabase = SupabaseConfig.client;
     final dbCategory = AcademicDocumentType.toDbCategory(category);
@@ -546,11 +614,23 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
             ? [
                 DocumentRecipientStudent(
                   id: studentId,
-                  name: studentName ?? 'Étudiant',
+                  name: studentName ?? 'Élève',
                   code: studentCode,
                 ),
               ]
             : const <DocumentRecipientStudent>[]);
+
+    final effectiveAttachments =
+        (attachments != null && attachments.isNotEmpty)
+            ? attachments
+            : [
+                DocumentAttachmentItem(
+                  fileUrl: fileUrl,
+                  fileName: fileName ?? title,
+                  fileSize: fileSize,
+                  mimeType: mimeType ?? 'application/pdf',
+                ),
+              ];
 
     final previous = state.value;
     state.whenData((s) {
@@ -578,6 +658,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
             groupName: groupName,
             groupClassName: groupClassName,
             targetStudents: effectiveStudents,
+            attachments: effectiveAttachments,
           );
         }
         return doc;
@@ -597,6 +678,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
             if (fileName != null && fileName.isNotEmpty) 'file_name': fileName,
             'file_size': fileSize,
             'mime_type': mimeType,
+            'attachments': effectiveAttachments.map((a) => a.toJson()).toList(),
           })
           .eq('id', id)
           .select('id');

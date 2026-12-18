@@ -137,7 +137,9 @@ class Payment {
     );
   }
 
-  bool get isOverdue => status == PaymentStatus.pending && dueDate.isBefore(DateTime.now());
+  bool get isOverdue =>
+      status == PaymentStatus.overdue ||
+      (status == PaymentStatus.pending && dueDate.isBefore(DateTime.now()));
 
   Payment copyWith({
     String? id,

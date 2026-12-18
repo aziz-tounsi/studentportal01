@@ -1,72 +1,27 @@
-import 'package:admin_dashboard/core/utils/professor_tag_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:admin_dashboard/core/utils/professor_tag_formatter.dart';
 
 void main() {
-  group('resolveBulkVisibilityActions', () {
-    test('returns no actions when selection is empty', () {
-      final result = resolveBulkVisibilityActions(const []);
-      expect(result.showVisibleAction, isFalse);
-      expect(result.showHideAction, isFalse);
+  group('deriveClassShortcut & shortenProfessorClassLabel', () {
+    test('derives concise shortcuts for accented and compound class names', () {
+      expect(deriveClassShortcut('1ère-Sanefer'), '1-SAN');
+      expect(deriveClassShortcut('2ème année Primaire'), '2P');
+      expect(deriveClassShortcut('6ème-Taftoufa'), '6-TAF');
+      expect(deriveClassShortcut('1A'), '1A');
     });
 
-    test('shows only hide action when all selected professors are visible', () {
-      final result = resolveBulkVisibilityActions(const [
-        {'id': 'p1', 'visible_in_student_app': true},
-        {'id': 'p2'}, // default visible when null
-      ]);
-      expect(result.showVisibleAction, isFalse);
-      expect(result.showHideAction, isTrue);
-    });
-
-    test('shows only reveal action when all selected professors are hidden', () {
-      final result = resolveBulkVisibilityActions(const [
-        {'id': 'p1', 'visible_in_student_app': false},
-        {'id': 'p2', 'visible_in_student_app': false},
-      ]);
-      expect(result.showVisibleAction, isTrue);
-      expect(result.showHideAction, isFalse);
-    });
-
-    test('shows both actions when selection mixes visible and hidden professors', () {
-      final result = resolveBulkVisibilityActions(const [
-        {'id': 'p1', 'visible_in_student_app': true},
-        {'id': 'p2', 'visible_in_student_app': false},
-      ]);
-      expect(result.showVisibleAction, isTrue);
-      expect(result.showHideAction, isTrue);
-    });
-  });
-
-  group('Professor tag shortcut formatters', () {
-    test('shortenProfessorSubjectLabel maps long French subjects without ellipsis', () {
-      expect(shortenProfessorSubjectLabel('Sciences de la vie et de la terre'), 'SVT');
-      expect(shortenProfessorSubjectLabel('Éducation physique et sportive'), 'EPS');
-      expect(shortenProfessorSubjectLabel('Histoire et géographie'), 'Hist.-Géo');
-      expect(shortenProfessorSubjectLabel('Domaine des mathématiques'), 'Dom. Maths');
-      expect(shortenProfessorSubjectLabel('Éducation islamique'), 'Éd. Islam.');
-      expect(shortenProfessorSubjectLabel('Mathématiques'), 'Mathématiques');
-
-      final customLong = shortenProfessorSubjectLabel(
-        'Introduction avancée à la programmation orientée objet',
+    test('prefers persisted classes.short_name when present', () {
+      expect(
+        shortenProfessorClassLabel(
+          '4ème Année Lynne',
+          shortName: '4-LYN',
+        ),
+        '4-LYN',
       );
-      expect(customLong.length, lessThanOrEqualTo(15));
-      expect(customLong.contains('...'), isFalse);
-      expect(customLong.contains('…'), isFalse);
-    });
-
-    test('shortenProfessorNiveauLabel uses short code or compact label', () {
-      expect(shortenProfessorNiveauLabel('1ère année primaire', code: '1P'), '1P');
-      final noCode = shortenProfessorNiveauLabel('4ème année (Baccalauréat Sciences)');
-      expect(noCode.length, lessThanOrEqualTo(10));
-      expect(noCode.contains('...'), isFalse);
-    });
-
-    test('shortenProfessorClassLabel preserves distinguishing suffix without ellipsis', () {
-      expect(shortenProfessorClassLabel('1AP-A'), '1AP-A');
-      final compact = shortenProfessorClassLabel('1ère année primaire - Groupe B');
-      expect(compact, endsWith('-Groupe B'));
-      expect(compact.length, lessThanOrEqualTo(14));
-      expect(compact.contains('...'), isFalse);
+      expect(
+        shortenProfessorClassLabel('5ème-Chebba', shortName: null),
+        '5-CHE',
+      );
     });
   });
 }

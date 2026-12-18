@@ -375,6 +375,29 @@ class SuggestionRepository {
       }
     }
 
+    // Best-effort instant Realtime Broadcast for sub-100ms Admin Dashboard delivery
+    final schoolId = authState.user?.schoolId;
+    if (schoolId != null && schoolId.isNotEmpty) {
+      try {
+        final channel = supabase.channel('school_suggestions_$schoolId');
+        channel.subscribe((status, [_]) async {
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            try {
+              await channel.sendBroadcastMessage(
+                event: 'suggestion_created',
+                payload: response,
+              );
+            } catch (_) {}
+            Future.delayed(const Duration(milliseconds: 500), () {
+              try {
+                supabase.removeChannel(channel);
+              } catch (_) {}
+            });
+          }
+        });
+      } catch (_) {}
+    }
+
     return suggestionId;
   }
 

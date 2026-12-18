@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../widgets/ios_loader.dart';
 
 // Demo group members provider
@@ -223,22 +224,7 @@ class MonGroupeScreen extends ConsumerWidget {
               // Search bar
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.paddingM),
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: l10n.searchStudents,
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSizes.radiusL),
-                      borderSide: BorderSide.none,
-                    ),
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSizes.paddingM,
-                      vertical: AppSizes.paddingS,
-                    ),
-                  ),
-                ),
+                child: _BidiGroupSearchField(hintText: l10n.searchStudents),
               ),
               const SizedBox(height: AppSizes.paddingM),
               // Members list
@@ -337,6 +323,49 @@ class _MemberCard extends StatelessWidget {
               SnackBar(content: Text('Email: ${member.email}')),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _BidiGroupSearchField extends StatefulWidget {
+  final String hintText;
+  const _BidiGroupSearchField({required this.hintText});
+
+  @override
+  State<_BidiGroupSearchField> createState() => _BidiGroupSearchFieldState();
+}
+
+class _BidiGroupSearchFieldState extends State<_BidiGroupSearchField> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DynamicBidiDirectionBuilder(
+      controller: _controller,
+      builder: (context, inputDirection) => TextField(
+        controller: _controller,
+        textDirection: inputDirection,
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          prefixIcon: const Icon(Icons.search),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppSizes.radiusL),
+            borderSide: BorderSide.none,
+          ),
+          filled: true,
+          fillColor: AppColors.surface,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSizes.paddingM,
+            vertical: AppSizes.paddingS,
+          ),
         ),
       ),
     );
