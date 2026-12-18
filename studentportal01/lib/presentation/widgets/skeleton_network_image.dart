@@ -1,8 +1,9 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-/// Displays a network image with an immediate animated shimmer skeleton from
-/// frame 0 until the decoded raster frame is ready to paint.
+/// Displays a cached network image with an immediate animated shimmer skeleton
+/// from frame 0 and memory-bounded decoding for 60fps scrolling.
 class SkeletonNetworkImage extends StatelessWidget {
   final String imageUrl;
   final double? width;
@@ -66,39 +67,45 @@ class SkeletonNetworkImage extends StatelessWidget {
     );
   }
 
+  Widget _buildError(BuildContext context, Object error) {
+    if (errorBuilder != null) {
+      return errorBuilder!(context, error, null);
+    }
+    return Container(
+      width: width ?? double.infinity,
+      height: height ?? placeholderHeight * 0.55,
+      decoration: BoxDecoration(
+        color: Colors.grey[100],
+        borderRadius: borderRadius,
+      ),
+      child: Icon(
+        Icons.broken_image_rounded,
+        size: 28,
+        color: Colors.grey[400],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final imageWidget = Image.network(
-      imageUrl,
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final memW = (width != null && width!.isFinite && width! > 0)
+        ? (width! * dpr).round().clamp(64, 1440)
+        : 900;
+    final memH = (height != null && height!.isFinite && height! > 0)
+        ? (height! * dpr).round().clamp(64, 1440)
+        : null;
+
+    final imageWidget = CachedNetworkImage(
+      imageUrl: imageUrl,
       width: width,
       height: height,
       fit: fit,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) {
-          return child;
-        }
-        return _buildSkeleton();
-      },
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) {
-          return child;
-        }
-        return _buildSkeleton();
-      },
-      errorBuilder: errorBuilder ??
-          (context, error, stackTrace) => Container(
-                width: width ?? double.infinity,
-                height: height ?? placeholderHeight * 0.55,
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: borderRadius,
-                ),
-                child: Icon(
-                  Icons.broken_image_rounded,
-                  size: 28,
-                  color: Colors.grey[400],
-                ),
-              ),
+      memCacheWidth: memW,
+      memCacheHeight: memH,
+      fadeInDuration: const Duration(milliseconds: 140),
+      placeholder: (_, _) => _buildSkeleton(),
+      errorWidget: (ctx, _, err) => _buildError(ctx, err),
     );
 
     if (borderRadius != null) {

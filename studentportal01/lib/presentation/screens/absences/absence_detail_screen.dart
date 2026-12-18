@@ -119,6 +119,20 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
   if (enrollmentId == null || enrollmentId.isEmpty) return null;
 
   final cacheKey = 'cached_absence_detail_${userId}_${schoolId}_${enrollmentId}_$offeringId';
+  final cachedMap = OfflineCacheService.instance.getMap(cacheKey);
+  AbsenceDetailData? readCachedDetail() {
+    if (cachedMap == null) return null;
+    try {
+      return AbsenceDetailData.fromJson(cachedMap);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    return readCachedDetail();
+  }
+
   final supabase = Supabase.instance.client;
 
   try {
@@ -137,12 +151,11 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
           teacher_id
         ''')
         .eq('id', offeringId)
-        .maybeSingle();
+        .maybeSingle()
+        .timeout(const Duration(seconds: 6));
 
     if (offeringResponse == null) {
-      final cached = OfflineCacheService.instance.getMap(cacheKey);
-      if (cached != null) return AbsenceDetailData.fromJson(cached);
-      return null;
+      return readCachedDetail();
     }
 
     final subject = offeringResponse['subjects'] as Map<String, dynamic>?;
@@ -165,7 +178,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
           .from('users')
           .select('full_name, visible_in_student_app')
           .eq('id', teacherId)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
       if (teacherResponse != null &&
           teacherResponse['visible_in_student_app'] != false) {
         professorName = teacherResponse['full_name'] as String?;
@@ -181,7 +195,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
             .from('semesters')
             .select('start_date, end_date')
             .eq('id', semesterId)
-            .maybeSingle();
+            .maybeSingle()
+            .timeout(const Duration(seconds: 4));
         if (semResp != null) {
           if (semResp['start_date'] != null) {
             semesterStart = DateTime.tryParse(semResp['start_date'] as String);
@@ -211,7 +226,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
             subject_offerings (id, subject_id, semester_id)
           ''')
           .or('enrollment_id.eq.$enrollmentId,student_id.eq.$userId')
-          .order('date', ascending: true);
+          .order('date', ascending: true)
+          .timeout(const Duration(seconds: 5));
     } else if (enrollmentId.isNotEmpty && enrollmentId != 'default') {
       recordsResponse = await supabase
           .from('absence_records')
@@ -229,7 +245,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
             subject_offerings (id, subject_id, semester_id)
           ''')
           .eq('enrollment_id', enrollmentId)
-          .order('date', ascending: true);
+          .order('date', ascending: true)
+          .timeout(const Duration(seconds: 5));
     } else if (userId.isNotEmpty) {
       recordsResponse = await supabase
           .from('absence_records')
@@ -247,7 +264,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
             subject_offerings (id, subject_id, semester_id)
           ''')
           .eq('student_id', userId)
-          .order('date', ascending: true);
+          .order('date', ascending: true)
+          .timeout(const Duration(seconds: 5));
     }
 
     final rawList = (recordsResponse as List? ?? []);
@@ -282,7 +300,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
     final timetableResponse = await supabase
         .from('timetable_slots')
         .select('day_of_week')
-        .eq('subject_offering_id', offeringId);
+        .eq('subject_offering_id', offeringId)
+        .timeout(const Duration(seconds: 4));
 
     final scheduledDays = (timetableResponse as List)
         .map((e) => e['day_of_week'] as String)

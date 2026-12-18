@@ -143,7 +143,12 @@ void main() {
     final mailIcon = tester.getCenter(find.byIcon(Icons.mail_rounded));
     final notifIcon = tester.getCenter(find.byIcon(Icons.notifications_rounded));
     final aiIcon = tester.getCenter(find.byIcon(Icons.auto_awesome));
-    final pillRect = tester.getRect(find.byType(BackdropFilter));
+    final pillRect = tester.getRect(
+      find.descendant(
+        of: find.byType(BubbleNavBar),
+        matching: find.byType(ClipRRect),
+      ),
+    );
 
     expect(pillRect.width, lessThan(325.0));
     expect((homeIcon.dx + aiIcon.dx) / 2, closeTo(220.0, 0.5));

@@ -87,10 +87,14 @@ final gradesProvider = FutureProvider.family<List<SubjectGradesSummary>, int>((r
 
   List<SubjectGradesSummary>? getCachedGrades(String? enrollmentId, String? semesterId) {
     final keys = <String>[
-      if (enrollmentId != null && enrollmentId.isNotEmpty && semesterId != null && semesterId.isNotEmpty)
+      if (enrollmentId != null && enrollmentId.isNotEmpty && semesterId != null && semesterId.isNotEmpty) ...[
+        'cached_grades_v2_${userId}_${schoolId}_${enrollmentId}_$semesterId',
         'cached_grades_${userId}_${schoolId}_${enrollmentId}_$semesterId',
-      if (enrollmentId != null && enrollmentId.isNotEmpty)
+      ],
+      if (enrollmentId != null && enrollmentId.isNotEmpty) ...[
+        'cached_grades_v2_sem_${userId}_${enrollmentId}_$semesterNumber',
         'cached_grades_sem_${userId}_${enrollmentId}_$semesterNumber',
+      ],
     ];
     for (final key in keys) {
       final cached = OfflineCacheService.instance.getListOfMaps(key);

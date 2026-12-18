@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,8 +7,42 @@ import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/services/offline_cache_service.dart';
+import '../services/connectivity_service.dart';
+
 /// Reusable helper to download or view files across Documents, Announcements, and Suggestions
 class FileDownloadHelper {
+  static String _cacheKeyForUrl(String url) {
+    final normalized = url.trim();
+    final b64 = base64Url.encode(utf8.encode(normalized));
+    final trimmed = b64.length > 80 ? b64.substring(0, 80) : b64;
+    return 'cached_local_file_${trimmed}_${normalized.hashCode}';
+  }
+
+  static Future<String?> getCachedLocalFilePath(String url) async {
+    if (kIsWeb) return null;
+    try {
+      final path = OfflineCacheService.instance
+          .getMap(_cacheKeyForUrl(url))?['path']
+          ?.toString();
+      if (path != null && path.isNotEmpty && await File(path).exists()) {
+        return path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> _recordCachedLocalFile(String url, String filePath) async {
+    try {
+      await OfflineCacheService.instance.setJson(
+        _cacheKeyForUrl(url),
+        {'path': filePath, 'url': url.trim()},
+        userId: OfflineCacheService.instance.activeUserId,
+        schoolId: OfflineCacheService.instance.activeSchoolId,
+      );
+    } catch (_) {}
+  }
+
   static Future<void> downloadFile({
     required BuildContext context,
     required String url,
@@ -16,6 +51,13 @@ class FileDownloadHelper {
     final cleanUrl = url.trim();
     if (cleanUrl.isEmpty) return;
 
+    final existingPath = await getCachedLocalFilePath(cleanUrl);
+    if (existingPath != null && ConnectivityService.instance.isOffline) {
+      await OpenFilex.open(existingPath);
+      return;
+    }
+
+    if (!context.mounted) return;
     // Show initial feedback
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -53,7 +95,9 @@ class FileDownloadHelper {
         return;
       }
 
-      final response = await http.get(Uri.parse(cleanUrl));
+      final response = await http
+          .get(Uri.parse(cleanUrl))
+          .timeout(const Duration(seconds: 25));
       if (response.statusCode == 200) {
         Directory? targetDir;
         if (Platform.isAndroid) {
@@ -72,6 +116,7 @@ class FileDownloadHelper {
         final filePath = '${targetDir.path}/$safeName';
         final file = File(filePath);
         await file.writeAsBytes(response.bodyBytes);
+        await _recordCachedLocalFile(cleanUrl, filePath);
 
         if (context.mounted) {
           final messenger = ScaffoldMessenger.of(context);
@@ -118,6 +163,13 @@ class FileDownloadHelper {
       }
     } catch (e) {
       debugPrint('Direct download error: $e');
+      if (existingPath != null) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        }
+        await OpenFilex.open(existingPath);
+        return;
+      }
       try {
         await launchUrl(Uri.parse(cleanUrl), mode: LaunchMode.externalApplication);
       } catch (_) {
@@ -144,6 +196,47 @@ class FileDownloadHelper {
   }) async {
     final cleanUrl = url.trim();
     if (cleanUrl.isEmpty) return;
+
+    final existingPath = await getCachedLocalFilePath(cleanUrl);
+    if (existingPath != null && ConnectivityService.instance.isOffline) {
+      await OpenFilex.open(existingPath);
+      return;
+    }
+
+    if (!kIsWeb && !ConnectivityService.instance.isOffline) {
+      try {
+        final response = await http
+            .get(Uri.parse(cleanUrl))
+            .timeout(const Duration(seconds: 15));
+        if (response.statusCode == 200) {
+          final docsDir = await getApplicationDocumentsDirectory();
+          final rawName = (fileName != null && fileName.trim().isNotEmpty)
+              ? fileName.trim()
+              : (Uri.tryParse(cleanUrl)?.pathSegments.lastOrNull ?? 'document');
+          final safeName = rawName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+          final cachedDir = Directory('${docsDir.path}/cached_docs');
+          if (!await cachedDir.exists()) {
+            await cachedDir.create(recursive: true);
+          }
+          final filePath = '${cachedDir.path}/${cleanUrl.hashCode}_$safeName';
+          await File(filePath).writeAsBytes(response.bodyBytes);
+          await _recordCachedLocalFile(cleanUrl, filePath);
+          await OpenFilex.open(filePath);
+          return;
+        }
+      } catch (_) {
+        if (existingPath != null) {
+          await OpenFilex.open(existingPath);
+          return;
+        }
+      }
+    }
+
+    if (existingPath != null) {
+      await OpenFilex.open(existingPath);
+      return;
+    }
+
     try {
       final uri = Uri.parse(cleanUrl);
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../screens/home/home_screen.dart';
+import 'adaptive_glass.dart';
 
 /// iOS-style app open spring curve:
 /// Fast cubic expansion to screen size (t = 0 to 0.68),
@@ -340,8 +341,8 @@ class IosEdgeSwipeBackState extends State<IosEdgeSwipeBack>
                   child: widget.backgroundPage ?? const HomeScreen(),
                 ),
               ),
-              // BackdropFilter blurs the composited layer above — single GPU pass
-              if (blurSigma > 0.0)
+              // BackdropFilter blurs the composited layer above — single GPU pass on iOS, scrim on Android
+              if (blurSigma > 0.25 && GlassEffectHelper.supportsExpensiveLiveBlur)
                 ClipRect(
                   child: BackdropFilter(
                     filter: ImageFilter.blur(
@@ -356,7 +357,11 @@ class IosEdgeSwipeBackState extends State<IosEdgeSwipeBack>
                 )
               else
                 Container(
-                  color: Colors.black.withValues(alpha: dimAlpha),
+                  color: Colors.black.withValues(
+                    alpha: GlassEffectHelper.supportsExpensiveLiveBlur
+                        ? dimAlpha
+                        : (dimAlpha * 1.45).clamp(0.0, 0.35),
+                  ),
                 ),
             ],
           ),
@@ -445,35 +450,20 @@ class IosEdgeSwipeBackState extends State<IosEdgeSwipeBack>
                         // Blurred during expansion flight like profile pic popup, clearing as it bounces to appear!
                         Opacity(
                           opacity: contentOpacity,
-                          child: cardFlightBlur > 0.05
-                              ? ImageFiltered(
-                                  imageFilter: ImageFilter.blur(
-                                    sigmaX: cardFlightBlur,
-                                    sigmaY: cardFlightBlur,
-                                  ),
-                                  child: FittedBox(
-                                    fit: BoxFit.cover,
-                                    alignment: Alignment.topCenter,
-                                    child: SizedBox(
-                                      width: screenWidth,
-                                      height: screenHeight,
-                                      child: RepaintBoundary(
-                                        child: widget.child,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : FittedBox(
-                                  fit: BoxFit.cover,
-                                  alignment: Alignment.topCenter,
-                                  child: SizedBox(
-                                    width: screenWidth,
-                                    height: screenHeight,
-                                    child: RepaintBoundary(
-                                      child: widget.child,
-                                    ),
-                                  ),
+                          child: GlassEffectHelper.adaptiveMotionBlur(
+                            sigma: cardFlightBlur,
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              child: SizedBox(
+                                width: screenWidth,
+                                height: screenHeight,
+                                child: RepaintBoundary(
+                                  child: widget.child,
                                 ),
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -518,11 +508,8 @@ class IosEdgeSwipeBackState extends State<IosEdgeSwipeBack>
                 alignment: Alignment.center,
                 child: Opacity(
                   opacity: pageOpacity,
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: flightBlur,
-                      sigmaY: flightBlur,
-                    ),
+                  child: GlassEffectHelper.adaptiveMotionBlur(
+                    sigma: flightBlur,
                     child: Container(
                       width: screenWidth,
                       height: screenHeight,

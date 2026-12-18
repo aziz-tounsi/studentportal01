@@ -1152,7 +1152,7 @@ class CoreDataService {
 
       // 1. Fetch student context / enrollment info
       List<dynamic> enrollmentList = [];
-      String? schoolId;
+      String? resolvedSchoolId = effectiveSchoolId;
       String? niveauId;
       String? sectionId;
 
@@ -1179,7 +1179,7 @@ class CoreDataService {
             .eq('id', userId)
             .maybeSingle()
             .timeout(const Duration(seconds: 3));
-        schoolId = uRow?['school_id']?.toString();
+        resolvedSchoolId = uRow?['school_id']?.toString() ?? resolvedSchoolId;
         niveauId ??= uRow?['niveau_id']?.toString();
         sectionId ??= uRow?['section_id']?.toString();
       } catch (_) {}
@@ -1298,12 +1298,12 @@ class CoreDataService {
       }
 
       // 4. Fetch tariffs for this student's specific niveau (EXACTLY LIKE ADMIN DASHBOARD)
-      if (niveauId != null && schoolId != null) {
+      if (niveauId != null && resolvedSchoolId != null && resolvedSchoolId.isNotEmpty) {
         try {
           final pricingRows = await supabase
               .from('payment_pricing')
               .select('id, category, amount, section_id, niveau_id, academic_year_id')
-              .eq('school_id', schoolId)
+              .eq('school_id', resolvedSchoolId)
               .eq('niveau_id', niveauId)
               .timeout(const Duration(seconds: 4)) as List<dynamic>;
 
@@ -1414,7 +1414,7 @@ class CoreDataService {
           cacheKey,
           resultPlans.map((e) => e.toJson()).toList(),
           userId: userId,
-          schoolId: effectiveSchoolId,
+          schoolId: resolvedSchoolId ?? effectiveSchoolId,
         );
         ConnectivityService.instance.reportNetworkSuccess();
         return resultPlans;

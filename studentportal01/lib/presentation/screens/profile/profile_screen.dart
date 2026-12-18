@@ -982,6 +982,7 @@ class _ProfileHeroCard extends ConsumerWidget {
           fit: BoxFit.cover,
           width: 110,
           height: 110,
+          cacheWidth: 330,
           errorBuilder: (context, error, stackTrace) => _buildInitials(initials),
         );
       }
@@ -991,6 +992,8 @@ class _ProfileHeroCard extends ConsumerWidget {
         fit: BoxFit.cover,
         width: 110,
         height: 110,
+        memCacheWidth: 330,
+        memCacheHeight: 330,
         placeholder: (_, _) => const Center(child: IosLoader(color: _navPink, size: 24)),
         errorWidget: (context, error, stackTrace) => _buildInitials(initials),
       );
@@ -1000,6 +1003,8 @@ class _ProfileHeroCard extends ConsumerWidget {
         fit: BoxFit.cover,
         width: 110,
         height: 110,
+        cacheWidth: 330,
+        cacheHeight: 330,
         errorBuilder: (context, error, stackTrace) => _buildInitials(initials),
       );
     }

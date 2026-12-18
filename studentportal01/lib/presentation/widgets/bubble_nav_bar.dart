@@ -1,11 +1,12 @@
-import 'dart:ui';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/router/app_router.dart';
 import '../providers/announcements_provider.dart';
 import '../providers/nav_bar_provider.dart';
+import 'adaptive_glass.dart';
 import 'ios_edge_swipe_back.dart';
 
 const Color _pink = Color(0xFFFF2D78);
@@ -222,22 +223,28 @@ class _BubbleNavBarState extends ConsumerState<BubbleNavBar>
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(barHeight / 2),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          child: GlassEffectHelper.adaptiveBlur(
+            sigmaX: 28,
+            sigmaY: 28,
             child: Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.68),
-                    Colors.white.withValues(alpha: 0.42),
-                  ],
+                  colors: GlassEffectHelper.supportsExpensiveLiveBlur
+                      ? [
+                          Colors.white.withValues(alpha: 0.68),
+                          Colors.white.withValues(alpha: 0.42),
+                        ]
+                      : [
+                          Colors.white.withValues(alpha: 0.94),
+                          Colors.white.withValues(alpha: 0.88),
+                        ],
                 ),
                 borderRadius: BorderRadius.circular(barHeight / 2),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.90),
+                  color: Colors.white.withValues(alpha: 0.92),
                   width: 1.2,
                 ),
               ),
@@ -330,69 +337,63 @@ class _BubbleNavBarState extends ConsumerState<BubbleNavBar>
     double badgeSize,
     double badgeFont,
   ) {
+    final isSelected = _selectedIndex == index;
+    final iconColor = isSelected ? Colors.white : const Color(0xFF64748B);
+
     return GestureDetector(
       onTap: () => _onItemTapped(index),
       behavior: HitTestBehavior.opaque,
-      child: AnimatedBuilder(
-        animation: _animationController,
-        builder: (context, _) {
-          final isSelected = _selectedIndex == index;
-          final iconColor =
-              isSelected ? Colors.white : const Color(0xFF64748B);
-
-          return Container(
-            width: itemSize,
-            height: itemSize,
-            color: Colors.transparent,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                Icon(
-                  items[index].icon,
-                  color: iconColor,
-                  size: iconSize,
-                ),
-                if (items[index].badgeCount != null &&
-                    items[index].badgeCount! > 0)
-                  Positioned(
-                    right: 2,
-                    top: 2,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: _pink,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.15),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      constraints: BoxConstraints(
-                        minWidth: badgeSize,
-                        minHeight: badgeSize,
-                      ),
-                      child: Text(
-                        items[index].badgeCount! > 9
-                            ? '9+'
-                            : '${items[index].badgeCount}',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: badgeFont,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-              ],
+      child: Container(
+        width: itemSize,
+        height: itemSize,
+        color: Colors.transparent,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Icon(
+              items[index].icon,
+              color: iconColor,
+              size: iconSize,
             ),
-          );
-        },
+            if (items[index].badgeCount != null &&
+                items[index].badgeCount! > 0)
+              Positioned(
+                right: 2,
+                top: 2,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: _pink,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.15),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  constraints: BoxConstraints(
+                    minWidth: badgeSize,
+                    minHeight: badgeSize,
+                  ),
+                  child: Text(
+                    items[index].badgeCount! > 9
+                        ? '9+'
+                        : '${items[index].badgeCount}',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: badgeFont,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

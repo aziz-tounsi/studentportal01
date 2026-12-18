@@ -299,3 +299,19 @@ extension SenderTypeExtension on SenderType {
   String toValue() => this == SenderType.teacher ? 'teacher' : 'administration';
   String get label => this == SenderType.teacher ? 'Enseignant' : 'Administration';
 }
+
+/// Returns true when the given file name or MIME type represents a raster image
+/// suitable for mobile notification big-picture previews.
+bool isAnnouncementImageFile(String fileName, [String? mimeType]) {
+  final mime = (mimeType ?? '').trim().toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  final cleanName = fileName.split('?').first.split('#').first.toLowerCase();
+  return cleanName.endsWith('.png') ||
+      cleanName.endsWith('.jpg') ||
+      cleanName.endsWith('.jpeg') ||
+      cleanName.endsWith('.webp') ||
+      cleanName.endsWith('.gif') ||
+      cleanName.endsWith('.bmp') ||
+      cleanName.endsWith('.heic');
+}
+

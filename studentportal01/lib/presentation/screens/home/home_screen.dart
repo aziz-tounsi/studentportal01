@@ -15,6 +15,7 @@ import '../../providers/nav_bar_provider.dart';
 import '../../providers/suggestions_provider.dart';
 import '../../providers/school_provider.dart';
 import '../documents/documents_screen.dart' show unreadDocumentsCountProvider;
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/student_card.dart';
 import '../../widgets/student_card_skeleton.dart';
@@ -238,24 +239,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
 
-              // 2. Ambient Blurred Orb
+              // 2. Ambient Soft Glow Orb (RadialGradient avoids full-frame BackdropFilter readback)
               Positioned(
                 top: -60,
                 right: -60,
-                child: ClipOval(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                    child: Container(
-                      width: 350,
-                      height: 350,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.15),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.1),
-                          width: 0.5,
-                        ),
-                      ),
+                child: Container(
+                  width: 350,
+                  height: 350,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        Colors.white.withValues(alpha: 0.22),
+                        Colors.white.withValues(alpha: 0.08),
+                        Colors.white.withValues(alpha: 0.0),
+                      ],
+                      stops: const [0.0, 0.55, 1.0],
                     ),
                   ),
                 ),
@@ -304,7 +303,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
                     Widget cardContent = child!;
 
-                    if (blurSigma > 0.3) {
+                    if (blurSigma > 0.3 &&
+                        GlassEffectHelper.supportsExpensiveLiveBlur) {
                       cardContent = ImageFiltered(
                         imageFilter: ImageFilter.blur(
                           sigmaX: blurSigma,
@@ -552,16 +552,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         ]
                       : null,
                 ),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: isDrawerOpen ? 10.0 : 0.0,
-                    sigmaY: isDrawerOpen ? 10.0 : 0.0,
-                  ),
-                  child: IgnorePointer(
-                    ignoring: isDrawerOpen,
-                    child: bodyStack,
-                  ),
-                ),
+                child: (isDrawerOpen &&
+                        GlassEffectHelper.supportsExpensiveLiveBlur)
+                    ? ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: 10.0,
+                          sigmaY: 10.0,
+                        ),
+                        child: IgnorePointer(
+                          ignoring: isDrawerOpen,
+                          child: bodyStack,
+                        ),
+                      )
+                    : IgnorePointer(
+                        ignoring: isDrawerOpen,
+                        child: bodyStack,
+                      ),
               ),
             ),
           );
@@ -823,13 +829,13 @@ class _ExpandedStudentCard extends AnimatedWidget {
           onPanUpdate: (d) => onDragUpdate(d.delta),
           onPanEnd: (_) => onDragEnd(),
           child: ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: 18 * progress,
-                sigmaY: 18 * progress,
-              ),
+            child: GlassEffectHelper.adaptiveBlur(
+              sigmaX: 18 * progress,
+              sigmaY: 18 * progress,
               child: Container(
-                color: Colors.black.withValues(alpha: 0.2 * progress),
+                color: Colors.black.withValues(
+                  alpha: (GlassEffectHelper.supportsExpensiveLiveBlur ? 0.2 : 0.45) * progress,
+                ),
               ),
             ),
           ),

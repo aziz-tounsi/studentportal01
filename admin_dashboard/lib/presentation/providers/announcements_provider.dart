@@ -8,6 +8,7 @@ import '../../core/utils/error_messages.dart';
 import '../../core/utils/niveau_helper.dart';
 import '../../core/utils/school_niveaux_scope.dart';
 import '../../models/announcement_model.dart';
+export '../../models/announcement_model.dart' show isAnnouncementImageFile;
 import '../../repositories/announcement_repository.dart';
 import 'auth_provider.dart';
 
@@ -426,6 +427,9 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     String senderType = 'administration',
     String? senderLabel,
     Map<String, dynamic>? payload,
+    String? attachmentUrl,
+    String? attachmentName,
+    bool hasAttachment = false,
   }) async {
     final supabase = SupabaseConfig.client;
     final user = supabase.auth.currentUser;
@@ -445,6 +449,8 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       throw Exception('Établissement introuvable');
     }
     final adminName = profile?['full_name'] as String? ?? 'Admin';
+    final hasValidAttachment =
+        hasAttachment || (attachmentUrl != null && attachmentUrl.isNotEmpty);
 
     String? insertedId;
 
@@ -519,6 +525,11 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
         'sender_avatar_text': senderLabel != null && senderLabel.isNotEmpty
             ? senderLabel[0].toUpperCase()
             : adminName[0].toUpperCase(),
+        if (hasValidAttachment) 'has_attachment': true,
+        if (attachmentUrl != null && attachmentUrl.isNotEmpty)
+          'attachment_url': attachmentUrl,
+        if (attachmentName != null && attachmentName.isNotEmpty)
+          'attachment_name': attachmentName,
         'payload': {
           ...?payload,
           'target_student_id': targetStudentId,
@@ -551,6 +562,11 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
             'sender_avatar_text': senderLabel != null && senderLabel.isNotEmpty
                 ? senderLabel[0].toUpperCase()
                 : null,
+            if (hasValidAttachment) 'has_attachment': true,
+            if (attachmentUrl != null && attachmentUrl.isNotEmpty)
+              'attachment_url': attachmentUrl,
+            if (attachmentName != null && attachmentName.isNotEmpty)
+              'attachment_name': attachmentName,
             'payload': payload ?? {},
           })
           .select('id')
@@ -576,6 +592,11 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
             'sender_avatar_text': senderLabel != null && senderLabel.isNotEmpty
                 ? senderLabel[0].toUpperCase()
                 : null,
+            if (hasValidAttachment) 'has_attachment': true,
+            if (attachmentUrl != null && attachmentUrl.isNotEmpty)
+              'attachment_url': attachmentUrl,
+            if (attachmentName != null && attachmentName.isNotEmpty)
+              'attachment_name': attachmentName,
             'payload': payload ?? {},
           })
           .select('id')
@@ -586,13 +607,12 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
     return insertedId;
   }
 
-  Future<void> uploadAttachment({
-    required String announcementId,
-    required String scope,
+  /// Uploads attachment bytes to Supabase Storage and returns the public URL.
+  Future<String> uploadAttachmentFile({
+    String? announcementId,
     required String fileName,
     required Uint8List fileBytes,
     required String mimeType,
-    String? displayName,
   }) async {
     final supabase = SupabaseConfig.client;
     final user = supabase.auth.currentUser;
@@ -616,8 +636,11 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
 
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final folder = (announcementId != null && announcementId.isNotEmpty)
+        ? announcementId
+        : 'preupload';
     final storagePath =
-        '$schoolId/announcements/$announcementId/${timestamp}_$safeName';
+        '$schoolId/announcements/$folder/${timestamp}_$safeName';
 
     try {
       await supabase.storage
@@ -634,15 +657,28 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       throw Exception(
         UserFriendlyError.format(
           e,
-          fallback: 'Unable to upload the attachment right now. Please try again.',
+          fallback:
+              'Unable to upload the attachment right now. Please try again.',
         ),
       );
     }
 
-    final publicUrl = supabase.storage
-        .from(bucketName)
-        .getPublicUrl(storagePath);
+    return supabase.storage.from(bucketName).getPublicUrl(storagePath);
+  }
 
+  /// Inserts an attachment metadata row and optionally updates the parent
+  /// announcement record.
+  Future<void> attachUploadedFileMetadata({
+    required String announcementId,
+    required String scope,
+    required String fileName,
+    required String publicUrl,
+    required String mimeType,
+    required int fileSize,
+    String? displayName,
+    bool updateAnnouncementRecord = false,
+  }) async {
+    final supabase = SupabaseConfig.client;
     try {
       final insertData = <String, dynamic>{
         'announcement_id': announcementId,
@@ -650,7 +686,7 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
         'file_name': fileName,
         'file_url': publicUrl,
         'file_type': mimeType,
-        'file_size': fileBytes.length,
+        'file_size': fileSize,
       };
 
       if (displayName != null &&
@@ -669,26 +705,56 @@ class AnnouncementsNotifier extends AsyncNotifier<AnnouncementsState> {
       );
     }
 
-    try {
-      final table = (scope == 'class' || scope == 'student')
-          ? 'announcements_class'
-          : 'announcements_global';
-      await supabase
-          .from(table)
-          .update({
-            'has_attachment': true,
-            'attachment_url': publicUrl,
-            'attachment_name': fileName,
-          })
-          .eq('id', announcementId);
-    } catch (e) {
-      throw Exception(
-        UserFriendlyError.format(
-          e,
-          fallback: 'Unable to update the announcement attachment status. Please try again.',
-        ),
-      );
+    if (updateAnnouncementRecord) {
+      try {
+        final table = (scope == 'class' || scope == 'student')
+            ? 'announcements_class'
+            : 'announcements_global';
+        await supabase
+            .from(table)
+            .update({
+              'has_attachment': true,
+              'attachment_url': publicUrl,
+              'attachment_name': fileName,
+            })
+            .eq('id', announcementId);
+      } catch (e) {
+        throw Exception(
+          UserFriendlyError.format(
+            e,
+            fallback:
+                'Unable to update the announcement attachment status. Please try again.',
+          ),
+        );
+      }
     }
+  }
+
+  Future<void> uploadAttachment({
+    required String announcementId,
+    required String scope,
+    required String fileName,
+    required Uint8List fileBytes,
+    required String mimeType,
+    String? displayName,
+  }) async {
+    final publicUrl = await uploadAttachmentFile(
+      announcementId: announcementId,
+      fileName: fileName,
+      fileBytes: fileBytes,
+      mimeType: mimeType,
+    );
+
+    await attachUploadedFileMetadata(
+      announcementId: announcementId,
+      scope: scope,
+      fileName: fileName,
+      publicUrl: publicUrl,
+      mimeType: mimeType,
+      fileSize: fileBytes.length,
+      displayName: displayName,
+      updateAnnouncementRecord: true,
+    );
   }
 
   Future<void> deleteAttachment(String attachmentId) async {

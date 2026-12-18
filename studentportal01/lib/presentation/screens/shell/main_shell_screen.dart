@@ -87,6 +87,58 @@ class _RealtimeNotificationWrapperState
     }
   }
 
+  String? _extractAnnouncementImageUrl(Map<String, dynamic> record) {
+    final payload = record['payload'];
+    if (payload is Map) {
+      final pUrl =
+          (payload['image_url'] ?? payload['imageUrl'])?.toString().trim();
+      if (LocalNotificationService.isImageUrl(pUrl)) return pUrl;
+      final atts = payload['attachments'];
+      if (atts is List) {
+        for (final item in atts) {
+          if (item is Map) {
+            final u = (item['file_url'] ?? item['fileUrl'] ?? item['url'])
+                ?.toString()
+                .trim();
+            final m = (item['mime_type'] ??
+                    item['file_type'] ??
+                    item['mimeType'])
+                ?.toString();
+            final n = (item['file_name'] ?? item['fileName'])?.toString();
+            if (LocalNotificationService.isImageUrl(
+              u,
+              fileName: n,
+              mimeType: m,
+            )) {
+              return u;
+            }
+          }
+        }
+      }
+    }
+    final attUrl = record['attachment_url']?.toString().trim();
+    final attName = record['attachment_name']?.toString();
+    if (LocalNotificationService.isImageUrl(attUrl, fileName: attName)) {
+      return attUrl;
+    }
+    return null;
+  }
+
+  String? _extractDocumentImageUrl(DocumentModel doc) {
+    for (final att in doc.effectiveAttachments) {
+      if (att.fileUrl.isNotEmpty &&
+          (att.isImage ||
+              LocalNotificationService.isImageUrl(
+                att.fileUrl,
+                fileName: att.fileName,
+                mimeType: att.mimeType,
+              ))) {
+        return att.fileUrl;
+      }
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -222,6 +274,7 @@ class _RealtimeNotificationWrapperState
               body: message,
               routePayload: route,
               dedupKey: dedupKey,
+              imageUrl: _extractAnnouncementImageUrl(record),
             );
           }
         },
@@ -304,6 +357,7 @@ class _RealtimeNotificationWrapperState
               body: message,
               routePayload: route,
               dedupKey: dedupKey,
+              imageUrl: _extractAnnouncementImageUrl(record),
             );
           }
         },
@@ -355,6 +409,7 @@ class _RealtimeNotificationWrapperState
               body: message,
               routePayload: route,
               dedupKey: dedupKey,
+              imageUrl: _extractAnnouncementImageUrl(record),
             );
           }
         },
@@ -486,6 +541,7 @@ class _RealtimeNotificationWrapperState
               body: message,
               routePayload: route,
               dedupKey: dedupKey,
+              imageUrl: _extractDocumentImageUrl(doc),
             );
           }
         },

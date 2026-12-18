@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../widgets/ios_loader.dart';
 import '../../widgets/bouncing_wrapper.dart';
@@ -722,7 +723,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Padding(
-                                      padding: const EdgeInsets.only(left: 20, bottom: 8),
+                                      padding: const EdgeInsetsDirectional.only(start: 20, bottom: 8),
                                       child: Text(
                                         l10n.translate('login_identifier_label'),
                                         style: ArabicTypography.bodyStyle(
@@ -733,77 +734,91 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                         ),
                                       ),
                                     ),
-                                    TextFormField(
+                                    DynamicBidiDirectionBuilder(
                                       controller: _emailController,
-                                      focusNode: _emailFocusNode,
-                                      textDirection: TextDirection.ltr,
-                                      keyboardType: TextInputType.text,
-                                      textInputAction: TextInputAction.next,
-                                      scrollPadding: const EdgeInsets.only(bottom: 120, top: 40),
-                                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-                                      style: ArabicTypography.bodyStyle(
-                                        context,
-                                        color: const Color(0xFF1A1A1A),
-                                        fontSize: 16,
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: l10n.translate('login_identifier_hint'),
-                                        hintStyle: ArabicTypography.bodyStyle(
-                                          context,
-                                          color: Colors.grey.shade400,
-                                        ),
-                                        filled: true,
-                                        fillColor: Colors.transparent,
-                                        isDense: true,
-                                        contentPadding: const EdgeInsets.symmetric(
-                                          horizontal: 24,
-                                          vertical: 20,
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(9999),
-                                          borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
-                                          gapPadding: 0,
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(9999),
-                                          borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
-                                          gapPadding: 0,
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(9999),
-                                          borderSide: const BorderSide(
-                                            color: Color(0xFFFF2D78),
-                                            width: 1.5,
+                                      emptyFallback: ArabicTypography.isArabic(context)
+                                          ? TextDirection.rtl
+                                          : TextDirection.ltr,
+                                      builder: (ctx, inputDirection) {
+                                        final isRtlUi = ArabicTypography.isArabic(ctx);
+                                        return TextFormField(
+                                          controller: _emailController,
+                                          focusNode: _emailFocusNode,
+                                          textDirection: inputDirection,
+                                          textAlign: BidiTextHelper.resolveInputAlign(
+                                            isRtlUi: isRtlUi,
+                                            inputDirection: inputDirection,
                                           ),
-                                          gapPadding: 0,
-                                        ),
-                                        errorBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(9999),
-                                          borderSide: const BorderSide(color: Colors.red, width: 1.5),
-                                          gapPadding: 0,
-                                        ),
-                                        focusedErrorBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(9999),
-                                          borderSide: const BorderSide(color: Colors.red, width: 1.5),
-                                          gapPadding: 0,
-                                        ),
-                                      ),
-                                      validator: (value) {
-                                        final trimmed = value?.trim() ?? '';
-                                        if (trimmed.isEmpty) {
-                                          return l10n.translate('login_identifier_required');
-                                        }
-                                        if (trimmed.contains('@')) {
-                                          if (!trimmed.contains('.') || trimmed.startsWith('@') || trimmed.endsWith('@')) {
-                                            return l10n.translate('login_identifier_invalid');
-                                          }
-                                        } else {
-                                          final digits = trimmed.replaceAll(RegExp(r'\D'), '');
-                                          if (digits.length < 7 && trimmed.length < 4) {
-                                            return l10n.translate('login_identifier_invalid');
-                                          }
-                                        }
-                                        return null;
+                                          keyboardType: TextInputType.text,
+                                          textInputAction: TextInputAction.next,
+                                          scrollPadding: const EdgeInsets.only(bottom: 120, top: 40),
+                                          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                                          style: ArabicTypography.bodyStyle(
+                                            ctx,
+                                            text: _emailController.text,
+                                            color: const Color(0xFF1A1A1A),
+                                            fontSize: 16,
+                                          ),
+                                          decoration: InputDecoration(
+                                            hintText: l10n.translate('login_identifier_hint'),
+                                            hintStyle: ArabicTypography.bodyStyle(
+                                              ctx,
+                                              color: Colors.grey.shade400,
+                                            ),
+                                            filled: true,
+                                            fillColor: Colors.transparent,
+                                            isDense: true,
+                                            contentPadding: const EdgeInsets.symmetric(
+                                              horizontal: 24,
+                                              vertical: 20,
+                                            ),
+                                            border: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(9999),
+                                              borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
+                                              gapPadding: 0,
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(9999),
+                                              borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5),
+                                              gapPadding: 0,
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(9999),
+                                              borderSide: const BorderSide(
+                                                color: Color(0xFFFF2D78),
+                                                width: 1.5,
+                                              ),
+                                              gapPadding: 0,
+                                            ),
+                                            errorBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(9999),
+                                              borderSide: const BorderSide(color: Colors.red, width: 1.5),
+                                              gapPadding: 0,
+                                            ),
+                                            focusedErrorBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(9999),
+                                              borderSide: const BorderSide(color: Colors.red, width: 1.5),
+                                              gapPadding: 0,
+                                            ),
+                                          ),
+                                          validator: (value) {
+                                            final trimmed = value?.trim() ?? '';
+                                            if (trimmed.isEmpty) {
+                                              return l10n.translate('login_identifier_required');
+                                            }
+                                            if (trimmed.contains('@')) {
+                                              if (!trimmed.contains('.') || trimmed.startsWith('@') || trimmed.endsWith('@')) {
+                                                return l10n.translate('login_identifier_invalid');
+                                              }
+                                            } else {
+                                              final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+                                              if (digits.length < 7 && trimmed.length < 4) {
+                                                return l10n.translate('login_identifier_invalid');
+                                              }
+                                            }
+                                            return null;
+                                          },
+                                        );
                                       },
                                     ),
                                   ],
@@ -817,7 +832,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Padding(
-                                      padding: const EdgeInsets.only(left: 20, bottom: 8),
+                                      padding: const EdgeInsetsDirectional.only(start: 20, bottom: 8),
                                       child: Text(
                                         l10n.password,
                                         style: ArabicTypography.bodyStyle(
@@ -831,6 +846,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     TextFormField(
                                       controller: _passwordController,
                                       textDirection: TextDirection.ltr,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: TextDirection.ltr,
+                                      ),
                                       inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
                                       focusNode: _passwordFocusNode,
                                       obscureText: _obscurePassword,
@@ -1242,6 +1261,10 @@ class _SetNewPasswordDialogState extends State<_SetNewPasswordDialog> {
                 controller: _newPasswordCtrl,
                 obscureText: _obscureNew,
                 textDirection: TextDirection.ltr,
+                textAlign: BidiTextHelper.resolveInputAlign(
+                  isRtlUi: ArabicTypography.isArabic(context),
+                  inputDirection: TextDirection.ltr,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
@@ -1292,6 +1315,10 @@ class _SetNewPasswordDialogState extends State<_SetNewPasswordDialog> {
                 controller: _confirmPasswordCtrl,
                 obscureText: _obscureConfirm,
                 textDirection: TextDirection.ltr,
+                textAlign: BidiTextHelper.resolveInputAlign(
+                  isRtlUi: ArabicTypography.isArabic(context),
+                  inputDirection: TextDirection.ltr,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
@@ -1535,20 +1562,29 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   style: TextStyle(color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 16),
-                TextField(
+                DynamicBidiDirectionBuilder(
                   controller: _emailController,
-                  enabled: !_isSubmitting,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _handleSubmit(),
-                  onChanged: (_) {
-                    if (_inlineError != null) {
-                      setState(() => _inlineError = null);
-                    }
-                  },
-                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                  style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 16),
+                  emptyFallback: ArabicTypography.isArabic(context)
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
+                  builder: (ctx, inputDirection) => TextField(
+                    controller: _emailController,
+                    enabled: !_isSubmitting,
+                    textDirection: inputDirection,
+                    textAlign: BidiTextHelper.resolveInputAlign(
+                      isRtlUi: ArabicTypography.isArabic(ctx),
+                      inputDirection: inputDirection,
+                    ),
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _handleSubmit(),
+                    onChanged: (_) {
+                      if (_inlineError != null) {
+                        setState(() => _inlineError = null);
+                      }
+                    },
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                    style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 16),
                   decoration: InputDecoration(
                     hintText: l10n.translate('forgot_password_identifier_hint'),
                     hintStyle: TextStyle(color: Colors.grey.shade400),
@@ -1580,10 +1616,11 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                     ),
                   ),
                 ),
+                ),
                 if (_inlineError != null) ...[
                   const SizedBox(height: 10),
                   Padding(
-                    padding: const EdgeInsets.only(left: 10),
+                    padding: const EdgeInsetsDirectional.only(start: 10),
                     child: Text(
                       _inlineError!,
                       style: TextStyle(

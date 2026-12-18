@@ -8126,6 +8126,7 @@ class _AnnouncementComposerDialogState
           : _generateContent();
 
       String? targetAnnouncementId;
+      var failedAttachments = 0;
       if (widget.announcement != null) {
         // Editing existing announcement
         targetAnnouncementId = widget.announcement!.id;
@@ -8154,7 +8155,106 @@ class _AnnouncementComposerDialogState
             debugPrint('Delete attachment error: $e');
           }
         }
+
+        if (_pendingFiles.isNotEmpty) {
+          for (final file in _pendingFiles) {
+            debugPrint('Uploading: ${file.name} (${file.bytes.length} bytes)');
+            try {
+              await notifier.uploadAttachment(
+                announcementId: targetAnnouncementId,
+                scope: _scope,
+                fileName: file.name,
+                fileBytes: file.bytes,
+                mimeType: file.mimeType,
+                displayName: file.customDisplayName,
+              );
+              debugPrint('Upload success: ${file.name}');
+            } catch (uploadError) {
+              failedAttachments++;
+              debugPrint('Upload error: $uploadError');
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      UserFriendlyError.format(
+                        uploadError,
+                        fallback:
+                            'Unable to upload attachment "${file.name}". Please try again.',
+                      ),
+                    ),
+                    backgroundColor: AppColors.error,
+                    duration: const Duration(seconds: 5),
+                  ),
+                );
+              }
+            }
+          }
+        }
       } else {
+        // Pre-upload attachments before INSERT so DB push triggers and Realtime
+        // subscribers receive attachment_url and payload.image_url immediately.
+        final preUploaded = <({_PendingFile file, String url})>[];
+        if (_pendingFiles.isNotEmpty) {
+          for (final file in _pendingFiles) {
+            debugPrint('Pre-uploading: ${file.name} (${file.bytes.length} bytes)');
+            try {
+              final url = await notifier.uploadAttachmentFile(
+                fileName: file.name,
+                fileBytes: file.bytes,
+                mimeType: file.mimeType,
+              );
+              preUploaded.add((file: file, url: url));
+              debugPrint('Pre-upload success: ${file.name}');
+            } catch (uploadError) {
+              failedAttachments++;
+              debugPrint('Upload error: $uploadError');
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      UserFriendlyError.format(
+                        uploadError,
+                        fallback:
+                            'Unable to upload attachment "${file.name}". Please try again.',
+                      ),
+                    ),
+                    backgroundColor: AppColors.error,
+                    duration: const Duration(seconds: 5),
+                  ),
+                );
+              }
+            }
+          }
+        }
+
+        String? firstImageUrl;
+        for (final item in preUploaded) {
+          if (isAnnouncementImageFile(item.file.name, item.file.mimeType)) {
+            firstImageUrl = item.url;
+            break;
+          }
+        }
+        final firstUrl = preUploaded.isNotEmpty ? preUploaded.first.url : null;
+        final firstName =
+            preUploaded.isNotEmpty ? preUploaded.first.file.name : null;
+
+        final createPayload = Map<String, dynamic>.from(payload);
+        if (firstImageUrl != null && firstImageUrl.isNotEmpty) {
+          createPayload['image_url'] = firstImageUrl;
+        }
+        if (preUploaded.isNotEmpty) {
+          createPayload['attachments'] = preUploaded
+              .map(
+                (item) => {
+                  'file_url': item.url,
+                  'file_name': item.file.name,
+                  'file_type': item.file.mimeType,
+                  'file_size': item.file.bytes.length,
+                },
+              )
+              .toList();
+        }
+
         // Creating new announcement
         targetAnnouncementId = await notifier.create(
           title: title,
@@ -8169,44 +8269,31 @@ class _AnnouncementComposerDialogState
           senderLabel: _senderType == 'teacher'
               ? _senderLabelCtrl.text.trim()
               : null,
-          payload: payload,
+          payload: createPayload,
+          attachmentUrl: firstImageUrl ?? firstUrl,
+          attachmentName: firstName,
+          hasAttachment: preUploaded.isNotEmpty,
         );
         debugPrint(
-          'Created announcement: $targetAnnouncementId, pending files: ${_pendingFiles.length}',
+          'Created announcement: $targetAnnouncementId, uploaded files: ${preUploaded.length}',
         );
-      }
 
-      var failedAttachments = 0;
-      if (_pendingFiles.isNotEmpty && targetAnnouncementId != null) {
-        for (final file in _pendingFiles) {
-          debugPrint('Uploading: ${file.name} (${file.bytes.length} bytes)');
-          try {
-            await notifier.uploadAttachment(
-              announcementId: targetAnnouncementId,
-              scope: _scope,
-              fileName: file.name,
-              fileBytes: file.bytes,
-              mimeType: file.mimeType,
-              displayName: file.customDisplayName,
-            );
-            debugPrint('Upload success: ${file.name}');
-          } catch (uploadError) {
-            failedAttachments++;
-            debugPrint('Upload error: $uploadError');
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    UserFriendlyError.format(
-                      uploadError,
-                      fallback:
-                          'Unable to upload attachment "${file.name}". Please try again.',
-                    ),
-                  ),
-                  backgroundColor: AppColors.error,
-                  duration: const Duration(seconds: 5),
-                ),
+        if (targetAnnouncementId != null) {
+          for (final item in preUploaded) {
+            try {
+              await notifier.attachUploadedFileMetadata(
+                announcementId: targetAnnouncementId,
+                scope: _scope,
+                fileName: item.file.name,
+                publicUrl: item.url,
+                mimeType: item.file.mimeType,
+                fileSize: item.file.bytes.length,
+                displayName: item.file.customDisplayName,
+                updateAnnouncementRecord: false,
               );
+            } catch (metaError) {
+              failedAttachments++;
+              debugPrint('Metadata save error: $metaError');
             }
           }
         }

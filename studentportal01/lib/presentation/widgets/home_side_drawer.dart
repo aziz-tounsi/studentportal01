@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +8,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/arabic_typography.dart';
 import '../providers/auth_provider.dart';
 import '../providers/nav_bar_provider.dart';
+import 'adaptive_glass.dart';
 import 'bouncing_wrapper.dart';
 
 class HomeSideDrawer extends ConsumerWidget {
@@ -101,49 +101,56 @@ class HomeSideDrawer extends ConsumerWidget {
           width: drawerWidth,
           duration: const Duration(milliseconds: 320),
           curve: Curves.easeOutCubic,
-          child: GestureDetector(
-            onHorizontalDragUpdate: (details) {
-              final delta = details.primaryDelta ?? 0;
-              if (isRtl) {
-                if (delta > 6) {
-                  ref.read(sideDrawerOpenProvider.notifier).state = false;
-                }
-              } else {
-                if (delta < -6) {
-                  ref.read(sideDrawerOpenProvider.notifier).state = false;
-                }
-              }
-            },
-            onHorizontalDragEnd: (details) {
-              final vel = details.primaryVelocity ?? 0;
-              if (isRtl) {
-                if (vel > 80) {
-                  ref.read(sideDrawerOpenProvider.notifier).state = false;
-                }
-              } else {
-                if (vel < -80) {
-                  ref.read(sideDrawerOpenProvider.notifier).state = false;
-                }
-              }
-            },
-            child: ClipRRect(
-              borderRadius: BorderRadius.zero,
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.78),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.12),
-                        blurRadius: 20,
-                        offset: Offset(isRtl ? -8 : 8, 0),
-                      ),
-                    ],
-                  ),
-                  child: SafeArea(
-                    child: Column(
-                      children: [
+          child: !isDrawerOpen
+              ? const SizedBox.shrink()
+              : GestureDetector(
+                  onHorizontalDragUpdate: (details) {
+                    final delta = details.primaryDelta ?? 0;
+                    if (isRtl) {
+                      if (delta > 6) {
+                        ref.read(sideDrawerOpenProvider.notifier).state = false;
+                      }
+                    } else {
+                      if (delta < -6) {
+                        ref.read(sideDrawerOpenProvider.notifier).state = false;
+                      }
+                    }
+                  },
+                  onHorizontalDragEnd: (details) {
+                    final vel = details.primaryVelocity ?? 0;
+                    if (isRtl) {
+                      if (vel > 80) {
+                        ref.read(sideDrawerOpenProvider.notifier).state = false;
+                      }
+                    } else {
+                      if (vel < -80) {
+                        ref.read(sideDrawerOpenProvider.notifier).state = false;
+                      }
+                    }
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.zero,
+                    child: GlassEffectHelper.adaptiveBlur(
+                      sigmaX: 24,
+                      sigmaY: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(
+                            alpha: GlassEffectHelper.supportsExpensiveLiveBlur
+                                ? 0.78
+                                : 0.94,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 20,
+                              offset: Offset(isRtl ? -8 : 8, 0),
+                            ),
+                          ],
+                        ),
+                        child: SafeArea(
+                          child: Column(
+                            children: [
                         const SizedBox(height: 24),
                         _DrawerItem(
                           icon: Icons.person_rounded,

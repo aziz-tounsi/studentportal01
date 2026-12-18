@@ -8,6 +8,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../core/utils/bidi_text_helper.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/locale_provider.dart';
 import '../../providers/nav_bar_provider.dart';
@@ -157,6 +158,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       controller: oldPasswordCtrl,
                       obscureText: obscureOld,
                       textDirection: TextDirection.ltr,
+                      textAlign: BidiTextHelper.resolveInputAlign(
+                        isRtlUi: isAr,
+                        inputDirection: TextDirection.ltr,
+                      ),
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),
@@ -189,6 +194,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       controller: newPasswordCtrl,
                       obscureText: obscureNew,
                       textDirection: TextDirection.ltr,
+                      textAlign: BidiTextHelper.resolveInputAlign(
+                        isRtlUi: isAr,
+                        inputDirection: TextDirection.ltr,
+                      ),
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),
@@ -221,6 +230,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       controller: confirmPasswordCtrl,
                       obscureText: obscureConfirm,
                       textDirection: TextDirection.ltr,
+                      textAlign: BidiTextHelper.resolveInputAlign(
+                        isRtlUi: isAr,
+                        inputDirection: TextDirection.ltr,
+                      ),
                       style: isAr
                           ? ArabicTypography.body(color: const Color(0xFF1E293B))
                           : const TextStyle(color: Color(0xFF1E293B)),

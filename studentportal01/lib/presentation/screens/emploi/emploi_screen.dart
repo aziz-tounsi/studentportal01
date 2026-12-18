@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +13,7 @@ import '../../../core/services/connectivity_service.dart';
 import '../../../data/services/offline_cache_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/student_context_provider.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/semester_navigator.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/emploi_skeleton.dart';
@@ -30,13 +31,41 @@ final emploiRefreshingProvider = StateProvider<bool>((ref) => false);
 
 // Detect if currently in an exam period
 final isExamPeriodProvider = FutureProvider<bool>((ref) async {
-  if (ConnectivityService.instance.isOffline) return false;
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId ?? s.enrollment?.classInfo?.schoolId,
+      ),
+    ),
+  );
+  final userId = authSlice.userId;
+  final schoolId = authSlice.schoolId ?? OfflineCacheService.instance.activeSchoolId ?? '';
+  final cacheKey = schoolId.isNotEmpty ? 'cached_is_exam_period_$schoolId' : null;
+
+  bool? readCachedExamPeriod() {
+    if (cacheKey == null) return null;
+    final map = OfflineCacheService.instance.getMap(cacheKey);
+    if (map != null && map['is_exam_period'] is bool) {
+      return map['is_exam_period'] as bool;
+    }
+    return null;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    return readCachedExamPeriod() ?? false;
+  }
+
   try {
     final contextAsync = await ref.watch(studentContextProvider.future).timeout(
       const Duration(seconds: 3),
       onTimeout: () => null,
     );
-    if (contextAsync == null || contextAsync.schoolId.isEmpty) return false;
+    final resolvedSchoolId =
+        (contextAsync != null && contextAsync.schoolId.isNotEmpty)
+            ? contextAsync.schoolId
+            : schoolId;
+    if (resolvedSchoolId.isEmpty) return readCachedExamPeriod() ?? false;
 
     final today = DateTime.now();
     final todayStr =
@@ -44,23 +73,33 @@ final isExamPeriodProvider = FutureProvider<bool>((ref) async {
 
     final examCheck = await Supabase.instance.client
         .rpc('get_active_exam_period', params: {
-      'p_school_id': contextAsync.schoolId,
+      'p_school_id': resolvedSchoolId,
       'p_date': todayStr,
     }).timeout(const Duration(seconds: 3));
-    if (examCheck != null) return true;
 
-    // Fallback direct query on exam_periods table
-    final directCheck = await Supabase.instance.client
-        .from('exam_periods')
-        .select('id')
-        .eq('school_id', contextAsync.schoolId)
-        .or('is_active.eq.true,and(start_date.lte.$todayStr,end_date.gte.$todayStr)')
-        .maybeSingle()
-        .timeout(const Duration(seconds: 3));
+    bool active;
+    if (examCheck != null) {
+      active = true;
+    } else {
+      final directCheck = await Supabase.instance.client
+          .from('exam_periods')
+          .select('id')
+          .eq('school_id', resolvedSchoolId)
+          .or('is_active.eq.true,and(start_date.lte.$todayStr,end_date.gte.$todayStr)')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 3));
+      active = directCheck != null;
+    }
 
-    return directCheck != null;
+    await OfflineCacheService.instance.setJson(
+      'cached_is_exam_period_$resolvedSchoolId',
+      {'is_exam_period': active},
+      userId: userId,
+      schoolId: resolvedSchoolId,
+    );
+    return active;
   } catch (_) {
-    return false;
+    return readCachedExamPeriod() ?? false;
   }
 });
 
@@ -198,7 +237,7 @@ final timetableProvider = FutureProvider<List<TimetableSlotModel>>((ref) async {
   // Instant offline return
   if (ConnectivityService.instance.isOffline) {
     final cachedList = getCachedTimetable();
-    if (cachedList != null && cachedList.isNotEmpty) return cachedList;
+    return cachedList ?? const [];
   }
 
   final supabase = Supabase.instance.client;
@@ -758,15 +797,15 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                       final blur = _expandFadeAnimation.value * 16.0;
                       return IgnorePointer(
                         child: ClipRect(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(
-                              sigmaX: blur,
-                              sigmaY: blur,
-                              tileMode: TileMode.clamp,
-                            ),
+                          child: GlassEffectHelper.adaptiveBlur(
+                            sigmaX: blur,
+                            sigmaY: blur,
                             child: Container(
                               color: Colors.black.withValues(
-                                alpha: _expandFadeAnimation.value * 0.20,
+                                alpha: _expandFadeAnimation.value *
+                                    (GlassEffectHelper.supportsExpensiveLiveBlur
+                                        ? 0.20
+                                        : 0.40),
                               ),
                             ),
                           ),
@@ -1197,7 +1236,11 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                             color: Colors.white.withValues(alpha: 0.3),
                             image: (slot.teacherPhotoUrl != null && slot.teacherPhotoUrl!.isNotEmpty)
                                 ? DecorationImage(
-                                    image: NetworkImage(slot.teacherPhotoUrl!),
+                                    image: CachedNetworkImageProvider(
+                                      slot.teacherPhotoUrl!,
+                                      maxWidth: 96,
+                                      maxHeight: 96,
+                                    ),
                                     fit: BoxFit.cover,
                                   )
                                 : null,
@@ -1357,7 +1400,11 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
                                 radius: 17,
                                 backgroundColor: Colors.grey.shade200,
                                 backgroundImage: slot.teacherPhotoUrl != null
-                                    ? NetworkImage(slot.teacherPhotoUrl!)
+                                    ? CachedNetworkImageProvider(
+                                        slot.teacherPhotoUrl!,
+                                        maxWidth: 140,
+                                        maxHeight: 140,
+                                      )
                                     : null,
                                 child: slot.teacherPhotoUrl == null
                                     ? const Icon(Icons.person, color: Color(0xFF9CA3AF), size: 18)

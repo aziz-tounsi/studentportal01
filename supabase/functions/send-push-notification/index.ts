@@ -189,6 +189,8 @@ serve(async (req: Request) => {
     const {
       title,
       body,
+      imageUrl = null,
+      image = null,
       userIds = [],
       classId = null,
       schoolId = null,
@@ -200,6 +202,19 @@ serve(async (req: Request) => {
       String(title ?? "").trim() || "Nouvelle notification";
     const effectiveBody =
       String(body ?? "").trim() || "Nouvelle mise à jour disponible";
+    const rawImageCandidate =
+      imageUrl ??
+      image ??
+      (data && typeof data === "object"
+        ? (data as Record<string, unknown>).image_url ??
+          (data as Record<string, unknown>).imageUrl
+        : null);
+    const effectiveImageUrl =
+      typeof rawImageCandidate === "string" &&
+      (rawImageCandidate.trim().startsWith("https://") ||
+        rawImageCandidate.trim().startsWith("http://"))
+        ? rawImageCandidate.trim()
+        : null;
 
     // 2. Resolve eligible user IDs from userIds / classId / schoolId
     let scopedUserIds: string[] = Array.isArray(userIds)
@@ -368,6 +383,9 @@ serve(async (req: Request) => {
       body: effectiveBody,
       click_action: "FLUTTER_NOTIFICATION_CLICK",
     };
+    if (effectiveImageUrl) {
+      stringData.image_url = effectiveImageUrl;
+    }
     if (data && typeof data === "object") {
       for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
         if (v !== undefined && v !== null) {
@@ -400,6 +418,7 @@ serve(async (req: Request) => {
                   notification: {
                     title: effectiveTitle,
                     body: effectiveBody,
+                    ...(effectiveImageUrl ? { image: effectiveImageUrl } : {}),
                   },
                   data: stringData,
                   android: {
@@ -414,6 +433,7 @@ serve(async (req: Request) => {
                       notification_priority: "PRIORITY_MAX",
                       visibility: "PUBLIC",
                       click_action: "FLUTTER_NOTIFICATION_CLICK",
+                      ...(effectiveImageUrl ? { image: effectiveImageUrl } : {}),
                     },
                   },
                   apns: {
@@ -423,8 +443,12 @@ serve(async (req: Request) => {
                     payload: {
                       aps: {
                         sound: "default",
+                        ...(effectiveImageUrl ? { "mutable-content": 1 } : {}),
                       },
                     },
+                    ...(effectiveImageUrl
+                      ? { fcm_options: { image: effectiveImageUrl } }
+                      : {}),
                   },
                 },
               }),

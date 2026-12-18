@@ -435,6 +435,10 @@ class _WriteSuggestionScreenState extends ConsumerState<WriteSuggestionScreen> {
                                 builder: (context, inputDirection) => TextField(
                                   controller: _contentController,
                                   textDirection: inputDirection,
+                                  textAlign: BidiTextHelper.resolveInputAlign(
+                                    isRtlUi: ArabicTypography.isArabic(context),
+                                    inputDirection: inputDirection,
+                                  ),
                                   maxLines: 6,
                                   style: ArabicTypography.bodyStyle(
                                     context,

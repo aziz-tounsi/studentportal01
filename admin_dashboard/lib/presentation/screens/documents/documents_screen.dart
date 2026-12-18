@@ -3948,12 +3948,6 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         } else {
           _uploadingDocsSkeletonCount = (_uploadingDocsSkeletonCount - 1).clamp(0, 999);
         }
-
-        if (_titleController.text.trim().isEmpty) {
-          _titleController.text = file.name
-              .replaceAll(RegExp(r'\.[^.]+$'), '')
-              .replaceAll('_', ' ');
-        }
       }
 
       if (mounted) {
@@ -4094,12 +4088,15 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
             ),
           )
           .toList();
+      final effectiveTitle = baseTitle.isNotEmpty
+          ? baseTitle
+          : generateAutoDocumentTitle(attachmentItems);
       final first = _uploadedFiles.first;
 
       if (isEditing) {
         await notifier.updateDocument(
           id: widget.editDoc!.id,
-          title: baseTitle,
+          title: effectiveTitle,
           description: description,
           fileUrl: first.fileUrl,
           fileName: first.fileName,
@@ -4119,7 +4116,7 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
         );
       } else {
         await notifier.create(
-          title: baseTitle,
+          title: effectiveTitle,
           description: description,
           fileUrl: first.fileUrl,
           fileName: first.fileName,
@@ -4306,17 +4303,14 @@ class _DocumentFormDialogState extends ConsumerState<_DocumentFormDialog> {
                         const SizedBox(height: 16),
                       ],
 
-                      // Titre du document
-                      _buildFieldLabel('TITRE DU DOCUMENT *'),
+                      // Titre du document (optionnel : titre automatique si vide)
+                      _buildFieldLabel('TITRE DU DOCUMENT (OPTIONNEL)'),
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: _titleController,
                         style: const TextStyle(fontSize: 14),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Le titre est obligatoire'
-                            : null,
                         decoration: _inputDecoration(
-                          'Ex: Attestation de scolarité 2026/2027',
+                          'Laissez vide pour titrer automatiquement (ex: 2 photos reçues)',
                         ),
                       ),
                       const SizedBox(height: 18),

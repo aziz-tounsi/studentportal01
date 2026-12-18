@@ -5,8 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/l10n/app_localizations.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
+import '../../../data/services/offline_cache_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/nav_bar_provider.dart';
 import '../../providers/school_provider.dart';
@@ -22,31 +24,20 @@ String _firstNonEmpty(List<dynamic> candidates, {String fallback = ''}) {
   return fallback;
 }
 
-// Provider to fetch live contact info strictly for the active student's school
-final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  final authSchoolId = ref.watch(authProvider.select((s) => s.user?.schoolId ?? ''));
-  final school = await ref.watch(schoolProvider.future);
-  final schoolId = school?.id ?? authSchoolId;
+const Map<String, dynamic> _defaultContactScheduleDays = {
+  'lun': {'label': 'Lun', 'fullName': 'Lundi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'mar': {'label': 'Mar', 'fullName': 'Mardi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'mer': {'label': 'Mer', 'fullName': 'Mercredi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'jeu': {'label': 'Jeu', 'fullName': 'Jeudi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'ven': {'label': 'Ven', 'fullName': 'Vendredi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'sam': {'label': 'Sam', 'fullName': 'Samedi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
+  'dim': {'label': 'Dim', 'fullName': 'Dimanche', 'open': '08h00', 'close': '17h00', 'isClosed': true},
+};
 
-  Map<String, dynamic> settings = {};
-  if (schoolId.isNotEmpty) {
-    try {
-      final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('app_settings')
-          .select()
-          .eq('key', 'contact_info')
-          .eq('school_id', schoolId)
-          .maybeSingle();
-
-      if (response != null && response['value'] != null) {
-        settings = Map<String, dynamic>.from(response['value'] as Map);
-      }
-    } catch (e) {
-      debugPrint('Note fetching scoped contact settings: $e');
-    }
-  }
-
+Map<String, dynamic> _buildContactPayload({
+  required Map<String, dynamic> settings,
+  required dynamic school,
+}) {
   return {
     'phone': _firstNonEmpty([settings['phone'], school?.phone]),
     'email': _firstNonEmpty([settings['email'], school?.email]),
@@ -68,16 +59,78 @@ final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
     'hours': settings['hours'] ?? 'Lun - Sam: 08:00 - 17:00',
     'schedule_badge': settings['schedule_badge'] ?? 'Ouvert',
     'schedule_description': settings['schedule_description'] ?? '',
-    'schedule_days': settings['schedule_days'] ?? const {
-      'lun': {'label': 'Lun', 'fullName': 'Lundi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'mar': {'label': 'Mar', 'fullName': 'Mardi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'mer': {'label': 'Mer', 'fullName': 'Mercredi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'jeu': {'label': 'Jeu', 'fullName': 'Jeudi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'ven': {'label': 'Ven', 'fullName': 'Vendredi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'sam': {'label': 'Sam', 'fullName': 'Samedi', 'open': '08h00', 'close': '17h00', 'isClosed': false},
-      'dim': {'label': 'Dim', 'fullName': 'Dimanche', 'open': '08h00', 'close': '17h00', 'isClosed': true},
-    },
+    'schedule_days': settings['schedule_days'] ?? _defaultContactScheduleDays,
   };
+}
+
+// Provider to fetch live contact info strictly for the active student's school with offline cache
+final contactInfoProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+  final authSlice = ref.watch(
+    authProvider.select(
+      (s) => (userId: s.user?.id, schoolId: s.user?.schoolId ?? ''),
+    ),
+  );
+  final school = await ref.watch(schoolProvider.future);
+  final schoolId = (school?.id ?? '').isNotEmpty ? school!.id : authSlice.schoolId;
+  final cacheKey = schoolId.isNotEmpty ? 'contact_info_$schoolId' : null;
+
+  Map<String, dynamic>? readCachedContact() {
+    if (cacheKey == null) return null;
+    final cached = OfflineCacheService.instance.getMap(cacheKey);
+    if (cached == null || cached.isEmpty) return null;
+    return cached;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    final cached = readCachedContact();
+    if (cached != null) return cached;
+  }
+
+  Map<String, dynamic> settings = {};
+  if (schoolId.isNotEmpty && !ConnectivityService.instance.isOffline) {
+    try {
+      final supabase = Supabase.instance.client;
+      final response = await supabase
+          .from('app_settings')
+          .select()
+          .eq('key', 'contact_info')
+          .eq('school_id', schoolId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+
+      if (response != null && response['value'] != null) {
+        settings = Map<String, dynamic>.from(response['value'] as Map);
+        final payload = _buildContactPayload(settings: settings, school: school);
+        await OfflineCacheService.instance.setJson(
+          cacheKey!,
+          payload,
+          userId: authSlice.userId,
+          schoolId: schoolId,
+        );
+        ConnectivityService.instance.reportNetworkSuccess();
+        return payload;
+      }
+    } catch (e) {
+      ConnectivityService.instance.reportNetworkError(e);
+      debugPrint('Note fetching scoped contact settings: $e');
+      final cached = readCachedContact();
+      if (cached != null) return cached;
+    }
+  }
+
+  final fallback = readCachedContact();
+  if (fallback != null && settings.isEmpty) return fallback;
+
+  final payload = _buildContactPayload(settings: settings, school: school);
+  if (cacheKey != null) {
+    await OfflineCacheService.instance.setJson(
+      cacheKey,
+      payload,
+      userId: authSlice.userId,
+      schoolId: schoolId,
+    );
+  }
+  return payload;
 });
 
 class ContactScreen extends ConsumerWidget {

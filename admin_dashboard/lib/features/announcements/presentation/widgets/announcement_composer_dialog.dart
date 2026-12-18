@@ -272,48 +272,103 @@ class _AnnouncementComposerDialogState
         payload: _buildPayload(), // Type-specific structured fields
       );
 
-      // Save announcement
+      // Save announcement (for creates, pre-upload attachments first so INSERT trigger & push receive the image immediately)
       Announcement savedAnnouncement;
+      String? firstImageUrl;
+
       if (widget.existing != null) {
         savedAnnouncement = await _repository.updateAnnouncement(announcement);
+
+        String? firstAttachmentUrl;
+        String? firstAttachmentName;
+        for (final pending in _pendingAttachments) {
+          final url = await _repository.uploadAttachment(
+            announcementId: savedAnnouncement.id,
+            fileName: pending.fileName,
+            fileBytes: pending.bytes,
+            mimeType: pending.mimeType,
+          );
+          await _repository.saveAttachmentMetadata(
+            scope: _scope == AnnouncementScope.global ? 'global' : 'class',
+            announcementId: savedAnnouncement.id,
+            fileUrl: url,
+            fileName: pending.fileName,
+            mimeType: pending.mimeType,
+            sizeBytes: pending.bytes.length,
+          );
+          firstAttachmentUrl ??= url;
+          firstAttachmentName ??= pending.fileName;
+          if (firstImageUrl == null &&
+              isAnnouncementImageFile(pending.fileName, pending.mimeType)) {
+            firstImageUrl = url;
+          }
+        }
+
+        if (firstAttachmentUrl != null) {
+          savedAnnouncement = savedAnnouncement.copyWith(
+            attachmentUrl: firstImageUrl ?? firstAttachmentUrl,
+            attachmentName: firstAttachmentName,
+          );
+          await _repository.updateAnnouncement(savedAnnouncement);
+        }
       } else {
+        final preUploaded = <({dynamic pending, String url})>[];
+        String? firstAttachmentUrl;
+        String? firstAttachmentName;
+
+        for (final pending in _pendingAttachments) {
+          final url = await _repository.uploadAttachment(
+            fileName: pending.fileName,
+            fileBytes: pending.bytes,
+            mimeType: pending.mimeType,
+          );
+          preUploaded.add((pending: pending, url: url));
+          firstAttachmentUrl ??= url;
+          firstAttachmentName ??= pending.fileName;
+          if (firstImageUrl == null &&
+              isAnnouncementImageFile(pending.fileName, pending.mimeType)) {
+            firstImageUrl = url;
+          }
+        }
+
+        if (preUploaded.isNotEmpty) {
+          final updatedPayload = Map<String, dynamic>.from(announcement.payload);
+          if (firstImageUrl != null) {
+            updatedPayload['image_url'] = firstImageUrl;
+          }
+          updatedPayload['attachments'] = preUploaded
+              .map(
+                (item) => {
+                  'file_url': item.url,
+                  'file_name': item.pending.fileName,
+                  'file_type': item.pending.mimeType,
+                  'file_size': item.pending.bytes.length,
+                },
+              )
+              .toList();
+
+          announcement = announcement.copyWith(
+            attachmentUrl: firstImageUrl ?? firstAttachmentUrl,
+            attachmentName: firstAttachmentName,
+            payload: updatedPayload,
+          );
+        }
+
         savedAnnouncement = await _repository.createAnnouncement(announcement);
-      }
 
-      // Upload new attachments
-      String? firstAttachmentUrl;
-      String? firstAttachmentName;
-
-      for (final pending in _pendingAttachments) {
-        final url = await _repository.uploadAttachment(
-          announcementId: savedAnnouncement.id,
-          fileName: pending.fileName,
-          fileBytes: pending.bytes,
-          mimeType: pending.mimeType,
-        );
-
-        // Save metadata
-        await _repository.saveAttachmentMetadata(
-          scope: _scope == AnnouncementScope.global ? 'global' : 'class',
-          announcementId: savedAnnouncement.id,
-          fileUrl: url,
-          fileName: pending.fileName,
-          mimeType: pending.mimeType,
-          sizeBytes: pending.bytes.length,
-        );
-
-        // Keep first attachment for backward compatibility
-        firstAttachmentUrl ??= url;
-        firstAttachmentName ??= pending.fileName;
-      }
-
-      // Update announcement with first attachment URL for backward compatibility
-      if (firstAttachmentUrl != null) {
-        savedAnnouncement = savedAnnouncement.copyWith(
-          attachmentUrl: firstAttachmentUrl,
-          attachmentName: firstAttachmentName,
-        );
-        await _repository.updateAnnouncement(savedAnnouncement);
+        final metadataScope = _scope == AnnouncementScope.global
+            ? 'global'
+            : (_scope == AnnouncementScope.student ? 'student' : 'class');
+        for (final item in preUploaded) {
+          await _repository.saveAttachmentMetadata(
+            scope: metadataScope,
+            announcementId: savedAnnouncement.id,
+            fileUrl: item.url,
+            fileName: item.pending.fileName,
+            mimeType: item.pending.mimeType,
+            sizeBytes: item.pending.bytes.length,
+          );
+        }
       }
 
       if (widget.existing == null) {
@@ -330,6 +385,7 @@ class _AnnouncementComposerDialogState
             body: notifBody,
             targetSchoolId: widget.schoolId,
             route: '/notifications?id=${savedAnnouncement.id}',
+            imageUrl: firstImageUrl,
             extraData: {
               'table': 'announcements_global',
               'record_id': savedAnnouncement.id,
@@ -341,6 +397,7 @@ class _AnnouncementComposerDialogState
             body: notifBody,
             targetClassId: _selectedClassId,
             route: '/messages?id=${savedAnnouncement.id}',
+            imageUrl: firstImageUrl,
             extraData: {
               'table': 'announcements_class',
               'record_id': savedAnnouncement.id,

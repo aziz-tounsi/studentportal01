@@ -297,7 +297,7 @@ class AnnouncementRepository {
   /// Upload attachment to storage
   /// Throws descriptive error if bucket is missing
   Future<String> uploadAttachment({
-    required String announcementId,
+    String? announcementId,
     required String fileName,
     required Uint8List fileBytes,
     required String mimeType,
@@ -316,7 +316,10 @@ class AnnouncementRepository {
     // Generate unique path
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final path = 'announcements/$announcementId/${timestamp}_$safeName';
+    final folder = (announcementId != null && announcementId.isNotEmpty)
+        ? announcementId
+        : 'preupload';
+    final path = 'announcements/$folder/${timestamp}_$safeName';
 
     await _client.storage
         .from(bucketName)

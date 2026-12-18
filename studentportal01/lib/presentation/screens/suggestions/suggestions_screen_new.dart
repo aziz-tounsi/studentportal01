@@ -15,6 +15,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
 import '../../../core/theme/responsive.dart';
 import '../../providers/suggestions_provider.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../providers/nav_bar_provider.dart';
 import '../../widgets/detail_modal_sheet.dart';
@@ -1842,11 +1843,8 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
               // Normal header - slides out and blurs on hiding / un-blurs on showing
               Transform.translate(
                 offset: Offset(-60 * slideValue, 0),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: headerBlur,
-                    sigmaY: headerBlur,
-                  ),
+                child: GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: headerBlur,
                   child: Opacity(
                     opacity: fadeOut.clamp(0.0, 1.0),
                     child: Row(
@@ -2032,6 +2030,10 @@ class _SuggestionsScreenState extends ConsumerState<SuggestionsScreen>
                                       controller: _searchController,
                                       focusNode: _searchFocusNode,
                                       textDirection: inputDirection,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: inputDirection,
+                                      ),
                                       cursorColor: Colors.grey[800],
                                       textAlignVertical: TextAlignVertical.center,
                                       onChanged: (value) => setState(

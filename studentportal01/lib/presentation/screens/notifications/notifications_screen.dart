@@ -11,6 +11,7 @@ import '../../widgets/skeleton_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../providers/announcements_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/detail_modal_sheet.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../providers/nav_bar_provider.dart';
@@ -139,11 +140,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
               // Normal header - slides out to left and blurs on hiding / un-blurs on showing
               Transform.translate(
                 offset: Offset(-60 * slideValue, 0),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: headerBlur,
-                    sigmaY: headerBlur,
-                  ),
+                child: GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: headerBlur,
                   child: Opacity(
                     opacity: fadeOut.clamp(0.0, 1.0),
                     child: Row(
@@ -334,6 +332,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                                       controller: _searchController,
                                       focusNode: _searchFocusNode,
                                       textDirection: inputDirection,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: inputDirection,
+                                      ),
                                       cursorColor: Colors.grey[800],
                                       textAlignVertical: TextAlignVertical.center,
                                       onChanged: (value) =>
@@ -576,6 +578,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                         controller: _searchController,
                         focusNode: _searchFocusNode,
                         textDirection: inputDirection,
+                        textAlign: BidiTextHelper.resolveInputAlign(
+                          isRtlUi: ArabicTypography.isArabic(context),
+                          inputDirection: inputDirection,
+                        ),
                         cursorColor: Colors.grey[800],
                         textAlignVertical: TextAlignVertical.center,
                         onChanged: (value) => setState(() => _searchQuery = value),

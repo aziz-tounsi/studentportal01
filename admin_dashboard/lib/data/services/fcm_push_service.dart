@@ -13,6 +13,7 @@ class FcmPushService {
     String? targetSchoolId,
     String route = '/notifications',
     Map<String, dynamic>? extraData,
+    String? imageUrl,
   }) async {
     try {
       // 1. Resolve user IDs if class or school target
@@ -49,6 +50,8 @@ class FcmPushService {
         return;
       }
 
+      final trimmedImageUrl = imageUrl?.trim();
+
       // 2. Invoke Edge Function for push delivery
       final response = await _supabase.functions.invoke(
         'send-push-notification',
@@ -57,7 +60,13 @@ class FcmPushService {
           'body': body,
           'userIds': userIds,
           'route': route,
-          'data': extraData ?? {},
+          if (trimmedImageUrl != null && trimmedImageUrl.isNotEmpty)
+            'imageUrl': trimmedImageUrl,
+          'data': {
+            ...?extraData,
+            if (trimmedImageUrl != null && trimmedImageUrl.isNotEmpty)
+              'image_url': trimmedImageUrl,
+          },
         },
       );
       debugPrint(

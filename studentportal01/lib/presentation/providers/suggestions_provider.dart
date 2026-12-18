@@ -234,6 +234,24 @@ final suggestionsProvider = FutureProvider<List<Suggestion>>((ref) async {
   }
 
   final cacheKey = 'suggestions_${schoolId ?? 's'}_$userId';
+  List<Suggestion>? readCachedSuggestions() {
+    final cached = OfflineCacheService.instance.getList(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return cached
+          .map(
+            (item) =>
+                Suggestion.fromCachedJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .where((s) => s.studentId == userId)
+          .toList();
+    }
+    return null;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    final cached = readCachedSuggestions();
+    if (cached != null) return cached;
+  }
 
   try {
     // Fetch suggestions
@@ -241,7 +259,8 @@ final suggestionsProvider = FutureProvider<List<Suggestion>>((ref) async {
         .from('suggestions')
         .select()
         .eq('student_id', userId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .timeout(const Duration(seconds: 6));
 
     final suggestions = response as List;
     final suggestionIds = suggestions

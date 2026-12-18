@@ -14,6 +14,7 @@ import '../../../data/services/core_data_service.dart';
 import '../../../data/services/offline_cache_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/student_context_provider.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/mon_solde_skeleton.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_bounce_zoom_transition.dart';
@@ -165,48 +166,70 @@ final monSoldeSemestersProvider = FutureProvider<List<SemesterInfo>>((ref) async
 // Academic year date range provider
 final academicYearDatesProvider =
     FutureProvider<({DateTime? start, DateTime? end})>((ref) async {
-      try {
-        final context = await ref.watch(studentContextProvider.future);
-        if (context == null || context.schoolId.isEmpty) {
-          return (start: null, end: null);
-        }
-        final supabase = Supabase.instance.client;
-
-        // Get academic year ID - try context first, then fallback scoped strictly by school_id
-        String? academicYearId = context.academicYearId;
-        if (academicYearId == null || academicYearId.isEmpty) {
-          try {
-            final yearResp = await supabase
-                .from('academic_years')
-                .select('id, start_date, end_date')
-                .eq('school_id', context.schoolId)
-                .eq('is_current', true)
-                .order('start_date', ascending: false)
-                .limit(1)
-                .maybeSingle();
-            if (yearResp != null) {
-              return (
-                start: DateTime.tryParse(yearResp['start_date']?.toString() ?? ''),
-                end: DateTime.tryParse(yearResp['end_date']?.toString() ?? ''),
-              );
-            }
-          } catch (_) {}
-          return (start: null, end: null);
-        }
-
-        final resp = await supabase
-            .from('academic_years')
-            .select('start_date, end_date')
-            .eq('school_id', context.schoolId)
-            .eq('id', academicYearId)
-            .maybeSingle();
-        if (resp == null) return (start: null, end: null);
-        return (
-          start: DateTime.tryParse(resp['start_date']?.toString() ?? ''),
-          end: DateTime.tryParse(resp['end_date']?.toString() ?? ''),
-        );
-      } catch (e) {
+      final context = await ref.watch(studentContextProvider.future);
+      if (context == null || context.schoolId.isEmpty) {
         return (start: null, end: null);
+      }
+      final cacheKey = 'cached_academic_year_dates_${context.schoolId}';
+
+      ({DateTime? start, DateTime? end}) readCachedDates() {
+        final cached = OfflineCacheService.instance.getMap(cacheKey);
+        if (cached == null) return (start: null, end: null);
+        return (
+          start: DateTime.tryParse(cached['start_date']?.toString() ?? ''),
+          end: DateTime.tryParse(cached['end_date']?.toString() ?? ''),
+        );
+      }
+
+      if (ConnectivityService.instance.isOffline) {
+        return readCachedDates();
+      }
+
+      try {
+        final supabase = Supabase.instance.client;
+        String? academicYearId = context.academicYearId;
+        Map<String, dynamic>? resp;
+
+        if (academicYearId == null || academicYearId.isEmpty) {
+          resp = await supabase
+              .from('academic_years')
+              .select('id, start_date, end_date')
+              .eq('school_id', context.schoolId)
+              .eq('is_current', true)
+              .order('start_date', ascending: false)
+              .limit(1)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 4));
+        } else {
+          resp = await supabase
+              .from('academic_years')
+              .select('start_date, end_date')
+              .eq('school_id', context.schoolId)
+              .eq('id', academicYearId)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 4));
+        }
+
+        if (resp != null) {
+          final startStr = resp['start_date']?.toString();
+          final endStr = resp['end_date']?.toString();
+          await OfflineCacheService.instance.setJson(
+            cacheKey,
+            {
+              'start_date': startStr,
+              'end_date': endStr,
+            },
+            userId: context.userId,
+            schoolId: context.schoolId,
+          );
+          return (
+            start: DateTime.tryParse(startStr ?? ''),
+            end: DateTime.tryParse(endStr ?? ''),
+          );
+        }
+        return readCachedDates();
+      } catch (_) {
+        return readCachedDates();
       }
     });
 
@@ -1500,9 +1523,13 @@ class _PaymentCarouselState extends State<_PaymentCarousel>
                               : null,
                         );
 
-                        if (blurSigma > 0.1) {
+                        if (blurSigma > 0.25 &&
+                            GlassEffectHelper.supportsExpensiveLiveBlur) {
                           circleCard = ImageFiltered(
-                            imageFilter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: blurSigma,
+                              sigmaY: blurSigma,
+                            ),
                             child: circleCard,
                           );
                         }

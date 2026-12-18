@@ -1,6 +1,8 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../providers/nav_bar_provider.dart';
 
@@ -198,9 +200,12 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
                   final uid = auth.user?.id;
                   final eid = auth.enrollment?.id;
                   final cached = (uid != null && eid != null)
-                      ? OfflineCacheService.instance.getListOfMaps(
-                          'cached_grades_sem_${uid}_${eid}_$selectedSemester',
-                        )
+                      ? (OfflineCacheService.instance.getListOfMaps(
+                              'cached_grades_v2_sem_${uid}_${eid}_$selectedSemester',
+                            ) ??
+                            OfflineCacheService.instance.getListOfMaps(
+                              'cached_grades_sem_${uid}_${eid}_$selectedSemester',
+                            ))
                       : null;
                   if (cached != null && cached.isNotEmpty) {
                     try {
@@ -256,11 +261,8 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
               // Normal header - slides out and blurs on hiding / un-blurs on showing
               Transform.translate(
                 offset: Offset(-60 * slideValue, 0),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: headerBlur,
-                    sigmaY: headerBlur,
-                  ),
+                child: GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: headerBlur,
                   child: Opacity(
                     opacity: fadeOut.clamp(0.0, 1.0),
                     child: Row(
@@ -444,6 +446,10 @@ class _ResultatsScreenV2State extends ConsumerState<ResultatsScreenV2>
                                       controller: _searchController,
                                       focusNode: _searchFocusNode,
                                       textDirection: inputDirection,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: inputDirection,
+                                      ),
                                       cursorColor: Colors.grey[800],
                                       textAlignVertical: TextAlignVertical.center,
                                       onChanged: (value) =>
@@ -1121,8 +1127,10 @@ class _GlassySubjectCardState extends State<_GlassySubjectCard>
                                                 .subject
                                                 .teacherPhotoUrl!
                                                 .isNotEmpty
-                                        ? NetworkImage(
+                                        ? CachedNetworkImageProvider(
                                             widget.subject.teacherPhotoUrl!,
+                                            maxWidth: 96,
+                                            maxHeight: 96,
                                           )
                                         : null,
                                     child:

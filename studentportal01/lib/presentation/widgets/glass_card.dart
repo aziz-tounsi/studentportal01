@@ -1,7 +1,7 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/arabic_typography.dart';
+import 'adaptive_glass.dart';
 import 'bouncing_wrapper.dart';
 
 class GlassCard extends StatelessWidget {
@@ -32,7 +32,7 @@ class GlassCard extends StatelessWidget {
     return BouncingWrapper(
       shrinkScale: 0.93,
       overshootScale: 1.055,
-      delayNavigation: true,
+      delayNavigation: false,
       onTap: onTap,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -60,32 +60,24 @@ class GlassCard extends StatelessWidget {
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.noScaling,
             ),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(cardRadius),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 20 * scale,
-                    offset: Offset(0, 6 * scale),
-                  ),
-                ],
+            child: AdaptiveGlassContainer(
+              borderRadius: BorderRadius.circular(cardRadius),
+              blurSigma: 20,
+              tintColor: Colors.white.withValues(alpha: 0.80),
+              secondaryTintColor: Colors.white.withValues(alpha: 0.72),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.65),
+                width: 1.5,
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(cardRadius),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(cardRadius),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.5),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Stack(
-                      children: [
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 18 * scale,
+                  offset: Offset(0, 6 * scale),
+                ),
+              ],
+              child: Stack(
+                children: [
                         Padding(
                           padding: EdgeInsets.all(cardPadding),
                           child: Column(
@@ -209,10 +201,7 @@ class GlassCard extends StatelessWidget {
                           ),
                       ],
                     ),
-                  ),
-                ),
               ),
-            ),
           );
         },
       ),

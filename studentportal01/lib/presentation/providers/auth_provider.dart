@@ -658,6 +658,56 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: true);
     }
 
+    // Offline fast-path: if device is already confirmed offline and we have a verified
+    // cached profile for this userId, restore immediately instead of waiting on RPC/REST timeouts.
+    if (ConnectivityService.instance.isOffline && !switchingAccount) {
+      final cachedUserMap = OfflineCacheService.instance.getMap('cached_user');
+      if (cachedUserMap != null && cachedUserMap['id']?.toString() == userId) {
+        final cachedEnrollmentMap = OfflineCacheService.instance.getMap('cached_enrollment');
+        final cachedSchoolMap = OfflineCacheService.instance.getMap('cached_school');
+        final cachedUser = UserModel.fromJson(cachedUserMap);
+
+        SchoolModel? cachedSchool;
+        if (cachedSchoolMap != null) {
+          final parsedSchool = SchoolModel.fromJson(cachedSchoolMap);
+          if (cachedUser.schoolId == null ||
+              cachedUser.schoolId!.isEmpty ||
+              parsedSchool.id == cachedUser.schoolId) {
+            cachedSchool = parsedSchool;
+          }
+        }
+
+        EnrollmentModel? cachedEnrollment;
+        if (cachedEnrollmentMap != null) {
+          final parsedEnr = EnrollmentModel.fromJson(cachedEnrollmentMap);
+          if (parsedEnr.userId == userId) {
+            cachedEnrollment = parsedEnr;
+          }
+        }
+
+        final cachedSchoolSuspended =
+            OfflineCacheService.instance.getBool('cached_school_suspended') ??
+            (cachedSchool != null && (!cachedSchool.isActive || cachedSchool.isSuspended));
+        final wasLocked = cachedUser.isSuspended || cachedSchoolSuspended;
+
+        final effectiveUser = wasLocked && !cachedUser.isSuspended
+            ? cachedUser.copyWith(accountStatus: 'paused_unpaid', isActive: false)
+            : cachedUser;
+
+        state = AuthState(
+          isLoading: false,
+          isAuthenticated: true,
+          user: effectiveUser,
+          enrollment: cachedEnrollment,
+          school: cachedSchool,
+          schoolSuspended: wasLocked ? cachedSchoolSuspended : false,
+          accessVerified: true,
+          schoolConfigVersion: state.schoolConfigVersion,
+        );
+        return;
+      }
+    }
+
     try {
       // 0. Fast authoritative access check FIRST (exempt from security_pre_request_guard).
       // Prevents suspended accounts from hitting blocked REST tables or lagging/flashing HomeScreen.
@@ -710,7 +760,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
             .from('users')
             .select('id, school_id, role, full_name, email, phone, photo_url, student_code, date_of_birth, address, created_at, updated_at, niveau, niveau_code, section_code, niveau_id, section_id, initial_password, account_status, is_active')
             .eq('id', userId)
-            .maybeSingle();
+            .maybeSingle()
+            .timeout(const Duration(seconds: 5));
       } catch (e) {
         debugPrint('AuthProvider: Error fetching user (RLS/pre-request?): $e');
         if (isSessionRevocationError(e)) {
@@ -718,7 +769,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
         // Try using RPC function that bypasses RLS
         try {
-          final rpcResult = await _supabase.rpc('get_current_user_data');
+          final rpcResult = await _supabase
+              .rpc('get_current_user_data')
+              .timeout(const Duration(seconds: 5));
           if (rpcResult != null) {
             userResponse = Map<String, dynamic>.from(rpcResult as Map);
           }

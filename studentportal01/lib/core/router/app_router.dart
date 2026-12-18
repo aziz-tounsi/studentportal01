@@ -23,6 +23,7 @@ import '../../presentation/screens/about/about_screen.dart';
 import '../../presentation/screens/bug_report/report_bug_screen.dart';
 import '../../presentation/screens/ai_chat/ai_chat_screen.dart';
 import '../../presentation/screens/shell/main_shell_screen.dart';
+import '../../presentation/widgets/adaptive_glass.dart';
 import '../../presentation/widgets/bubble_nav_bar.dart';
 import '../../presentation/widgets/home_side_drawer.dart';
 import '../../presentation/widgets/ios_edge_swipe_back.dart';
@@ -305,16 +306,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                                 opacity: hideNavBar ? 0.0 : 1.0,
                                 child: IgnorePointer(
                                   ignoring: hideNavBar,
-                                  child: ImageFiltered(
-                                    imageFilter: ImageFilter.blur(
-                                      sigmaX: (isHome && isDrawerOpen) ? 14.0 : 0.0,
-                                      sigmaY: (isHome && isDrawerOpen) ? 14.0 : 0.0,
-                                    ),
-                                    child: BubbleNavBar(
-                                      key: bubbleNavBarKey,
-                                      currentIndex: _getNavBarIndex(state.matchedLocation),
-                                    ),
-                                  ),
+                                  child: (isHome &&
+                                          isDrawerOpen &&
+                                          GlassEffectHelper.supportsExpensiveLiveBlur)
+                                      ? ImageFiltered(
+                                          imageFilter: ImageFilter.blur(
+                                            sigmaX: 14.0,
+                                            sigmaY: 14.0,
+                                          ),
+                                          child: BubbleNavBar(
+                                            key: bubbleNavBarKey,
+                                            currentIndex: _getNavBarIndex(
+                                              state.matchedLocation,
+                                            ),
+                                          ),
+                                        )
+                                      : BubbleNavBar(
+                                          key: bubbleNavBarKey,
+                                          currentIndex: _getNavBarIndex(
+                                            state.matchedLocation,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),

@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -53,21 +52,27 @@ class OfflineIndicatorBanner extends ConsumerWidget {
 
     return Align(
       alignment: Alignment.topCenter,
-      child: AnimatedSlide(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-        offset: isVisible ? Offset.zero : const Offset(0, -1.5),
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 220),
-          opacity: isVisible ? 1.0 : 0.0,
-          child: IgnorePointer(
-            ignoring: !isVisible,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 240),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, -0.5),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        ),
+        child: !isVisible
+            ? const SizedBox.shrink(key: ValueKey('offline-banner-hidden'))
+            : Padding(
+                key: const ValueKey('offline-banner-visible'),
+                padding: const EdgeInsets.only(top: 3),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
@@ -76,13 +81,16 @@ class OfflineIndicatorBanner extends ConsumerWidget {
                           ? null
                           : () => connectivityService.checkConnection(),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.90),
                           borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
+                              color: Colors.black.withValues(alpha: 0.14),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
                             ),
@@ -118,9 +126,6 @@ class OfflineIndicatorBanner extends ConsumerWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }

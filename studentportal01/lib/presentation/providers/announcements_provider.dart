@@ -266,6 +266,7 @@ Future<List<StudentAnnouncement>> _maskHiddenTeachers(
 
       return StudentAnnouncement(
         id: a.id,
+        schoolId: a.schoolId,
         title: a.title,
         body: a.body,
         announcementType: a.announcementType,
@@ -359,6 +360,22 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
   }
 
   final cacheKey = 'global_announcements_${schoolId}_$currentUserId';
+  List<StudentAnnouncement>? readCachedGlobal() {
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return cached
+          .map((e) => StudentAnnouncement.fromJson(e))
+          .where((a) => a.schoolId == null || a.schoolId == schoolId)
+          .toList();
+    }
+    return null;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    final cached = readCachedGlobal();
+    if (cached != null) return cached;
+  }
+
   debugPrint('globalAnnouncementsProvider: Fetching for school_id=$schoolId');
 
   try {
@@ -369,7 +386,8 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
         .isFilter('deleted_at', null)
         .order('is_pinned', ascending: false)
         .order('published_at', ascending: false)
-        .limit(50);
+        .limit(50)
+        .timeout(const Duration(seconds: 6));
 
     final announcements = response as List;
     debugPrint('globalAnnouncementsProvider: Fetched ${announcements.length} global announcements');
@@ -441,13 +459,8 @@ final globalAnnouncementsProvider = FutureProvider<List<StudentAnnouncement>>((
     debugPrint('globalAnnouncementsProvider error: $e');
     ConnectivityService.instance.reportNetworkError(e);
 
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
-    if (cached != null && cached.isNotEmpty) {
-      return cached
-          .map((e) => StudentAnnouncement.fromJson(e))
-          .where((a) => a.schoolId == schoolId)
-          .toList();
-    }
+    final cached = readCachedGlobal();
+    if (cached != null) return cached;
 
     return [];
   }
@@ -528,6 +541,26 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
   }
 
   final cacheKey = 'class_messages_${schoolId ?? 's'}_${classId}_${groupId ?? 'all'}_$currentUserId';
+  List<StudentAnnouncement>? readCachedClassMessages() {
+    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return cached
+          .map((e) => StudentAnnouncement.fromJson(e))
+          .where((a) =>
+              schoolId == null ||
+              schoolId.isEmpty ||
+              a.schoolId == null ||
+              a.schoolId == schoolId)
+          .toList();
+    }
+    return null;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    final cached = readCachedClassMessages();
+    if (cached != null) return cached;
+  }
+
   debugPrint('classMessagesProvider: Fetching for class_id=$classId, group_id=$groupId');
 
   try {
@@ -546,7 +579,8 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
     final response = await query
         .order('is_pinned', ascending: false)
         .order('published_at', ascending: false)
-        .limit(50);
+        .limit(50)
+        .timeout(const Duration(seconds: 6));
 
     final announcements = response as List;
     final List<dynamic> allRows = [...announcements];
@@ -560,7 +594,7 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
       if (schoolId != null && schoolId.isNotEmpty) {
         targetedQuery = targetedQuery.eq('school_id', schoolId);
       }
-      final targetedRes = await targetedQuery.limit(30);
+      final targetedRes = await targetedQuery.limit(30).timeout(const Duration(seconds: 5));
       for (final t in targetedRes as List) {
         if (!allRows.any((a) => a['id'] == t['id'])) {
           allRows.add(t);
@@ -659,16 +693,8 @@ final classMessagesProvider = FutureProvider<List<StudentAnnouncement>>((
     debugPrint('classMessagesProvider error: $e');
     ConnectivityService.instance.reportNetworkError(e);
 
-    final cached = OfflineCacheService.instance.getListOfMaps(cacheKey);
-    if (cached != null && cached.isNotEmpty) {
-      return cached
-          .map((e) => StudentAnnouncement.fromJson(e))
-          .where((a) =>
-              schoolId == null ||
-              schoolId.isEmpty ||
-              a.schoolId == schoolId)
-          .toList();
-    }
+    final cached = readCachedClassMessages();
+    if (cached != null) return cached;
 
     return [];
   }

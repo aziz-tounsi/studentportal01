@@ -22,6 +22,7 @@ import '../../../data/services/ai_data_provider.dart';
 import '../../../data/services/ai_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/nav_bar_provider.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../../core/utils/file_download_helper.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../widgets/ios_edge_swipe_back.dart';
@@ -1391,11 +1392,16 @@ I have **complete** access to your academic data — grades, timetable, absences
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.zero,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: GlassEffectHelper.adaptiveBlur(
+                  sigmaX: 24,
+                  sigmaY: 24,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.65),
+                      color: Colors.white.withValues(
+                        alpha: GlassEffectHelper.supportsExpensiveLiveBlur
+                            ? 0.65
+                            : 0.94,
+                      ),
                       border: Border(
                         left: isRtl
                             ? BorderSide.none
@@ -1446,12 +1452,17 @@ I have **complete** access to your academic data — grades, timetable, absences
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(44),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: GlassEffectHelper.adaptiveBlur(
+          sigmaX: 20,
+          sigmaY: 20,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.55),
+              color: Colors.white.withValues(
+                alpha: GlassEffectHelper.supportsExpensiveLiveBlur
+                    ? 0.55
+                    : 0.90,
+              ),
               borderRadius: BorderRadius.circular(44),
             ),
             child: Row(
@@ -1724,66 +1735,71 @@ I have **complete** access to your academic data — grades, timetable, absences
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(36),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: GlassEffectHelper.adaptiveBlur(
+          sigmaX: 20,
+          sigmaY: 20,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.55),
+              color: Colors.white.withValues(
+                alpha: GlassEffectHelper.supportsExpensiveLiveBlur
+                    ? 0.55
+                    : 0.92,
+              ),
               borderRadius: BorderRadius.circular(36),
             ),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Row(
-                children: [
-                  // Attach button (on the left)
-                  BouncingWrapper(
-                    shrinkScale: 0.86,
-                    overshootScale: 1.10,
-                    delayNavigation: false,
-                    hitPadding: const EdgeInsets.all(8),
-                    onTap: () {
-                      FocusScope.of(context).unfocus();
-                      _showAttachDialog(context);
-                    },
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color(0xFFF1F5F9),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(Icons.add, size: 22, color: Color(0xFF64748B)),
+            child: Row(
+              children: [
+                // Attach button (starts on right in Arabic, left in Latin)
+                BouncingWrapper(
+                  shrinkScale: 0.86,
+                  overshootScale: 1.10,
+                  delayNavigation: false,
+                  hitPadding: const EdgeInsets.all(8),
+                  onTap: () {
+                    FocusScope.of(context).unfocus();
+                    _showAttachDialog(context);
+                  },
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFFF1F5F9),
                     ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.add, size: 22, color: Color(0xFF64748B)),
                   ),
-                  const SizedBox(width: 4),
-                  // Text input (middle)
-                  Expanded(
-                    child: DynamicBidiDirectionBuilder(
-                      controller: _inputController,
-                      emptyFallback: isRtl ? TextDirection.rtl : TextDirection.ltr,
-                      builder: (context, inputDirection) {
-                        final alignRight = inputDirection == TextDirection.rtl;
-                        return TextField(
-                          controller: _inputController,
-                          focusNode: _inputFocus,
-                          textInputAction: TextInputAction.send,
-                          textDirection: inputDirection,
-                          textAlign: alignRight ? TextAlign.right : TextAlign.left,
-                          maxLines: 5,
-                          minLines: 1,
-                          style: _aiTextStyle(
-                            context,
-                            text: _inputController.text.isNotEmpty
-                                ? _inputController.text
-                                : (isRtl ? 'ع' : ''),
-                            fontSize: 15,
-                            color: const Color(0xFF475569),
-                          ),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: Colors.transparent,
+                ),
+                const SizedBox(width: 4),
+                // Text input (middle)
+                Expanded(
+                  child: DynamicBidiDirectionBuilder(
+                    controller: _inputController,
+                    emptyFallback: isRtl ? TextDirection.rtl : TextDirection.ltr,
+                    builder: (context, inputDirection) {
+                      return TextField(
+                        controller: _inputController,
+                        focusNode: _inputFocus,
+                        textInputAction: TextInputAction.send,
+                        textDirection: inputDirection,
+                        textAlign: BidiTextHelper.resolveInputAlign(
+                          isRtlUi: isRtl,
+                          inputDirection: inputDirection,
+                        ),
+                        maxLines: 5,
+                        minLines: 1,
+                        style: _aiTextStyle(
+                          context,
+                          text: _inputController.text.isNotEmpty
+                              ? _inputController.text
+                              : (isRtl ? 'ع' : ''),
+                          fontSize: 15,
+                          color: const Color(0xFF475569),
+                        ),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: Colors.transparent,
                         border: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         enabledBorder: InputBorder.none,
@@ -1818,8 +1834,7 @@ I have **complete** access to your academic data — grades, timetable, absences
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   void _showAttachDialog(BuildContext ctx) {
@@ -1999,6 +2014,10 @@ I have **complete** access to your academic data — grades, timetable, absences
                     builder: (context, inputDirection) => TextField(
                       controller: _searchController,
                       textDirection: inputDirection,
+                      textAlign: BidiTextHelper.resolveInputAlign(
+                        isRtlUi: ArabicTypography.isArabic(context),
+                        inputDirection: inputDirection,
+                      ),
                       decoration: InputDecoration(
                         hintText: l10n.search,
                         hintStyle: ArabicTypography.bodyStyle(

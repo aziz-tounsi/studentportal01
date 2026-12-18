@@ -1,5 +1,7 @@
 import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/adaptive_glass.dart';
 import '../../widgets/bouncing_wrapper.dart';
 import '../../providers/nav_bar_provider.dart';
 import '../../widgets/absences_skeleton.dart';
@@ -99,8 +101,7 @@ final absencesProvider = FutureProvider.family<List<SubjectAbsenceSummary>, int>
 
   // Fast offline return
   if (ConnectivityService.instance.isOffline) {
-    final cachedList = getCachedAbsences();
-    if (cachedList != null && cachedList.isNotEmpty) return cachedList;
+    return getCachedAbsences() ?? const [];
   }
 
   final semesters = await ref.watch(absencesSemestersProvider.future).timeout(
@@ -650,11 +651,8 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
               // Normal header - slides out and blurs on hiding / un-blurs on showing
               Transform.translate(
                 offset: Offset(-60 * slideValue, 0),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: headerBlur,
-                    sigmaY: headerBlur,
-                  ),
+                child: GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: headerBlur,
                   child: Opacity(
                     opacity: fadeOut.clamp(0.0, 1.0),
                     child: Row(
@@ -840,6 +838,10 @@ class _AbsencesScreenState extends ConsumerState<AbsencesScreen>
                                       controller: _searchController,
                                       focusNode: _searchFocusNode,
                                       textDirection: inputDirection,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: inputDirection,
+                                      ),
                                       cursorColor: Colors.grey[800],
                                       textAlignVertical: TextAlignVertical.center,
                                       style: ArabicTypography.bodyStyle(
@@ -1222,7 +1224,11 @@ class _GlassyAbsenceCard extends StatelessWidget {
                                   radius: 10,
                                   backgroundColor: Colors.grey.shade200,
                                   backgroundImage: absence.teacherPhotoUrl != null && absence.teacherPhotoUrl!.isNotEmpty
-                                      ? NetworkImage(absence.teacherPhotoUrl!)
+                                      ? CachedNetworkImageProvider(
+                                          absence.teacherPhotoUrl!,
+                                          maxWidth: 96,
+                                          maxHeight: 96,
+                                        )
                                       : null,
                                   child: (absence.teacherPhotoUrl == null || absence.teacherPhotoUrl!.isEmpty)
                                       ? Icon(Icons.person, size: 12, color: Colors.grey.shade500)

@@ -177,9 +177,10 @@ void main() {
       expect(restored.components[0].grade, 16.5);
     });
 
-    test('StudentAnnouncement serialization roundtrip', () async {
+    test('StudentAnnouncement serialization roundtrip preserves schoolId', () async {
       final ann = StudentAnnouncement(
         id: 'ann-1',
+        schoolId: 'school-99',
         title: 'Examen Blanc',
         body: 'L\'examen blanc de math aura lieu lundi prochain.',
         announcementType: 'exam',
@@ -200,6 +201,7 @@ void main() {
       final restored = StudentAnnouncement.fromJson(json);
 
       expect(restored.id, 'ann-1');
+      expect(restored.schoolId, 'school-99');
       expect(restored.title, 'Examen Blanc');
       expect(restored.body, 'L\'examen blanc de math aura lieu lundi prochain.');
       expect(restored.attachments.length, 1);
@@ -231,28 +233,58 @@ void main() {
     });
   });
 
-  group('ConnectivityService State Transitions', () {
-    test('reports network error and switches to offlineNoInternet on SocketException', () {
-      final service = ConnectivityService.instance;
+  group('ConnectivityService Debounce & State Transitions', () {
+    test('debounce suppresses brief 1-second blips on quick recovery', () async {
+      final service = ConnectivityService.createForTest();
+      addTearDown(service.dispose);
+
+      expect(ConnectivityService.offlineDebounceDuration.inMilliseconds, greaterThanOrEqualTo(3000));
       service.reportNetworkError(const SocketException('Failed host lookup'));
 
+      // Immediately after a transient error, state must still be online.
+      expect(service.state, NetworkState.online);
+      expect(service.isOffline, isFalse);
+
+      // Recovery before debounce elapses cancels pending offline switch and does not flash restored pill.
+      service.reportNetworkSuccess();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(service.state, NetworkState.online);
+      expect(service.isOffline, isFalse);
+      expect(service.isRecentlyRestored, isFalse);
+    });
+
+    test('commits offline state after sustained outage and updates serverDown immediately', () async {
+      final service = ConnectivityService.createForTest();
+      addTearDown(service.dispose);
+
+      service.scheduleOfflineForTest(
+        NetworkState.offlineNoInternet,
+        delay: const Duration(milliseconds: 30),
+      );
+      expect(service.isOffline, isFalse);
+
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       expect(service.state, NetworkState.offlineNoInternet);
       expect(service.isOffline, isTrue);
       expect(service.isServerDown, isFalse);
-    });
 
-    test('reports server down on 500 error or server response failure', () {
-      final service = ConnectivityService.instance;
+      // While already offline, switching to offlineServerDown is immediate.
       service.reportNetworkError(const HttpException('500 Internal Server Error'));
-
       expect(service.state, NetworkState.offlineServerDown);
       expect(service.isOffline, isTrue);
       expect(service.isServerDown, isTrue);
     });
 
-    test('reports network success and transitions back to online with restoration pulse', () {
-      final service = ConnectivityService.instance;
-      service.reportNetworkError(const SocketException('Connection lost'));
+    test('reports network success and transitions back to online with restoration pulse', () async {
+      final service = ConnectivityService.createForTest();
+      addTearDown(service.dispose);
+
+      service.scheduleOfflineForTest(
+        NetworkState.offlineNoInternet,
+        delay: const Duration(milliseconds: 20),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 45));
       expect(service.isOffline, isTrue);
 
       service.reportNetworkSuccess();

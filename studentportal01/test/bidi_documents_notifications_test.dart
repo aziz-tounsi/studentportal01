@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:student_portal/core/services/notification_service.dart';
 import 'package:student_portal/core/utils/bidi_text_helper.dart';
 import 'package:student_portal/data/models/document_model.dart';
+import 'package:student_portal/presentation/widgets/adaptive_glass.dart';
 
 void main() {
   group('BidiTextHelper', () {
@@ -27,6 +29,14 @@ void main() {
         TextDirection.rtl,
       );
       expect(
+        BidiTextHelper.resolveInputDirection('\uFB50\uFE8D'),
+        TextDirection.rtl,
+      );
+      expect(
+        BidiTextHelper.resolveInputDirection('élève.test@école.tn'),
+        TextDirection.ltr,
+      );
+      expect(
         BidiTextHelper.resolveInputDirection('', emptyFallback: TextDirection.rtl),
         TextDirection.rtl,
       );
@@ -34,6 +44,45 @@ void main() {
         BidiTextHelper.resolveInputDirection('', emptyFallback: TextDirection.ltr),
         TextDirection.ltr,
       );
+    });
+
+    test('resolveInputBidi keeps cursor on right in Arabic UI while keeping symbols glued to Latin/digits', () {
+      // Empty Arabic field starts on the right with RTL direction.
+      final emptyAr = BidiTextHelper.resolveInputBidi('', isRtlUi: true);
+      expect(emptyAr.align, TextAlign.right);
+      expect(emptyAr.direction, TextDirection.rtl);
+
+      // Email/symbol/phone/password typed in Arabic UI keeps cursor right-aligned
+      // AND uses LTR paragraph direction so '.', '@', '-', '!' stay next to chars.
+      final emailAr = BidiTextHelper.resolveInputBidi(
+        'user.name@school-1.tn!',
+        isRtlUi: true,
+      );
+      expect(emailAr.align, TextAlign.right);
+      expect(emailAr.direction, TextDirection.ltr);
+
+      final forcedLtrInAr = BidiTextHelper.resolveInputBidi(
+        '',
+        isRtlUi: true,
+        forceLtrParagraph: true,
+      );
+      expect(forcedLtrInAr.align, TextAlign.right);
+      expect(forcedLtrInAr.direction, TextDirection.ltr);
+
+      // French/English UI keeps standard LTR start alignment unless user types Arabic.
+      final frenchInLtr = BidiTextHelper.resolveInputBidi(
+        'bonjour!',
+        isRtlUi: false,
+      );
+      expect(frenchInLtr.align, TextAlign.start);
+      expect(frenchInLtr.direction, TextDirection.ltr);
+
+      final arabicInLtr = BidiTextHelper.resolveInputBidi(
+        'السلام عليكم!',
+        isRtlUi: false,
+      );
+      expect(arabicInLtr.align, TextAlign.right);
+      expect(arabicInLtr.direction, TextDirection.rtl);
     });
   });
 
@@ -114,6 +163,58 @@ void main() {
         ),
         '/resultats',
       );
+    });
+  });
+
+  group('GlassEffectHelper Android performance policy', () {
+    testWidgets('skips zero-sigma ImageFiltered and disables heavy BackdropFilter on Android', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Column(
+              children: [
+                GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: 0,
+                  child: const Text('no-saveLayer'),
+                ),
+                GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: 8,
+                  child: const Text('android-motion'),
+                ),
+                GlassEffectHelper.adaptiveBlur(
+                  sigmaX: 20,
+                  sigmaY: 20,
+                  child: const Text('android-card'),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(find.byType(ImageFiltered), findsNothing);
+        expect(find.byType(BackdropFilter), findsNothing);
+        expect(find.text('android-card'), findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('preserves live BackdropFilter on iOS for non-zero sigma', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassEffectHelper.adaptiveBlur(
+              sigmaX: 18,
+              sigmaY: 18,
+              child: const Text('ios-card'),
+            ),
+          ),
+        );
+        expect(find.byType(BackdropFilter), findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 }

@@ -21,6 +21,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../core/utils/niveau_helper.dart';
 import '../../widgets/ios_loader.dart';
+import '../../widgets/skeleton_loader.dart';
 import '../../widgets/undo_redo_toolbar_buttons.dart';
 import '../../providers/undo_redo_provider.dart';
 import '../../widgets/feedback_pill.dart';
@@ -1416,7 +1417,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         // ── Niveau list with expandable classes ──
         Expanded(
           child: classesAsync.when(
-            loading: () => const Center(child: IosLoader()),
+            loading: () => const TimetableSidebarSkeleton(),
             error: (e, _) => Center(
               child: Text(
                 UserFriendlyError.format(
@@ -2222,20 +2223,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
         ],
       ),
       child: offeringsAsync.when(
-        loading: () => const SizedBox(
-          height: 400,
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IosLoader(),
-                SizedBox(height: 16),
-                Text('Chargement des matières...'),
-              ],
-            ),
-          ),
-        ),
+        loading: () => const TimetableEditorSkeleton(),
         error: (e, _) => SizedBox(
           height: 400,
           child: Center(
@@ -2443,7 +2431,13 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
                                 ),
                               );
                             },
-                            loading: () => const SizedBox.shrink(),
+                            loading: () => ShimmerLoading(
+                              child: SkeletonBox(
+                                width: 148,
+                                height: 34,
+                                borderRadius: 10,
+                              ),
+                            ),
                             error: (_, __) => const SizedBox.shrink(),
                           );
                         },
@@ -2795,7 +2789,7 @@ class _TimetablesScreenState extends ConsumerState<TimetablesScreen> {
             // Timetable grid
             Expanded(
               child: allSlotsAsync.when(
-                loading: () => const Center(child: IosLoader()),
+                loading: () => const TimetableGridSkeleton(),
                 error: (e, _) => Center(
                   child: Text(
                     UserFriendlyError.format(

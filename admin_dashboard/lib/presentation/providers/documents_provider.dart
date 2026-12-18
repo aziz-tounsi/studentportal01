@@ -87,6 +87,12 @@ class DocumentAttachmentItem {
     this.mimeType,
   });
 
+  bool get isImage => isDocumentImageAttachment(
+        fileName: fileName,
+        mimeType: mimeType,
+        fileUrl: fileUrl,
+      );
+
   factory DocumentAttachmentItem.fromJson(Map<String, dynamic> json) {
     return DocumentAttachmentItem(
       fileUrl: json['file_url']?.toString() ?? '',
@@ -104,6 +110,66 @@ class DocumentAttachmentItem {
     if (fileSize != null) 'file_size': fileSize,
     if (mimeType != null) 'mime_type': mimeType,
   };
+}
+
+const Set<String> _documentImageExtensions = {
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'bmp',
+  'heic',
+  'heif',
+  'svg',
+};
+
+/// Returns true when the attachment represents an image/photo by MIME type or extension.
+bool isDocumentImageAttachment({
+  String? fileName,
+  String? mimeType,
+  String? fileUrl,
+}) {
+  final mime = (mimeType ?? '').trim().toLowerCase();
+  if (mime.startsWith('image/')) return true;
+
+  for (final candidate in [fileName, fileUrl]) {
+    if (candidate == null || candidate.trim().isEmpty) continue;
+    final clean = candidate.split('?').first.split('#').first.toLowerCase();
+    final dotIdx = clean.lastIndexOf('.');
+    if (dotIdx != -1 && dotIdx < clean.length - 1) {
+      final ext = clean.substring(dotIdx + 1);
+      if (_documentImageExtensions.contains(ext)) return true;
+    }
+  }
+  return false;
+}
+
+/// Generates a clear French document title summarizing attached photos and files
+/// when an admin leaves the optional title blank.
+String generateAutoDocumentTitle(List<DocumentAttachmentItem> items) {
+  var photoCount = 0;
+  var fileCount = 0;
+  for (final item in items) {
+    if (item.isImage) {
+      photoCount++;
+    } else {
+      fileCount++;
+    }
+  }
+
+  if (photoCount > 0 && fileCount == 0) {
+    return photoCount == 1 ? '1 photo reçue' : '$photoCount photos reçues';
+  }
+  if (fileCount > 0 && photoCount == 0) {
+    return fileCount == 1 ? '1 fichier reçu' : '$fileCount fichiers reçus';
+  }
+  if (photoCount > 0 && fileCount > 0) {
+    final photoPart = photoCount == 1 ? '1 photo' : '$photoCount photos';
+    final filePart = fileCount == 1 ? '1 fichier' : '$fileCount fichiers';
+    return '$photoPart et $filePart reçus';
+  }
+  return 'Document reçu';
 }
 
 class Document {
@@ -496,16 +562,19 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
                   mimeType: mimeType ?? 'application/pdf',
                 ),
               ];
+    final resolvedTitle = title.trim().isNotEmpty
+        ? title.trim()
+        : generateAutoDocumentTitle(effectiveAttachments);
 
     final inserted = await supabase
         .from('documents')
         .insert({
           'school_id': profile['school_id'],
           'class_id': classId,
-          'title': title,
+          'title': resolvedTitle,
           'description': formattedDesc,
           'file_url': fileUrl,
-          'file_name': fileName ?? title,
+          'file_name': fileName ?? resolvedTitle,
           'file_size': fileSize,
           'mime_type': mimeType ?? 'application/pdf',
           'category': dbCategory,
@@ -631,6 +700,9 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
                   mimeType: mimeType ?? 'application/pdf',
                 ),
               ];
+    final resolvedTitle = title.trim().isNotEmpty
+        ? title.trim()
+        : generateAutoDocumentTitle(effectiveAttachments);
 
     final previous = state.value;
     state.whenData((s) {
@@ -640,7 +712,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
             id: doc.id,
             schoolId: doc.schoolId,
             classId: classId,
-            title: title,
+            title: resolvedTitle,
             description: formattedDesc,
             category: category,
             semester: semester,
@@ -671,7 +743,7 @@ class DocumentsNotifier extends AsyncNotifier<DocumentsState> {
           .from('documents')
           .update({
             'class_id': classId,
-            'title': title,
+            'title': resolvedTitle,
             'description': formattedDesc,
             'file_url': fileUrl,
             'category': dbCategory,

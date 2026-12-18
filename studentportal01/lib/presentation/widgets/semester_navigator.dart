@@ -4,13 +4,13 @@
 /// available in the database. No hardcoded "Semestre 1/2" logic.
 library;
 
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/services/core_data_service.dart';
 import '../providers/student_context_provider.dart';
+import 'adaptive_glass.dart';
 import 'ios_loader.dart';
 import 'bouncing_wrapper.dart';
 import 'locked_semester_card.dart';
@@ -96,13 +96,16 @@ class _DynamicSemesterNavState extends ConsumerState<DynamicSemesterNav>
   Widget _buildLoadingNav() {
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+      child: GlassEffectHelper.adaptiveBlur(
+        sigmaX: 15,
+        sigmaY: 15,
         child: Container(
           height: 56,
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.8),
+            color: Colors.white.withValues(
+              alpha: GlassEffectHelper.supportsExpensiveLiveBlur ? 0.8 : 0.94,
+            ),
             borderRadius: BorderRadius.circular(28),
           ),
           child: const Center(child: IosLoader()),
@@ -132,13 +135,16 @@ class _DynamicSemesterNavState extends ConsumerState<DynamicSemesterNav>
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+      child: GlassEffectHelper.adaptiveBlur(
+        sigmaX: 15,
+        sigmaY: 15,
         child: Container(
           height: 56,
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.8),
+            color: Colors.white.withValues(
+              alpha: GlassEffectHelper.supportsExpensiveLiveBlur ? 0.8 : 0.94,
+            ),
             borderRadius: BorderRadius.circular(28),
             boxShadow: [
               BoxShadow(

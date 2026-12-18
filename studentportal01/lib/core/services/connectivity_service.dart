@@ -15,11 +15,17 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
   static ConnectivityService? _instance;
   static ConnectivityService get instance => _instance ??= ConnectivityService._();
 
+  static const Duration offlineDebounceDuration = Duration(milliseconds: 3500);
+  static const Duration restoredBannerDuration = Duration(milliseconds: 2400);
+
   final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   Timer? _periodicTimer;
+  Timer? _offlineDebounceTimer;
+  Timer? _restoredBannerTimer;
 
   NetworkState _state = NetworkState.online;
+  NetworkState? _pendingOfflineState;
   bool _isRecentlyRestored = false;
   bool _isChecking = false;
   DateTime? _lastOnlineTime;
@@ -31,9 +37,16 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
   bool get isChecking => _isChecking;
   DateTime? get lastOnlineTime => _lastOnlineTime;
 
-  ConnectivityService._() {
-    _init();
+  ConnectivityService._({bool autoInit = true}) : _autoInitRegistered = autoInit {
+    if (autoInit) {
+      _init();
+    }
   }
+
+  /// Exposed for unit tests to verify debounced state transitions without timers/HTTP.
+  @visibleForTesting
+  factory ConnectivityService.createForTest() =>
+      ConnectivityService._(autoInit: false);
 
   void _init() {
     WidgetsBinding.instance.addObserver(this);
@@ -63,10 +76,59 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
   void _handleConnectivityResults(List<ConnectivityResult> results) {
     if (results.isNotEmpty && results.every((r) => r == ConnectivityResult.none)) {
-      _updateState(NetworkState.offlineNoInternet);
+      _scheduleOfflineTransition(NetworkState.offlineNoInternet);
       return;
     }
     checkConnection();
+  }
+
+  void _scheduleOfflineTransition(
+    NetworkState target, {
+    Duration? delay,
+  }) {
+    if (target == NetworkState.online) {
+      _updateState(NetworkState.online);
+      return;
+    }
+    if (_state == target) {
+      _offlineDebounceTimer?.cancel();
+      _offlineDebounceTimer = null;
+      _pendingOfflineState = null;
+      return;
+    }
+    // If already offline (e.g. switching between noInternet and serverDown), update directly.
+    if (_state != NetworkState.online) {
+      _updateState(target);
+      return;
+    }
+
+    _pendingOfflineState = target;
+    if (_offlineDebounceTimer?.isActive ?? false) {
+      return;
+    }
+    _offlineDebounceTimer = Timer(delay ?? offlineDebounceDuration, () {
+      final pending = _pendingOfflineState;
+      _pendingOfflineState = null;
+      _offlineDebounceTimer = null;
+      if (pending != null && pending != NetworkState.online) {
+        _updateState(pending);
+      }
+    });
+  }
+
+  void _cancelPendingOfflineTransition() {
+    _offlineDebounceTimer?.cancel();
+    _offlineDebounceTimer = null;
+    _pendingOfflineState = null;
+  }
+
+  /// Exposed for unit testing of debounce & restored transitions.
+  @visibleForTesting
+  void scheduleOfflineForTest(
+    NetworkState target, {
+    Duration delay = offlineDebounceDuration,
+  }) {
+    _scheduleOfflineTransition(target, delay: delay);
   }
 
   /// Actively tests HTTP reachability to Supabase / internet
@@ -89,6 +151,7 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
       if (response.statusCode < 500) {
         _isChecking = false;
+        _cancelPendingOfflineTransition();
         _lastOnlineTime = DateTime.now();
         final stateChanged = _state != NetworkState.online;
         _updateState(NetworkState.online);
@@ -99,7 +162,7 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         _isChecking = false;
         final stateChanged = _state != NetworkState.offlineServerDown;
-        _updateState(NetworkState.offlineServerDown);
+        _scheduleOfflineTransition(NetworkState.offlineServerDown);
         if (notifyCheckingProgress && !stateChanged) {
           notifyListeners();
         }
@@ -118,7 +181,7 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
       _isChecking = false;
       final stateChanged = _state != target;
-      _updateState(target);
+      _scheduleOfflineTransition(target);
       if (notifyCheckingProgress && !stateChanged) {
         notifyListeners();
       }
@@ -128,6 +191,7 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Call this when any Supabase or API call succeeds
   void reportNetworkSuccess() {
+    _cancelPendingOfflineTransition();
     if (_state != NetworkState.online) {
       _updateState(NetworkState.online);
     }
@@ -158,10 +222,10 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
     if (isServerDownIssue) {
       debugPrint('ConnectivityService: Server down error detected -> $error');
-      _updateState(NetworkState.offlineServerDown);
+      _scheduleOfflineTransition(NetworkState.offlineServerDown);
     } else if (isClientOfflineIssue) {
       debugPrint('ConnectivityService: Network offline error detected -> $error');
-      _updateState(NetworkState.offlineNoInternet);
+      _scheduleOfflineTransition(NetworkState.offlineNoInternet);
     }
   }
 
@@ -171,9 +235,14 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
     final wasOffline = _state != NetworkState.online;
     _state = newState;
 
-    if (wasOffline && newState == NetworkState.online) {
+    if (newState != NetworkState.online) {
+      _restoredBannerTimer?.cancel();
+      _restoredBannerTimer = null;
+      _isRecentlyRestored = false;
+    } else if (wasOffline && newState == NetworkState.online) {
+      _restoredBannerTimer?.cancel();
       _isRecentlyRestored = true;
-      Timer(const Duration(milliseconds: 2600), () {
+      _restoredBannerTimer = Timer(restoredBannerDuration, () {
         _isRecentlyRestored = false;
         notifyListeners();
       });
@@ -185,9 +254,15 @@ class ConnectivityService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    if (_autoInitRegistered) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     _subscription?.cancel();
     _periodicTimer?.cancel();
+    _offlineDebounceTimer?.cancel();
+    _restoredBannerTimer?.cancel();
     super.dispose();
   }
+
+  final bool _autoInitRegistered;
 }

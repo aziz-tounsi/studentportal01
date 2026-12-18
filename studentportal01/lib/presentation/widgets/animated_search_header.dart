@@ -1,9 +1,9 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/arabic_typography.dart';
 import '../../core/utils/bidi_text_helper.dart';
+import 'adaptive_glass.dart';
 import 'bouncing_wrapper.dart';
 
 /// Reusable animated search header component
@@ -50,23 +50,10 @@ class AnimatedSearchHeader extends StatelessWidget {
 
         final headerBlur = slideValue * 14.0;
 
-        return SizedBox(
-          height: 76,
-          child: Stack(
-            clipBehavior: Clip.none,
+        final headerRow = Opacity(
+          opacity: fadeOut.clamp(0.0, 1.0),
+          child: Row(
             children: [
-              // Normal header - slides out to left and blurs on hiding / un-blurs on showing
-              Transform.translate(
-                offset: Offset(-60 * slideValue, 0),
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: headerBlur,
-                    sigmaY: headerBlur,
-                  ),
-                  child: Opacity(
-                    opacity: fadeOut.clamp(0.0, 1.0),
-                    child: Row(
-                    children: [
                       // Icon with scale animation
                       Transform.scale(
                         scale: 1.0 - (0.3 * slideValue),
@@ -181,9 +168,21 @@ class AnimatedSearchHeader extends StatelessWidget {
                       ),
                     ],
                   ),
+                );
+
+        return SizedBox(
+          height: 76,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Normal header - slides out to left and blurs on hiding / un-blurs on showing
+              Transform.translate(
+                offset: Offset(-60 * slideValue, 0),
+                child: GlassEffectHelper.adaptiveMotionBlur(
+                  sigma: headerBlur,
+                  child: headerRow,
                 ),
               ),
-            ),
               // Search bar - starts exactly at the search button level and expands across
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -269,6 +268,10 @@ class AnimatedSearchHeader extends StatelessWidget {
                                       controller: searchController,
                                       focusNode: searchFocusNode,
                                       textDirection: inputDirection,
+                                      textAlign: BidiTextHelper.resolveInputAlign(
+                                        isRtlUi: ArabicTypography.isArabic(context),
+                                        inputDirection: inputDirection,
+                                      ),
                                       cursorColor: Colors.grey[800],
                                       textAlignVertical: TextAlignVertical.center,
                                       style: ArabicTypography.isArabic(context)

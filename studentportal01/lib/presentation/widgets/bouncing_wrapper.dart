@@ -108,13 +108,7 @@ class _BouncingWrapperState extends State<BouncingWrapper>
       _isActionDispatched = true;
       _pressCtrl.value = 0.0;
       _bounceCtrl.forward(from: 0.0);
-      if (widget.delayNavigation) {
-        Future.delayed(const Duration(milliseconds: 110), () {
-          if (mounted) widget.onTap?.call();
-        });
-      } else {
-        widget.onTap?.call();
-      }
+      widget.onTap?.call();
     }
   }
 

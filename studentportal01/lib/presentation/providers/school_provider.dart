@@ -38,6 +38,23 @@ void _precacheLogoUrl(String? logoUrl) {
 
 Future<SchoolModel?> _fetchSchool(String schoolId) async {
   final cacheKey = 'school_$schoolId';
+  SchoolModel? readCachedSchool() {
+    final cached = OfflineCacheService.instance.getMap(cacheKey);
+    if (cached != null) {
+      final school = SchoolModel.fromJson(cached);
+      if (school.id == schoolId) {
+        _precacheLogoUrl(school.logoUrl);
+        return school;
+      }
+    }
+    return null;
+  }
+
+  if (ConnectivityService.instance.isOffline) {
+    final cached = readCachedSchool();
+    if (cached != null) return cached;
+  }
+
   try {
     final supabase = Supabase.instance.client;
     Map<String, dynamic>? response;
@@ -46,13 +63,15 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
           .from('schools')
           .select('id, name, logo_url, address, phone, email, code, primary_color, secondary_color, bio, created_at')
           .eq('id', schoolId)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
     } catch (_) {
       response = await supabase
           .from('schools')
           .select('id, name, logo_url, address, phone, email, code, primary_color, secondary_color, created_at')
           .eq('id', schoolId)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
     }
     if (response != null) {
       final school = SchoolModel.fromJson(response);
@@ -71,14 +90,5 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
     ConnectivityService.instance.reportNetworkError(e);
   }
 
-  final cached = OfflineCacheService.instance.getMap(cacheKey);
-  if (cached != null) {
-    final school = SchoolModel.fromJson(cached);
-    if (school.id == schoolId) {
-      _precacheLogoUrl(school.logoUrl);
-      return school;
-    }
-  }
-
-  return null;
+  return readCachedSchool();
 }

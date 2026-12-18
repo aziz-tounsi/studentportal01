@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/firebase_options.dart';
@@ -215,6 +217,11 @@ class LocalNotificationService {
           final route = message.data['route']?.toString();
           final table = message.data['table']?.toString();
           final recordId = message.data['record_id']?.toString();
+          final imageUrl =
+              notification?.android?.imageUrl ??
+              notification?.apple?.imageUrl ??
+              message.data['image_url']?.toString() ??
+              message.data['imageUrl']?.toString();
           final resolvedRoute = buildTargetRoute(
             route: route,
             table: table,
@@ -233,6 +240,7 @@ class LocalNotificationService {
             body: body.isNotEmpty ? body : 'Nouvelle notification disponible',
             routePayload: resolvedRoute,
             dedupKey: dedupKey,
+            imageUrl: imageUrl,
           );
         });
 
@@ -627,12 +635,71 @@ class LocalNotificationService {
     );
   }
 
+  /// Returns true if [url] (or optional [fileName]/[mimeType]) refers to an image.
+  static bool isImageUrl(String? url, {String? fileName, String? mimeType}) {
+    if (url == null || url.trim().isEmpty) return false;
+    final cleanUrl = url.trim().toLowerCase();
+    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+      return false;
+    }
+    if (mimeType != null && mimeType.toLowerCase().startsWith('image/')) {
+      return true;
+    }
+    bool hasImageExt(String val) {
+      final base = val.split('?').first.split('#').first.toLowerCase();
+      return base.endsWith('.png') ||
+          base.endsWith('.jpg') ||
+          base.endsWith('.jpeg') ||
+          base.endsWith('.webp') ||
+          base.endsWith('.gif') ||
+          base.endsWith('.bmp') ||
+          base.endsWith('.heic');
+    }
+    return hasImageExt(cleanUrl) ||
+        (fileName != null && hasImageExt(fileName));
+  }
+
+  static Future<String?> _downloadNotificationImage(String imageUrl) async {
+    try {
+      if (kIsWeb || imageUrl.trim().isEmpty) return null;
+      final uri = Uri.tryParse(imageUrl.trim());
+      if (uri == null ||
+          (!uri.isScheme('http') && !uri.isScheme('https'))) {
+        return null;
+      }
+      final tempDir = await getTemporaryDirectory();
+      final extCandidate =
+          uri.pathSegments.isNotEmpty ? uri.pathSegments.last : 'img.jpg';
+      final dotIdx = extCandidate.lastIndexOf('.');
+      final ext = (dotIdx != -1 && dotIdx >= extCandidate.length - 5)
+          ? extCandidate.substring(dotIdx).toLowerCase()
+          : '.jpg';
+      final file = File(
+        '${tempDir.path}/notif_img_${stableNotificationId(imageUrl)}$ext',
+      );
+      if (await file.exists() && await file.length() > 0) {
+        return file.path;
+      }
+      final response = await http
+          .get(uri)
+          .timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        await file.writeAsBytes(response.bodyBytes, flush: true);
+        return file.path;
+      }
+    } catch (e) {
+      debugPrint('Notification image download skipped: $e');
+    }
+    return null;
+  }
+
   static Future<void> showNotification({
     int id = 0,
     required String title,
     required String body,
     String? routePayload,
     String? dedupKey,
+    String? imageUrl,
   }) async {
     try {
       if (kIsWeb) return;
@@ -655,6 +722,22 @@ class LocalNotificationService {
         await init();
       }
 
+      String? localImagePath;
+      if (imageUrl != null && imageUrl.trim().isNotEmpty) {
+        localImagePath = await _downloadNotificationImage(imageUrl);
+      }
+
+      final BigPictureStyleInformation? bigPictureStyle =
+          localImagePath != null
+              ? BigPictureStyleInformation(
+                  FilePathAndroidBitmap(localImagePath),
+                  largeIcon: FilePathAndroidBitmap(localImagePath),
+                  contentTitle: title,
+                  summaryText: body,
+                  hideExpandedLargeIcon: false,
+                )
+              : null;
+
       final androidDetails = AndroidNotificationDetails(
         _channel.id,
         _channel.name,
@@ -668,15 +751,21 @@ class LocalNotificationService {
         channelShowBadge: true,
         ticker: title,
         icon: '@mipmap/ic_launcher',
+        largeIcon:
+            localImagePath != null ? FilePathAndroidBitmap(localImagePath) : null,
+        styleInformation: bigPictureStyle,
       );
 
-      const iosDetails = DarwinNotificationDetails(
+      final iosDetails = DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
         presentBanner: true,
         presentList: true,
         interruptionLevel: InterruptionLevel.timeSensitive,
+        attachments: localImagePath != null
+            ? [DarwinNotificationAttachment(localImagePath)]
+            : null,
       );
 
       final details = NotificationDetails(

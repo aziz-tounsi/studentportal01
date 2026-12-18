@@ -1,6 +1,7 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
+
+import 'adaptive_glass.dart';
 
 /// Standard iOS bounce zoom transition with motion flight blur in the middle of the distance.
 /// When opening: zooms in with bounce (easeOutBack), passes through flight blur in the middle.
@@ -22,35 +23,27 @@ Widget buildIosBounceZoomTransition({
 
   return AnimatedBuilder(
     animation: animation,
-    builder: (context, _) {
+    child: child,
+    builder: (context, cachedChild) {
       final v = animation.value.clamp(0.0, 1.0);
       final flightBlur = math.sin(v * math.pi) * maxFlightBlur;
       final currentBackdrop = backdropSigma * v;
 
       Widget content = ScaleTransition(
         scale: scaleAnimation,
-        child: child,
+        child: cachedChild,
       );
 
-      if (flightBlur > 0.05) {
-        content = ImageFiltered(
-          imageFilter: ImageFilter.blur(
-            sigmaX: flightBlur,
-            sigmaY: flightBlur,
-          ),
-          child: content,
-        );
-      }
+      content = GlassEffectHelper.adaptiveMotionBlur(
+        sigma: flightBlur,
+        child: content,
+      );
 
-      if (currentBackdrop > 0.05) {
-        content = BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: currentBackdrop,
-            sigmaY: currentBackdrop,
-          ),
-          child: content,
-        );
-      }
+      content = GlassEffectHelper.adaptiveBlur(
+        sigmaX: currentBackdrop,
+        sigmaY: currentBackdrop,
+        child: content,
+      );
 
       return content;
     },

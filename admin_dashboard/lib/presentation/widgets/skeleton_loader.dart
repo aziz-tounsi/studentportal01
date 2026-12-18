@@ -4762,5 +4762,360 @@ class DashboardSkeletonLoader extends StatelessWidget {
   }
 }
 
+/// Skeleton loader matching the "Par niveau" sidebar class selector in Emploi du temps.
+class TimetableSidebarSkeleton extends StatelessWidget {
+  const TimetableSidebarSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ShimmerLoading(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        children: [
+          // First expanded niveau card with 2 nested class items
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0EEFA),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: const Color(0xFF8B5CF6).withOpacity(0.12),
+              ),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: const [
+                      SkeletonBox(width: 132, height: 14, borderRadius: 4),
+                      Spacer(),
+                      SkeletonBox(
+                        width: 30,
+                        height: 30,
+                        shape: BoxShape.circle,
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 12, 12),
+                  child: Column(
+                    children: List.generate(
+                      2,
+                      (index) => Container(
+                        width: double.infinity,
+                        margin: EdgeInsets.only(bottom: index == 0 ? 6 : 0),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.85),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SkeletonBox(
+                              width: index == 0 ? 96 : 112,
+                              height: 13,
+                              borderRadius: 4,
+                            ),
+                            const SizedBox(height: 6),
+                            SkeletonBox(
+                              width: index == 0 ? 78 : 64,
+                              height: 10,
+                              borderRadius: 3,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Collapsed niveau cards
+          ...List.generate(4, (i) {
+            final widths = [148.0, 124.0, 156.0, 136.0];
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFF1F5F9)),
+              ),
+              child: Row(
+                children: [
+                  SkeletonBox(width: widths[i], height: 14, borderRadius: 4),
+                  const Spacer(),
+                  const SkeletonBox(
+                    width: 30,
+                    height: 30,
+                    shape: BoxShape.circle,
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+/// Skeleton loader matching the horizontal proportional timeline grid in Emploi du temps.
+class TimetableGridSkeleton extends StatelessWidget {
+  const TimetableGridSkeleton({super.key});
+
+  static const _rowPatterns = <List<({int flex, bool isSlot})>>[
+    [
+      (flex: 2, isSlot: true),
+      (flex: 1, isSlot: false),
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: false),
+      (flex: 2, isSlot: true),
+    ],
+    [
+      (flex: 1, isSlot: false),
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: false),
+      (flex: 2, isSlot: true),
+    ],
+    [
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: false),
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: true),
+      (flex: 1, isSlot: false),
+    ],
+    [
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: true),
+      (flex: 3, isSlot: false),
+      (flex: 2, isSlot: true),
+    ],
+    [
+      (flex: 1, isSlot: false),
+      (flex: 2, isSlot: true),
+      (flex: 1, isSlot: false),
+      (flex: 2, isSlot: true),
+      (flex: 3, isSlot: false),
+    ],
+    [
+      (flex: 2, isSlot: true),
+      (flex: 2, isSlot: true),
+      (flex: 5, isSlot: false),
+    ],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    const dayColumnWidth = 55.0;
+    const cellHeight = 65.0;
+    const gridLineColor = Color(0xFFE2E8F0);
+
+    return ShimmerLoading(
+      child: Container(
+        margin: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: gridLineColor),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Time header row
+                Container(
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF8B5CF6).withOpacity(0.06),
+                    border: const Border(
+                      bottom: BorderSide(color: gridLineColor, width: 2),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: dayColumnWidth,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            right: BorderSide(color: gridLineColor, width: 2),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: List.generate(
+                            6,
+                            (_) => const SkeletonBox(
+                              width: 34,
+                              height: 11,
+                              borderRadius: 4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // 6 Day rows
+                ...List.generate(_rowPatterns.length, (dayIndex) {
+                  final segments = _rowPatterns[dayIndex];
+                  return Container(
+                    height: cellHeight,
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: gridLineColor)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: dayColumnWidth,
+                          height: cellHeight,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF8B5CF6).withOpacity(0.04),
+                            border: const Border(
+                              right: BorderSide(color: gridLineColor, width: 2),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: const SkeletonBox(
+                            width: 28,
+                            height: 12,
+                            borderRadius: 4,
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: segments.map((seg) {
+                                if (!seg.isSlot) {
+                                  return Expanded(
+                                    flex: seg.flex,
+                                    child: const SizedBox.shrink(),
+                                  );
+                                }
+                                return Expanded(
+                                  flex: seg.flex,
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF5F3FF),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: const Color(0xFFE9D5FF),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: const [
+                                        SkeletonBox(
+                                          width: 84,
+                                          height: 11,
+                                          borderRadius: 3,
+                                        ),
+                                        SizedBox(height: 6),
+                                        SkeletonBox(
+                                          width: 56,
+                                          height: 9,
+                                          borderRadius: 3,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Complete editor skeleton while subject offerings and timetable metadata load.
+class TimetableEditorSkeleton extends StatelessWidget {
+  const TimetableEditorSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ShimmerLoading(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      SkeletonBox(width: 170, height: 20, borderRadius: 6),
+                      SizedBox(height: 6),
+                      SkeletonBox(width: 220, height: 12, borderRadius: 4),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const SkeletonBox(width: 120, height: 34, borderRadius: 10),
+                const SizedBox(width: 10),
+                const SkeletonBox(width: 124, height: 34, borderRadius: 10),
+                const SizedBox(width: 10),
+                const SkeletonBox(width: 96, height: 34, borderRadius: 10),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        const Expanded(child: TimetableGridSkeleton()),
+      ],
+    );
+  }
+}
+
+
 
 
