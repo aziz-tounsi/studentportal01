@@ -54,9 +54,18 @@ workflows:
           pod install --repo-update
       - name: Apply App Store provisioning profiles to Xcode project
         script: |
+          if ! grep -rql "${BUNDLE_ID}.NotificationService" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" 2>/dev/null; then
+            echo "NotificationService profile not found in Code Signing Identities; trying App Store Connect fetch..."
+            app-store-connect fetch-signing-files "${BUNDLE_ID}.NotificationService" \
+              --type IOS_APP_STORE \
+              --strict-match-identifier || true
+          fi
           xcode-project use-profiles \
             --project studentportal01/ios/Runner.xcodeproj \
             --export-options-plist="$HOME/export_options.plist" \
+            --archive-method=app-store \
             --code-signing-setup-verbose-logging
       - name: Build signed Release IPA for App Store Connect
         script: |
