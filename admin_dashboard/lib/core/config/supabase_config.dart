@@ -65,4 +65,31 @@ class SupabaseConfig {
       return false;
     }
   }
+
+  /// Best-effort Realtime HTTP Broadcast so active student apps refresh school
+  /// branding, contact info, and visibility toggles immediately.
+  static Future<void> broadcastSchoolConfigUpdate(
+    String schoolId, {
+    String source = 'admin_settings',
+  }) async {
+    final trimmed = schoolId.trim();
+    if (trimmed.isEmpty) return;
+    final channel = client.channel('school_settings_$trimmed');
+    try {
+      await channel.httpSend(
+        event: 'school_config_updated',
+        payload: {
+          'school_id': trimmed,
+          'source': source,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+    } catch (_) {
+      // Non-fatal: student app also listens to PostgresChanges & refreshes on reopen.
+    } finally {
+      try {
+        await client.removeChannel(channel);
+      } catch (_) {}
+    }
+  }
 }

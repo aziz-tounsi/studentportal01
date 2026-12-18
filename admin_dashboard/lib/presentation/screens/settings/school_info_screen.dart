@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../data/services/school_branding_service.dart';
@@ -119,6 +120,10 @@ class SchoolInfoNotifier extends AsyncNotifier<Map<String, dynamic>> {
 
       state = AsyncValue.data(merged);
       ref.invalidate(currentSchoolBrandingProvider);
+      await SupabaseConfig.broadcastSchoolConfigUpdate(
+        schoolId,
+        source: 'school_info',
+      );
       return null;
     } catch (e) {
       return UserFriendlyError.format(

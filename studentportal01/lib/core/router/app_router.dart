@@ -222,7 +222,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                                         )
                                       : const HomeScreen();
 
-              final backgroundGradient = fromAIChat ? aiChatGradient : homeGradient;
+              final backgroundGradient = (fromAIChat || isSideNavPage || isAIChat)
+                  ? aiChatGradient
+                  : homeGradient;
 
               final onReturnCallback = fromAIChat
                   ? () {

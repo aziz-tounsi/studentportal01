@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,7 +10,13 @@ import 'auth_provider.dart';
 
 final schoolProvider = FutureProvider<SchoolModel?>((ref) {
   final scope = ref.watch(
-    authProvider.select((s) => (userId: s.user?.id, schoolId: s.user?.schoolId)),
+    authProvider.select(
+      (s) => (
+        userId: s.user?.id,
+        schoolId: s.user?.schoolId,
+        configVersion: s.schoolConfigVersion,
+      ),
+    ),
   );
   if (scope.userId == null ||
       scope.schoolId == null ||
@@ -17,6 +25,16 @@ final schoolProvider = FutureProvider<SchoolModel?>((ref) {
   }
   return _fetchSchool(scope.schoolId!);
 });
+
+void _precacheLogoUrl(String? logoUrl) {
+  final trimmed = logoUrl?.trim();
+  if (trimmed == null || trimmed.isEmpty) return;
+  try {
+    CachedNetworkImageProvider(trimmed).resolve(ImageConfiguration.empty);
+  } catch (_) {
+    // Non-fatal in headless test bindings or offline mode.
+  }
+}
 
 Future<SchoolModel?> _fetchSchool(String schoolId) async {
   final cacheKey = 'school_$schoolId';
@@ -44,6 +62,7 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
           school.toJson(),
           schoolId: schoolId,
         );
+        _precacheLogoUrl(school.logoUrl);
         ConnectivityService.instance.reportNetworkSuccess();
         return school;
       }
@@ -55,7 +74,10 @@ Future<SchoolModel?> _fetchSchool(String schoolId) async {
   final cached = OfflineCacheService.instance.getMap(cacheKey);
   if (cached != null) {
     final school = SchoolModel.fromJson(cached);
-    if (school.id == schoolId) return school;
+    if (school.id == schoolId) {
+      _precacheLogoUrl(school.logoUrl);
+      return school;
+    }
   }
 
   return null;

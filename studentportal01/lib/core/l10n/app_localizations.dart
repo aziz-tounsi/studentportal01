@@ -429,7 +429,8 @@ class AppLocalizations {
       'day_ven': 'Fri',
       'day_sam': 'Sat',
       'day_dim': 'Sun',
-          'about_subtitle': 'Discover our institution',
+      'about_subtitle': 'Discover our institution',
+      'contact_subtitle': 'Stay in touch with your institution',
       'month': 'Month',
       'week': 'Week',
       'absences_subtitle': 'Attendance tracking',
@@ -1077,6 +1078,7 @@ class AppLocalizations {
       'day_sam': 'Sam',
       'day_dim': 'Dim',
           'about_subtitle': 'Découvrez notre institution',
+          'contact_subtitle': 'Restez en contact avec votre établissement',
       'month': 'Mois',
       'week': 'Semaine',
       'absences_subtitle': 'Suivi de présence',
@@ -1716,6 +1718,7 @@ class AppLocalizations {
       'day_sam': 'السبت',
       'day_dim': 'الأحد',
       'about_subtitle': 'تعرف على مؤسستنا',
+      'contact_subtitle': 'تواصل مع مؤسستك بسهولة',
       'month': 'شهر',
       'week': 'أسبوع',
       'absences_subtitle': 'متابعة الحضور والغياب',
@@ -2317,6 +2320,7 @@ class AppLocalizations {
   String get dayDim => translate('day_dim');
 
   String get aboutSubtitle => translate('about_subtitle');
+  String get contactSubtitle => translate('contact_subtitle');
   String get noAbsencesMonth => translate('no_absences_month');
   String get noAbsencesWeek => translate('no_absences_week');
   String get noAbsencesDesc => translate('no_absences_desc');

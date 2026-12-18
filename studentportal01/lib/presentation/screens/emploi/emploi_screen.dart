@@ -368,10 +368,9 @@ const List<String> _fullDayLabels = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Ven
 
 String _getDayLabel(int dayIndex, bool isFullScreen, String langCode) {
   if (langCode == 'ar') {
-    const arShort = ['إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'];
     const arFull = ['الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     if (dayIndex >= 0 && dayIndex < 6) {
-      return isFullScreen ? arFull[dayIndex] : arShort[dayIndex];
+      return arFull[dayIndex];
     }
   } else if (langCode == 'en') {
     const enShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -858,7 +857,8 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
           final availableHeight = constraints.maxHeight;
 
           const timeColWidth = 35.0;
-          final headerHeight = isFullScreen ? 75.0 : 40.0;
+          final isAr = Localizations.localeOf(context).languageCode == 'ar';
+          final headerHeight = isFullScreen ? 75.0 : (isAr ? 64.0 : 40.0);
           
           final dayColWidth = (availableWidth - timeColWidth) / _dayKeys.length;
           final calculatedHeight = isFullScreen
@@ -1080,14 +1080,17 @@ class _EmploiScreenState extends ConsumerState<EmploiScreen>
 
   String _getSubjectDisplay(TimetableSlotModel slot) {
     final lang = AppLocalizations.of(context).locale.languageCode;
-    final localized = slot.localizedSubjectName(lang);
+    final localized = slot.localizedSubjectName(lang).trim();
     if (localized.isNotEmpty) {
+      if (lang == 'ar') {
+        return localized;
+      }
       if (localized.length <= 14) return localized.toUpperCase();
     }
     if (slot.subjectCode != null && slot.subjectCode!.trim().isNotEmpty) {
       return slot.subjectCode!.trim().toUpperCase();
     }
-    return localized.toUpperCase();
+    return lang == 'ar' ? localized : localized.toUpperCase();
   }
 
   Widget _buildSlotCell(TimetableSlotModel slot, double height, double width) {

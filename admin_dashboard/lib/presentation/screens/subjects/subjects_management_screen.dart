@@ -4380,7 +4380,7 @@ class _SubjectsManagementScreenState
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            _buildFieldLabel('Nom (Arabe)'),
+                                            _buildFieldLabel('Nom (Arabe) *'),
                                             const SizedBox(height: 8),
                                             _buildTextField(
                                               nameArCtrl,
@@ -5585,9 +5585,10 @@ class _SubjectsManagementScreenState
                                         ? null
                                         : () async {
                                             if (nameCtrl.text.trim().isEmpty ||
+                                                nameArCtrl.text.trim().isEmpty ||
                                                 codeCtrl.text.trim().isEmpty) {
                                               _showError(
-                                                'Le nom et le code sont obligatoires',
+                                                'Le nom (français), le nom (arabe) et le code sont obligatoires',
                                               );
                                               return;
                                             }
@@ -5626,11 +5627,7 @@ class _SubjectsManagementScreenState
                                               id: subject?.id ?? '',
                                               schoolId: subject?.schoolId ?? '',
                                               name: nameCtrl.text.trim(),
-                                              nameAr: nameArCtrl.text
-                                                      .trim()
-                                                      .isEmpty
-                                                  ? ''
-                                                  : nameArCtrl.text.trim(),
+                                              nameAr: nameArCtrl.text.trim(),
                                               nameEn: nameEnCtrl.text
                                                       .trim()
                                                       .isEmpty

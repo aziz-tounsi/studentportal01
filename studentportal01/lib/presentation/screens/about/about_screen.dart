@@ -44,8 +44,15 @@ class AboutScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final schoolAsync = ref.watch(schoolProvider);
     final authSchool = ref.watch(authProvider.select((s) => s.school));
+    final authIsLoading = ref.watch(authProvider.select((s) => s.isLoading));
+    final schoolId = ref.watch(authProvider.select((s) => s.user?.schoolId ?? ''));
     final school = schoolAsync.valueOrNull ?? authSchool;
-    final isSchoolLoading = school == null && schoolAsync.isLoading;
+    final hasResolvedSchool = schoolAsync.hasValue && !schoolAsync.isRefreshing;
+    final currentLogo = school?.logoUrl?.trim();
+    final isSchoolLoading = (currentLogo == null || currentLogo.isEmpty) &&
+        (authIsLoading ||
+            schoolAsync.isLoading ||
+            (schoolId.isNotEmpty && !hasResolvedSchool && !schoolAsync.hasError));
     final schoolName = (school != null && school.name.trim().isNotEmpty)
         ? school.name.trim()
         : 'Talim';

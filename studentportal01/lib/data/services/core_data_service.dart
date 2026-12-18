@@ -464,6 +464,8 @@ class SubjectResult {
 class GradeComponent {
   final String componentId;
   final String componentName;
+  final String? componentNameAr;
+  final String? componentNameEn;
   final double weightPercent;
   final double? gradeValue;
   final String status;
@@ -471,6 +473,8 @@ class GradeComponent {
   GradeComponent({
     required this.componentId,
     required this.componentName,
+    this.componentNameAr,
+    this.componentNameEn,
     required this.weightPercent,
     this.gradeValue,
     required this.status,
@@ -480,6 +484,8 @@ class GradeComponent {
     return GradeComponent(
       componentId: json['component_id'] ?? '',
       componentName: json['component_name'] ?? '',
+      componentNameAr: json['component_name_ar'] as String?,
+      componentNameEn: json['component_name_en'] as String?,
       weightPercent: (json['weight_percent'] as num?)?.toDouble() ?? 0,
       gradeValue: (json['grade_value'] as num?)?.toDouble(),
       status: json['status'] ?? 'ND',

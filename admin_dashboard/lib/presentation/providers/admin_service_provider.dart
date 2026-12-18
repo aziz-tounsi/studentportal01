@@ -186,16 +186,22 @@ class GradeComponentsService {
       {
         'subject_offering_id': subjectOfferingId,
         'name': 'CC',
+        'name_ar': 'المراقبة المستمرة',
+        'name_en': 'Continuous Assessment',
         'weight_percent': 25,
       },
       {
         'subject_offering_id': subjectOfferingId,
         'name': 'DC',
+        'name_ar': 'فرض مراقبة',
+        'name_en': 'Midterm Test',
         'weight_percent': 25,
       },
       {
         'subject_offering_id': subjectOfferingId,
         'name': 'DS',
+        'name_ar': 'فرض تأليفي',
+        'name_en': 'Synthesis Exam',
         'weight_percent': 50,
       },
     ]);
@@ -216,11 +222,15 @@ class GradeComponentsService {
       {
         'subject_offering_id': subjectOfferingId,
         'name': 'CC',
+        'name_ar': 'المراقبة المستمرة',
+        'name_en': 'Continuous Assessment',
         'weight_percent': 33.33,
       },
       {
         'subject_offering_id': subjectOfferingId,
         'name': 'EPS',
+        'name_ar': 'التربية البدنية',
+        'name_en': 'Physical Education',
         'weight_percent': 66.67,
       },
     ]);

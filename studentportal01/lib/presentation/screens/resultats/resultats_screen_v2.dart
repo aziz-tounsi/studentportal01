@@ -1208,7 +1208,19 @@ class _GlassySubjectCardState extends State<_GlassySubjectCard>
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    widget.subject.weightsDisplay,
+                    widget.subject.components.isNotEmpty
+                        ? widget.subject.components
+                            .map((c) {
+                              final label = c.localizedComponentName(
+                                l10n.locale.languageCode,
+                                fallback: l10n.formatGradeComponentName(
+                                  c.componentName,
+                                ),
+                              );
+                              return '$label: ${c.weightPercent.toStringAsFixed(0)}%';
+                            })
+                            .join(' | ')
+                        : widget.subject.weightsDisplay,
                     style: ArabicTypography.bodyStyle(
                       context,
                       fontSize: 13,

@@ -87,7 +87,7 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
       // Load available exam types scoped to this school only
       var examTypesQuery = supabase
           .from('exam_types')
-          .select('id, name, code, description')
+          .select('id, name, name_ar, name_en, code, description')
           .eq('is_active', true);
       if (schoolId != null) {
         examTypesQuery = examTypesQuery.eq('school_id', schoolId);
@@ -373,9 +373,14 @@ class _SubjectExamConfigDialogState extends State<SubjectExamConfigDialog> {
             'SubjectExamConfig: Saving component - rawCode: $rawCode -> enumValue: $enumValue for ${widget.subjectName}',
           );
 
+          final nameAr = (examType['name_ar'] as String?)?.trim();
+          final nameEn = (examType['name_en'] as String?)?.trim();
+
           allComponentsToInsert.add({
             'subject_offering_id': soId,
             'name': enumValue,
+            if (nameAr != null && nameAr.isNotEmpty) 'name_ar': nameAr,
+            if (nameEn != null && nameEn.isNotEmpty) 'name_en': nameEn,
             'weight_percent': c.weightPercent,
           });
         }

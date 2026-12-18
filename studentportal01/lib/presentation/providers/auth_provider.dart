@@ -58,6 +58,7 @@ class AuthState {
   final bool accessDenied; // Non-student tried to login
   final bool schoolSuspended; // School SaaS subscription suspended
   final bool accessVerified; // True once startup access check confirmed unlocked or locked
+  final int schoolConfigVersion; // Incremented on live school branding / contact / visibility updates
 
   AuthState({
     this.isLoading = false,
@@ -69,6 +70,7 @@ class AuthState {
     this.accessDenied = false,
     this.schoolSuspended = false,
     this.accessVerified = false,
+    this.schoolConfigVersion = 0,
   });
 
   AuthState copyWith({
@@ -81,6 +83,7 @@ class AuthState {
     bool? accessDenied,
     bool? schoolSuspended,
     bool? accessVerified,
+    int? schoolConfigVersion,
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
@@ -92,6 +95,7 @@ class AuthState {
       accessDenied: accessDenied ?? this.accessDenied,
       schoolSuspended: schoolSuspended ?? this.schoolSuspended,
       accessVerified: accessVerified ?? this.accessVerified,
+      schoolConfigVersion: schoolConfigVersion ?? this.schoolConfigVersion,
     );
   }
 
@@ -118,6 +122,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   RealtimeChannel? _userChannel;
   RealtimeChannel? _schoolChannel;
   RealtimeChannel? _schoolSubChannel;
+  RealtimeChannel? _schoolSettingsChannel;
+  RealtimeChannel? _schoolSettingsBroadcastChannel;
   RealtimeChannel? _pendingResetChannel;
   String? _subscribedPendingResetId;
   String? _subscribedUserId;
@@ -300,7 +306,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
               schoolId.isEmpty ||
               (_subscribedSchoolId == schoolId &&
                   _schoolChannel != null &&
-                  _schoolSubChannel != null))) {
+                  _schoolSubChannel != null &&
+                  _schoolSettingsChannel != null &&
+                  _schoolSettingsBroadcastChannel != null))) {
         return;
       }
 
@@ -384,7 +392,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
                   state = state.copyWith(schoolSuspended: true, accessVerified: true);
                   OfflineCacheService.instance.setBool('cached_school_suspended', true);
                 } else {
-                  _loadUserData(silent: true);
+                  _onSchoolConfigChanged(schoolId);
                 }
               },
             )
@@ -415,10 +423,44 @@ class AuthNotifier extends StateNotifier<AuthState> {
               },
             )
             .subscribe();
+
+        _schoolSettingsChannel = _supabase
+            .channel('app_settings_changes_$schoolId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'app_settings',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'school_id',
+                value: schoolId,
+              ),
+              callback: (_) => _onSchoolConfigChanged(schoolId),
+            )
+            .subscribe();
+
+        _schoolSettingsBroadcastChannel = _supabase
+            .channel('school_settings_$schoolId')
+            .onBroadcast(
+              event: 'school_config_updated',
+              callback: (_) => _onSchoolConfigChanged(schoolId),
+            )
+            .subscribe();
       }
     } catch (e) {
       debugPrint('AuthNotifier: Error setting up realtime subscription: $e');
     }
+  }
+
+  void _onSchoolConfigChanged(String schoolId) {
+    if (_disposed) return;
+    debugPrint('AuthNotifier: Live school config update detected for $schoolId');
+    unawaited(OfflineCacheService.instance.remove('school_$schoolId'));
+    unawaited(OfflineCacheService.instance.remove('contact_info_$schoolId'));
+    state = state.copyWith(
+      schoolConfigVersion: state.schoolConfigVersion + 1,
+    );
+    unawaited(_loadUserData(silent: true));
   }
 
   /// Unsubscribe from real-time changes
@@ -439,6 +481,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       debugPrint('AuthNotifier: Unsubscribing from real-time school subscription updates');
       _supabase.removeChannel(_schoolSubChannel!);
       _schoolSubChannel = null;
+    }
+    if (_schoolSettingsChannel != null) {
+      _supabase.removeChannel(_schoolSettingsChannel!);
+      _schoolSettingsChannel = null;
+    }
+    if (_schoolSettingsBroadcastChannel != null) {
+      _supabase.removeChannel(_schoolSettingsBroadcastChannel!);
+      _schoolSettingsBroadcastChannel = null;
     }
   }
 

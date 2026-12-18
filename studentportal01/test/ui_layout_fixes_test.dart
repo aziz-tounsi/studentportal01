@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_portal/core/l10n/app_localizations.dart';
 import 'package:student_portal/data/models/document_model.dart';
+import 'package:student_portal/data/models/grade_model.dart';
 import 'package:student_portal/data/models/user_model.dart';
 import 'package:student_portal/data/services/core_data_service.dart';
 import 'package:student_portal/presentation/providers/announcements_provider.dart';
@@ -16,15 +17,18 @@ import 'package:student_portal/presentation/providers/locale_provider.dart';
 import 'package:student_portal/presentation/providers/school_provider.dart';
 import 'package:student_portal/presentation/providers/student_context_provider.dart';
 import 'package:student_portal/presentation/screens/about/about_screen.dart';
+import 'package:student_portal/presentation/screens/absences/absence_detail_screen.dart';
 import 'package:student_portal/presentation/screens/contact/contact_screen.dart';
 import 'package:student_portal/presentation/screens/documents/documents_screen.dart';
 import 'package:student_portal/presentation/screens/profile/profile_screen.dart';
 import 'package:student_portal/presentation/screens/settings/settings_screen.dart';
+import 'package:student_portal/presentation/widgets/about_skeleton.dart';
 import 'package:student_portal/presentation/widgets/bouncy_dropdown_selector.dart';
 import 'package:student_portal/presentation/widgets/bubble_nav_bar.dart';
 import 'package:student_portal/presentation/widgets/contact_skeleton.dart';
 import 'package:student_portal/presentation/widgets/glass_card.dart';
 import 'package:student_portal/presentation/widgets/ios_edge_swipe_back.dart';
+import 'package:student_portal/presentation/widgets/profile_skeleton.dart';
 import 'package:student_portal/presentation/widgets/school_logo_widget.dart';
 
 void main() {
@@ -350,6 +354,7 @@ void main() {
     );
     final versionDeco = versionContainer.decoration! as BoxDecoration;
     expect(versionDeco.border, isNull);
+    expect(versionDeco.borderRadius, BorderRadius.circular(999));
   });
 
   testWidgets('AboutScreen exposes clickable Vercel legal links including Privacy Policy', (tester) async {
@@ -487,8 +492,119 @@ void main() {
             (w.image as AssetImage).assetName == 'assets/icons/insta.png',
       ),
     );
-    expect(instaImage.width, 37);
-    expect(instaImage.height, 37);
+    expect(instaImage.width, 50);
+    expect(instaImage.height, 50);
+  });
+
+  testWidgets('ContactScreen renders equalized social icons, subtitle, RTL header, and wide Arabic days', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
+          contactInfoProvider.overrideWith(
+            (_) async => <String, dynamic>{
+              'phone': '+216 77 123 456',
+              'email': 'contact@ecole.tn',
+              'website': 'https://ecole.tn',
+              'address': 'Avenue Habib Bourguiba',
+              'facebook': 'https://facebook.com/ecole',
+              'instagram': 'https://instagram.com/ecole',
+              'tiktok': 'https://tiktok.com/@ecole',
+              'maps': '',
+              'show_phone': true,
+              'show_email': true,
+              'show_website': false,
+              'show_address': false,
+              'show_facebook': true,
+              'show_instagram': true,
+              'show_tiktok': true,
+              'show_maps': false,
+              'hours': '08:00 - 17:00',
+              'schedule_badge': 'Ouvert',
+              'schedule_days': const <String, dynamic>{
+                'mer': {'open': '08h00', 'close': '17h00', 'isClosed': false},
+              },
+            },
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ContactScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('تواصل مع مؤسستك بسهولة'), findsOneWidget);
+
+    final titleFittedBox = tester.widget<FittedBox>(
+      find.ancestor(of: find.text('اتصل بنا'), matching: find.byType(FittedBox)).first,
+    );
+    expect(titleFittedBox.alignment, AlignmentDirectional.centerStart);
+
+    final wedText = tester.widget<Text>(find.text('الأربعاء'));
+    expect(wedText.softWrap, isFalse);
+    final wedContainer = tester.widget<SizedBox>(
+      find.ancestor(of: find.text('الأربعاء'), matching: find.byType(SizedBox)).first,
+    );
+    expect(wedContainer.width, 88);
+
+    final fbIcon = tester.widget<Icon>(
+      find.byWidgetPredicate((w) => w is Icon && w.icon == Icons.facebook),
+    );
+    expect(fbIcon.size, 38);
+
+    final instaImg = tester.widget<Image>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName == 'assets/icons/insta.png',
+      ),
+    );
+    expect(instaImg.width, 50);
+    expect(instaImg.height, 50);
+
+    final tiktokImg = tester.widget<Image>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName == 'assets/icons/tiktok.png',
+      ),
+    );
+    expect(tiktokImg.width, 32);
+    expect(tiktokImg.height, 32);
+  });
+
+  testWidgets('AboutScreen does not flash app_logo.png while authProvider is loading', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _TestAuthNotifier(AuthState(isLoading: true))),
+          schoolProvider.overrideWith((_) async => null),
+        ],
+        child: MaterialApp(
+          locale: const Locale('fr'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const AboutScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    final fallbackImages = find.byWidgetPredicate(
+      (w) =>
+          w is Image &&
+          w.image is AssetImage &&
+          (w.image as AssetImage).assetName == SchoolLogoWidget.defaultLogoAsset,
+    );
+    expect(fallbackImages, findsNothing);
   });
 
   testWidgets('ContactScreen keeps light background without old dark gradient while skeleton loading', (tester) async {
@@ -533,6 +649,79 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  testWidgets('AboutSkeleton and ProfileSkeleton use bright pastel background without dark lavender gradient', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        locale: Locale('fr'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AboutSkeleton(),
+      ),
+    );
+    await tester.pump();
+
+    var gradients = tester
+        .widgetList<Container>(find.byType(Container))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .map((d) => d.gradient)
+        .whereType<LinearGradient>()
+        .toList();
+    expect(gradients.any((g) => g.colors.contains(const Color(0xFFF8F0FC))), isTrue);
+    expect(gradients.any((g) => g.colors.contains(const Color(0xFFE8D5F2))), isFalse);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        locale: Locale('ar'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: ProfileSkeleton(),
+      ),
+    );
+    await tester.pump();
+
+    gradients = tester
+        .widgetList<Container>(find.byType(Container))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .map((d) => d.gradient)
+        .whereType<LinearGradient>()
+        .toList();
+    expect(gradients.any((g) => g.colors.contains(const Color(0xFFF8F0FC))), isTrue);
+    expect(gradients.any((g) => g.colors.contains(const Color(0xFFE8D5F2))), isFalse);
+  });
+
+  test('ComponentGrade and AbsenceDetailData preserve Arabic exam and subject names', () {
+    final comp = ComponentGrade(
+      componentId: 'c1',
+      componentName: 'ORALE',
+      componentNameAr: 'الشفوي والمطالعة',
+      componentNameEn: 'Oral',
+      weightPercent: 20,
+      status: 'ND',
+    );
+    expect(comp.localizedComponentName('ar'), 'الشفوي والمطالعة');
+    expect(comp.localizedComponentName('fr'), 'ORALE');
+    expect(comp.localizedComponentName('en'), 'Oral');
+
+    final detail = AbsenceDetailData(
+      subjectName: 'Sciences de la Vie et de la Terre',
+      subjectNameAr: 'علوم الحياة والأرض',
+      subjectNameEn: 'Life & Earth Sciences',
+      subjectCode: 'SVT',
+      coefficient: 3,
+      totalHours: 42,
+      weeklyCiHours: 2,
+      weeklyTpHours: 1,
+      weeks: 14,
+      records: const [],
+      scheduledDays: const ['monday'],
+    );
+    expect(detail.localizedSubjectName('ar'), 'علوم الحياة والأرض');
+    expect(detail.localizedSubjectName('en'), 'Life & Earth Sciences');
+    expect(detail.localizedSubjectName('fr'), 'Sciences de la Vie et de la Terre');
   });
 }
 

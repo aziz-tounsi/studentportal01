@@ -1997,6 +1997,7 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
     final codeCtrl = TextEditingController(text: examType?.code);
     final descCtrl = TextEditingController(text: examType?.description);
     String? codeError;
+    String? nameArError;
     
     final existingCodes = _getExistingExamTypeCodes(excludeId: examType?.id);
 
@@ -2019,20 +2020,29 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
           isEdit: examType != null,
           submitLabel: examType == null ? 'Ajouter le type' : 'Enregistrer',
           onSubmit: () async {
-            if (nameCtrl.text.isEmpty || codeCtrl.text.isEmpty) return;
+            final nameTrimmed = nameCtrl.text.trim();
+            final nameArTrimmed = nameArCtrl.text.trim();
+            final codeTrimmed = codeCtrl.text.trim();
+            if (nameArTrimmed.isEmpty) {
+              setDialogState(() => nameArError = 'Le nom en arabe est obligatoire');
+            }
+            if (nameTrimmed.isEmpty || nameArTrimmed.isEmpty || codeTrimmed.isEmpty) {
+              _showError('Le nom (français), le nom (arabe) et le code sont obligatoires');
+              return;
+            }
             // Block submit if code is a duplicate
-            if (existingCodes.contains(codeCtrl.text.toUpperCase())) {
+            if (existingCodes.contains(codeTrimmed.toUpperCase())) {
               setDialogState(() => codeError = 'Ce code existe déjà');
               return;
             }
-            if (codeError != null) return;
+            if (codeError != null || nameArError != null) return;
             final newExamType = ExamTypeModel(
               id: examType?.id ?? '',
               schoolId: examType?.schoolId,
-              name: nameCtrl.text.trim(),
-              nameAr: nameArCtrl.text.trim().isEmpty ? null : nameArCtrl.text.trim(),
+              name: nameTrimmed,
+              nameAr: nameArTrimmed,
               nameEn: nameEnCtrl.text.trim().isEmpty ? null : nameEnCtrl.text.trim(),
-              code: codeCtrl.text.trim().toUpperCase(),
+              code: codeTrimmed.toUpperCase(),
               description: descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
             );
             try {
@@ -2059,6 +2069,13 @@ class _GradeLevelsScreenState extends ConsumerState<GradeLevelsScreen>
               controller: nameArCtrl,
               label: 'Nom (Arabe)',
               hint: 'Ex: القراءة، التواصل الشفوي والمحفوظات',
+              required: true,
+              errorText: nameArError,
+              onChanged: (v) {
+                if (nameArError != null && v.trim().isNotEmpty) {
+                  setDialogState(() => nameArError = null);
+                }
+              },
             ),
             const SizedBox(height: 14),
             _styledField(

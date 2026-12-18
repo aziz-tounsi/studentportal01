@@ -56,15 +56,15 @@ class _GradingConfigDialogState extends State<GradingConfigDialog>
       // TODO: Parse from initial config
       // For now, use Tunisian defaults
       _examTypes = [
-        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', weight: 12.5, order: 1),
-        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', weight: 12.5, order: 2),
-        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', weight: 75, order: 3),
+        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', nameAr: 'فرض مراقبة 1', weight: 12.5, order: 1),
+        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', nameAr: 'فرض مراقبة 2', weight: 12.5, order: 2),
+        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', nameAr: 'فرض تأليفي', weight: 75, order: 3),
       ];
     } else {
       _examTypes = [
-        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', weight: 12.5, order: 1),
-        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', weight: 12.5, order: 2),
-        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', weight: 75, order: 3),
+        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', nameAr: 'فرض مراقبة 1', weight: 12.5, order: 1),
+        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', nameAr: 'فرض مراقبة 2', weight: 12.5, order: 2),
+        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', nameAr: 'فرض تأليفي', weight: 75, order: 3),
       ];
     }
   }
@@ -832,9 +832,9 @@ class _GradingConfigDialogState extends State<GradingConfigDialog>
       _dcCount = 2;
       _dcAverageMode = true;
       _examTypes = [
-        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', weight: 12.5, order: 1),
-        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', weight: 12.5, order: 2),
-        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', weight: 75, order: 3),
+        ExamTypeConfig(code: 'DC1', name: 'Devoir de Contrôle 1', nameAr: 'فرض مراقبة 1', weight: 12.5, order: 1),
+        ExamTypeConfig(code: 'DC2', name: 'Devoir de Contrôle 2', nameAr: 'فرض مراقبة 2', weight: 12.5, order: 2),
+        ExamTypeConfig(code: 'DS', name: 'Devoir de Synthèse', nameAr: 'فرض تأليفي', weight: 75, order: 3),
       ];
       _subjectCoefficients.clear();
     });
@@ -897,12 +897,14 @@ class _GradingConfigDialogState extends State<GradingConfigDialog>
 class ExamTypeConfig {
   final String code;
   final String name;
+  final String nameAr;
   final double weight;
   final int order;
 
   ExamTypeConfig({
     required this.code,
     required this.name,
+    this.nameAr = '',
     required this.weight,
     required this.order,
   });
@@ -910,12 +912,14 @@ class ExamTypeConfig {
   ExamTypeConfig copyWith({
     String? code,
     String? name,
+    String? nameAr,
     double? weight,
     int? order,
   }) {
     return ExamTypeConfig(
       code: code ?? this.code,
       name: name ?? this.name,
+      nameAr: nameAr ?? this.nameAr,
       weight: weight ?? this.weight,
       order: order ?? this.order,
     );
@@ -939,7 +943,9 @@ class _ExamTypeEditDialog extends StatefulWidget {
 class _ExamTypeEditDialogState extends State<_ExamTypeEditDialog> {
   final _codeController = TextEditingController();
   final _nameController = TextEditingController();
+  final _nameArController = TextEditingController();
   double _weight = 25;
+  String? _validationError;
 
   @override
   void initState() {
@@ -947,6 +953,7 @@ class _ExamTypeEditDialogState extends State<_ExamTypeEditDialog> {
     if (widget.examType != null) {
       _codeController.text = widget.examType!.code;
       _nameController.text = widget.examType!.name;
+      _nameArController.text = widget.examType!.nameAr;
       _weight = widget.examType!.weight;
     }
   }
@@ -955,6 +962,7 @@ class _ExamTypeEditDialogState extends State<_ExamTypeEditDialog> {
   void dispose() {
     _codeController.dispose();
     _nameController.dispose();
+    _nameArController.dispose();
     super.dispose();
   }
 
@@ -970,20 +978,59 @@ class _ExamTypeEditDialogState extends State<_ExamTypeEditDialog> {
             TextField(
               controller: _codeController,
               decoration: const InputDecoration(
-                labelText: 'Code',
+                labelText: 'Code *',
                 hintText: 'Ex: DC1, DS, TP',
                 prefixIcon: Icon(Icons.code),
               ),
+              onChanged: (_) {
+                if (_validationError != null) {
+                  setState(() => _validationError = null);
+                }
+              },
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
-                labelText: 'Nom complet',
+                labelText: 'Nom complet *',
                 hintText: 'Ex: Devoir de Contrôle 1',
                 prefixIcon: Icon(Icons.label),
               ),
+              onChanged: (_) {
+                if (_validationError != null) {
+                  setState(() => _validationError = null);
+                }
+              },
             ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _nameArController,
+              textDirection: TextDirection.rtl,
+              decoration: const InputDecoration(
+                labelText: 'Nom (Arabe) *',
+                hintText: 'مثال: فرض مراقبة 1',
+                prefixIcon: Icon(Icons.translate),
+              ),
+              onChanged: (_) {
+                if (_validationError != null) {
+                  setState(() => _validationError = null);
+                }
+              },
+            ),
+            if (_validationError != null) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _validationError!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             Row(
               children: [
@@ -1015,12 +1062,20 @@ class _ExamTypeEditDialogState extends State<_ExamTypeEditDialog> {
         ),
         FilledButton(
           onPressed: () {
-            if (_codeController.text.isEmpty || _nameController.text.isEmpty) {
+            final code = _codeController.text.trim();
+            final name = _nameController.text.trim();
+            final nameAr = _nameArController.text.trim();
+            if (code.isEmpty || name.isEmpty || nameAr.isEmpty) {
+              setState(() {
+                _validationError =
+                    'Le code, le nom et le nom en arabe sont obligatoires.';
+              });
               return;
             }
             widget.onSave(ExamTypeConfig(
-              code: _codeController.text.toUpperCase(),
-              name: _nameController.text,
+              code: code.toUpperCase(),
+              name: name,
+              nameAr: nameAr,
               weight: _weight,
               order: widget.examType?.order ?? 1,
             ));

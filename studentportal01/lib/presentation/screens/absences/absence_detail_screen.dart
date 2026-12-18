@@ -21,6 +21,8 @@ import '../../widgets/ios_edge_swipe_back.dart';
 
 class AbsenceDetailData {
   final String subjectName;
+  final String? subjectNameAr;
+  final String? subjectNameEn;
   final String? subjectCode;
   final String? professorName;
   final double coefficient;
@@ -33,6 +35,8 @@ class AbsenceDetailData {
 
   AbsenceDetailData({
     required this.subjectName,
+    this.subjectNameAr,
+    this.subjectNameEn,
     this.subjectCode,
     this.professorName,
     required this.coefficient,
@@ -44,9 +48,21 @@ class AbsenceDetailData {
     required this.scheduledDays,
   });
 
+  String localizedSubjectName(String lang) {
+    if (lang == 'ar' && subjectNameAr != null && subjectNameAr!.trim().isNotEmpty) {
+      return subjectNameAr!.trim();
+    }
+    if (lang == 'en' && subjectNameEn != null && subjectNameEn!.trim().isNotEmpty) {
+      return subjectNameEn!.trim();
+    }
+    return subjectName;
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'subject_name': subjectName,
+      'subject_name_ar': subjectNameAr,
+      'subject_name_en': subjectNameEn,
       'subject_code': subjectCode,
       'professor_name': professorName,
       'coefficient': coefficient,
@@ -62,6 +78,8 @@ class AbsenceDetailData {
   factory AbsenceDetailData.fromJson(Map<String, dynamic> json) {
     return AbsenceDetailData(
       subjectName: json['subject_name'] as String? ?? '',
+      subjectNameAr: json['subject_name_ar'] as String?,
+      subjectNameEn: json['subject_name_en'] as String?,
       subjectCode: json['subject_code'] as String?,
       professorName: json['professor_name'] as String?,
       coefficient: (json['coefficient'] as num?)?.toDouble() ?? 1.0,
@@ -105,7 +123,7 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
           weekly_tp_hours,
           weeks,
           coefficient,
-          subjects (id, name, code),
+          subjects (id, name, name_ar, name_en, code),
           teacher_id
         ''')
         .eq('id', offeringId)
@@ -121,6 +139,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
     final subjectId = offeringResponse['subject_id'] as String? ?? subject?['id'] as String?;
     final semesterId = offeringResponse['semester_id'] as String?;
     final subjectName = subject?['name'] as String? ?? 'Matière inconnue';
+    final subjectNameAr = subject?['name_ar'] as String?;
+    final subjectNameEn = subject?['name_en'] as String?;
     final subjectCode = subject?['code'] as String?;
     final totalHours = (offeringResponse['total_hours'] as num?)?.toDouble() ?? 0;
     final weeklyCi = (offeringResponse['weekly_ci_hours'] as num?)?.toDouble() ?? 0;
@@ -261,6 +281,8 @@ final absenceDetailProvider = FutureProvider.family<AbsenceDetailData?, String>(
 
     final detailData = AbsenceDetailData(
       subjectName: subjectName,
+      subjectNameAr: subjectNameAr,
+      subjectNameEn: subjectNameEn,
       subjectCode: subjectCode,
       professorName: professorName,
       coefficient: coefficient,
@@ -454,9 +476,13 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
     );
   }
 
-  String _getShortcutOrName(AbsenceDetailData? d) {
+  String _getShortcutOrName(AbsenceDetailData? d, [String langCode = 'fr']) {
     if (d == null) return '';
-    final name = d.subjectName.trim();
+    if (langCode == 'ar') {
+      final ar = d.localizedSubjectName('ar').trim();
+      if (ar.isNotEmpty) return ar;
+    }
+    final name = d.localizedSubjectName(langCode).trim();
     if (name.length > 15) {
       if (d.subjectCode != null && d.subjectCode!.trim().isNotEmpty) {
         return d.subjectCode!.trim();
@@ -565,7 +591,10 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      _getShortcutOrName(d),
+                      _getShortcutOrName(
+                        d,
+                        Localizations.localeOf(context).languageCode,
+                      ),
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,

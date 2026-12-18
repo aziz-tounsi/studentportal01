@@ -906,7 +906,12 @@ class _SubjectGradeCardState extends State<_SubjectGradeCard> {
                           Expanded(
                             flex: 3,
                             child: Text(
-                              component.componentName,
+                              component.localizedComponentName(
+                                l10n.locale.languageCode,
+                                fallback: l10n.formatGradeComponentName(
+                                  component.componentName,
+                                ),
+                              ),
                               style: const TextStyle(fontSize: 14),
                             ),
                           ),

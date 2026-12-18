@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/school_context.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../providers/auth_provider.dart';
@@ -199,6 +200,10 @@ class ContactInfoNotifier extends AsyncNotifier<Map<String, dynamic>> {
         ...payload,
         '_school_id': schoolId,
       });
+      await SupabaseConfig.broadcastSchoolConfigUpdate(
+        schoolId,
+        source: 'contact_info',
+      );
       return true;
     } catch (e) {
       lastErrorMessage = UserFriendlyError.format(

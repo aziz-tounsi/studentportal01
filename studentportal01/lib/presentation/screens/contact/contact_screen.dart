@@ -135,7 +135,7 @@ class ContactScreen extends ConsumerWidget {
     final contactInfoAsync = ref.watch(contactInfoProvider);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0xFFF8F0FC),
       extendBody: true,
       body: Container(
         decoration: const BoxDecoration(
@@ -227,20 +227,36 @@ class ContactScreen extends ConsumerWidget {
                                 ),
                                 SizedBox(width: context.scaleW(14).clamp(10.0, 16.0)),
                                 Expanded(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: isRtl ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                                    child: Text(
-                                      l10n.contact,
-                                      textAlign: isRtl ? TextAlign.right : TextAlign.left,
-                                      style: ArabicTypography.headerStyle(
-                                        ctx,
-                                        fontSize: context.sp(26),
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: -0.6,
-                                        color: const Color(0xFF1F2937),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: AlignmentDirectional.centerStart,
+                                        child: Text(
+                                          l10n.contact,
+                                          style: ArabicTypography.headerStyle(
+                                            ctx,
+                                            fontSize: context.sp(26),
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: -0.6,
+                                            color: const Color(0xFF1F2937),
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        l10n.contactSubtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: ArabicTypography.subtitleStyle(
+                                          ctx,
+                                          fontSize: context.sp(13.5),
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -381,7 +397,7 @@ class ContactScreen extends ConsumerWidget {
                           final socialButtons = <Widget>[
                             if (contactInfo['show_facebook'] != false)
                               _SocialButton(
-                                iconWidget: const Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32),
+                                iconWidget: const Icon(Icons.facebook, color: Color(0xFF1877F2), size: 38),
                                 label: 'Facebook',
                                 onTap: () => _launchUrl(contactInfo['facebook'] ?? ''),
                               ),
@@ -389,8 +405,8 @@ class ContactScreen extends ConsumerWidget {
                               _SocialButton(
                                 iconWidget: Image.asset(
                                   'assets/icons/insta.png',
-                                  width: 37,
-                                  height: 37,
+                                  width: 50,
+                                  height: 50,
                                   fit: BoxFit.contain,
                                   errorBuilder: (context, error, stackTrace) =>
                                       const Icon(Icons.camera_alt_rounded, color: Color(0xFFE1306C), size: 35),
@@ -787,9 +803,11 @@ class _OpeningHoursCard extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 50,
+                    width: l10n.locale.languageCode == 'ar' ? 88 : 54,
                     child: Text(
                       _getDayLabel(item.key, l10n),
+                      maxLines: 1,
+                      softWrap: false,
                       style: ArabicTypography.bodyStyle(
                         context,
                         fontSize: 15,

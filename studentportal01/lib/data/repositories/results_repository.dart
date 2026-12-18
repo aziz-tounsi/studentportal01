@@ -191,6 +191,7 @@ class StudentResultsRepository {
 
     // 1. Resolve sibling semester IDs strictly within the same school_id
     final Set<String> targetSemesterIds = {semesterId};
+    String resolvedSchoolId = schoolId;
     try {
       final semRow = await _client
           .from('semesters')
@@ -200,6 +201,9 @@ class StudentResultsRepository {
           .timeout(const Duration(seconds: 5));
       final semNumber = semRow?['number'] as int?;
       final semSchoolId = semRow?['school_id']?.toString() ?? schoolId;
+      if (semSchoolId.isNotEmpty) {
+        resolvedSchoolId = semSchoolId;
+      }
       if (semNumber != null && semSchoolId.isNotEmpty) {
         final matchingRows = await _client
             .from('semesters')
@@ -215,6 +219,8 @@ class StudentResultsRepository {
         }
       }
     } catch (_) {}
+
+    final examTypeLookup = await _loadExamTypeLookup(resolvedSchoolId);
 
     // 2. Get all grades for this enrollment first so we know which offerings have grades
     final grades = await _client
@@ -252,6 +258,8 @@ class StudentResultsRepository {
           grade_components (
             id,
             name,
+            name_ar,
+            name_en,
             weight_percent
           )
         ''')
@@ -349,11 +357,21 @@ class StudentResultsRepository {
         final gradeValue = (grade['grade_value'] as num?)?.toDouble();
         final weightPercent = (comp['weight_percent'] as num?)?.toDouble() ?? 0;
         final status = grade['status']?.toString() ?? 'ND';
+        final rawCompName = comp['name']?.toString() ?? '';
+        final matchedExam = _matchExamTypeEntry(rawCompName, examTypeLookup);
+        final compNameAr = (comp['name_ar'] as String?)?.trim().isNotEmpty == true
+            ? (comp['name_ar'] as String).trim()
+            : matchedExam?['name_ar'];
+        final compNameEn = (comp['name_en'] as String?)?.trim().isNotEmpty == true
+            ? (comp['name_en'] as String).trim()
+            : matchedExam?['name_en'];
 
         componentGrades.add(
           ComponentGrade(
             componentId: comp['id'],
-            componentName: comp['name'],
+            componentName: rawCompName,
+            componentNameAr: compNameAr,
+            componentNameEn: compNameEn,
             weightPercent: weightPercent,
             grade: gradeValue,
             status: status,
@@ -376,10 +394,13 @@ class StudentResultsRepository {
 
       // Build weights display
       final weightsDisplay = componentGrades
-          .map(
-            (c) =>
-                '${c.componentName.substring(0, 2).toUpperCase()}: ${c.weightPercent.toStringAsFixed(0)}%',
-          )
+          .map((c) {
+            final cleanName = c.componentName.trim();
+            final prefix = cleanName.length >= 2
+                ? cleanName.substring(0, 2).toUpperCase()
+                : cleanName.toUpperCase();
+            return '$prefix: ${c.weightPercent.toStringAsFixed(0)}%';
+          })
           .join(' | ');
 
       final subjectId = offering['subject_id'] as String?;
@@ -593,6 +614,60 @@ class StudentResultsRepository {
     } else if (semester1Average != null && semester2Average != null) {
       // 2 semesters
       return (semester1Average + semester2Average) / 2;
+    }
+    return null;
+  }
+
+  Future<Map<String, Map<String, String?>>> _loadExamTypeLookup(
+    String schoolId,
+  ) async {
+    final trimmedSchoolId = schoolId.trim();
+    if (trimmedSchoolId.isEmpty) return const {};
+    try {
+      final rows = await _client
+          .from('exam_types')
+          .select('code, name, name_ar, name_en')
+          .eq('school_id', trimmedSchoolId)
+          .eq('is_active', true)
+          .timeout(const Duration(seconds: 4));
+
+      final map = <String, Map<String, String?>>{};
+      for (final r in (rows as List)) {
+        final code = r['code']?.toString().trim().toUpperCase() ?? '';
+        final name = r['name']?.toString().trim().toUpperCase() ?? '';
+        final entry = <String, String?>{
+          'name_ar': r['name_ar'] as String?,
+          'name_en': r['name_en'] as String?,
+        };
+        if (code.isNotEmpty) map.putIfAbsent(code, () => entry);
+        if (name.isNotEmpty) map.putIfAbsent(name, () => entry);
+      }
+      return map;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Map<String, String?>? _matchExamTypeEntry(
+    String rawComponentName,
+    Map<String, Map<String, String?>> lookup,
+  ) {
+    if (lookup.isEmpty) return null;
+    final key = rawComponentName.trim().toUpperCase();
+    if (lookup.containsKey(key)) return lookup[key];
+
+    const aliases = <String, List<String>>{
+      'CC': ['CC', 'CONTROLE_CONTINU', 'DC', 'DEVOIR_CONTROLE'],
+      'ORALE': ['ORALE', 'ORAL', 'TP_ORAL'],
+      'SYNTHESE': ['SYNTHESE', 'DS', 'DEVOIR_SYNTHESE', 'EXAMEN_SYNTHESE'],
+      'TP': ['TP', 'TRAVAUX_PRATIQUES', 'LAB'],
+      'EXAMEN': ['EXAMEN', 'EXAM', 'FINAL'],
+    };
+    final candidates = aliases[key];
+    if (candidates != null) {
+      for (final alias in candidates) {
+        if (lookup.containsKey(alias)) return lookup[alias];
+      }
     }
     return null;
   }
