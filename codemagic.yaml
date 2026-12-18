@@ -8,14 +8,13 @@ workflows:
     environment:
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.studentportal.studentPortal
+        bundle_identifier: com.studentportal.studentPortal.7XRXR6XV54
       vars:
-        BUNDLE_ID: "com.studentportal.studentPortal"
+        BUNDLE_ID: "com.studentportal.studentPortal.7XRXR6XV54"
         XCODE_WORKSPACE: "studentportal01/ios/Runner.xcworkspace"
         XCODE_SCHEME: "Runner"
-        # Optional: fill the Apple ID (numeric) from App Store Connect -> App Information
-        # so Codemagic auto-increments strictly above the latest uploaded TestFlight build.
-        APP_STORE_APPLE_ID: ""
+        # App Store Connect Apple ID from Talim Experience -> App Information
+        APP_STORE_APPLE_ID: "6849090638"
       flutter: stable
       xcode: latest
       cocoapods: default
@@ -55,13 +54,16 @@ workflows:
           pod install --repo-update
       - name: Apply App Store provisioning profiles to Xcode project
         script: |
-          xcode-project use-profiles --project studentportal01/ios/Runner.xcodeproj
+          xcode-project use-profiles \
+            --project studentportal01/ios/Runner.xcodeproj \
+            --export-options-plist="$HOME/export_options.plist" \
+            --code-signing-setup-verbose-logging
       - name: Build signed Release IPA for App Store Connect
         script: |
           set -euo pipefail
           cd studentportal01
-          if [ -n "${APP_STORE_APPLE_ID:-}" ]; then
-            LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo "0")
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" --all-versions 2>/dev/null || echo "")
+          if [[ "${LATEST_BUILD_NUMBER:-}" =~ ^[0-9]+$ ]]; then
             BUILD_NUMBER=$((LATEST_BUILD_NUMBER + 1))
           else
             BUILD_NUMBER=$(( $(date +%s) - 1700000000 ))
@@ -69,7 +71,7 @@ workflows:
           echo "Using iOS build number: $BUILD_NUMBER"
           flutter build ipa --release \
             --build-number="$BUILD_NUMBER" \
-            --export-options-plist=/Users/builder/export_options.plist
+            --export-options-plist="$HOME/export_options.plist"
     artifacts:
       - studentportal01/build/ios/ipa/*.ipa
       - studentportal01/build/ios/archive/*.xcarchive/**/*.dSYM
@@ -78,5 +80,6 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        submit_to_testflight: true
+        # IPA still uploads to App Store Connect & Internal TestFlight; set true only for External Beta App Review
+        submit_to_testflight: false
         submit_to_app_store: false

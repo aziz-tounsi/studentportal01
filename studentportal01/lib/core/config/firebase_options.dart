@@ -40,11 +40,11 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyBS3AshMPQP57xW89hqg4dX1RsorS9y1VY',
-    appId: '1:1054904189680:ios:d643124cc2291f086bb835',
+    apiKey: 'AIzaSyBUg3luoC5uICLLEuEhdChdY6oyOHDOZhA',
+    appId: '1:1054904189680:ios:ced7d0c9d6e945f16bb835',
     messagingSenderId: '1054904189680',
     projectId: 'studentportal-fb0c8',
     storageBucket: 'studentportal-fb0c8.firebasestorage.app',
-    iosBundleId: 'com.studentportal.studentPortal',
+    iosBundleId: 'com.studentportal.studentPortal.7XRXR6XV54',
   );
 }
