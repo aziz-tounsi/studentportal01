@@ -3,8 +3,9 @@ import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var wasDeviceLocked = false
+  private var deviceLockChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -13,8 +14,6 @@ import UserNotifications
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self
     }
-
-    GeneratedPluginRegistrant.register(with: self)
 
     // Listen for device lock (screen lock with passcode / Face ID)
     NotificationCenter.default.addObserver(
@@ -25,25 +24,31 @@ import UserNotifications
       self?.wasDeviceLocked = true
     }
 
-    // Method channel to check if device was locked while app was in background
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let channel = FlutterMethodChannel(name: "com.studentportal.device_lock", binaryMessenger: controller.binaryMessenger)
-      channel.setMethodCallHandler { [weak self] (call, result) in
-        if call.method == "checkAndResetDeviceLocked" {
-          let isProtectedUnavailable = !UIApplication.shared.isProtectedDataAvailable
-          let locked = self?.wasDeviceLocked ?? false || isProtectedUnavailable
-          self?.wasDeviceLocked = false
-          result(locked)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-    }
-
     // Request APNs remote notification registration
     application.registerForRemoteNotifications()
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Method channel to check if device was locked while app was in background
+    let channel = FlutterMethodChannel(
+      name: "com.studentportal.device_lock",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    channel.setMethodCallHandler { [weak self] (call, result) in
+      if call.method == "checkAndResetDeviceLocked" {
+        let isProtectedUnavailable = !UIApplication.shared.isProtectedDataAvailable
+        let locked = (self?.wasDeviceLocked ?? false) || isProtectedUnavailable
+        self?.wasDeviceLocked = false
+        result(locked)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    deviceLockChannel = channel
   }
 
   // Ensure foreground notifications display system banners, badge, and sound
