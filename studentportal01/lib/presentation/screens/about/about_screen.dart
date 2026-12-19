@@ -570,7 +570,7 @@ class AboutScreen extends ConsumerWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                '${l10n.appVersion} 1.2.0 • 2026',
+                                '${l10n.appVersion} 1.2.1 • 2026',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,

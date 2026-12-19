@@ -352,10 +352,10 @@ void main() {
     expect(find.text('Privacy Policy'), findsNothing);
     expect(find.text('Account & Data Deletion'), findsNothing);
     expect(find.text('Contact Us'), findsOneWidget);
-    expect(find.text('v1.2.0'), findsOneWidget);
+    expect(find.text('v1.2.1'), findsOneWidget);
 
     final versionContainer = tester.widget<Container>(
-      find.ancestor(of: find.text('v1.2.0'), matching: find.byType(Container)).first,
+      find.ancestor(of: find.text('v1.2.1'), matching: find.byType(Container)).first,
     );
     final versionDeco = versionContainer.decoration! as BoxDecoration;
     expect(versionDeco.border, isNull);

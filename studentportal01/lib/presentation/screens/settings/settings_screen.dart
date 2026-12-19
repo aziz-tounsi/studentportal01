@@ -636,7 +636,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: const Text(
-                            'v1.2.0',
+                            'v1.2.1',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
