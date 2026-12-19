@@ -87,7 +87,11 @@ void main() {
       providerContainer = ProviderContainer();
 
       // Initialize native local notifications for system alerts
-      await LocalNotificationService.init();
+      try {
+        await LocalNotificationService.init().timeout(const Duration(seconds: 4));
+      } catch (e) {
+        debugPrint('[STUDENT PORTAL] Notification init skipped/timeout: $e');
+      }
 
       // Set system UI overlay style
       SystemChrome.setSystemUIOverlayStyle(

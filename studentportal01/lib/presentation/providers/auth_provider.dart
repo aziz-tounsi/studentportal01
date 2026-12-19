@@ -543,7 +543,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
       _queuedReload = false;
       _activeLoadFuture = _performLoadUserData(silent: silent);
       try {
-        await _activeLoadFuture;
+        await _activeLoadFuture!.timeout(const Duration(seconds: 25));
+      } on TimeoutException {
+        debugPrint('AuthProvider: user load timed out; releasing startup guard');
+        if (!state.accessVerified && !_disposed) {
+          final uid = _supabase.auth.currentUser?.id;
+          final cachedMap = OfflineCacheService.instance.getMap('cached_user');
+          if (uid != null && cachedMap != null && cachedMap['id']?.toString() == uid) {
+            state = AuthState(
+              isLoading: false,
+              isAuthenticated: true,
+              user: UserModel.fromJson(cachedMap),
+              accessVerified: true,
+              schoolSuspended: OfflineCacheService.instance
+                      .getBool('cached_school_suspended') ??
+                  false,
+            );
+          } else {
+            state = AuthState(isLoading: false, accessVerified: true);
+          }
+        }
       } finally {
         _activeLoadFuture = null;
       }

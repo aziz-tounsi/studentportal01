@@ -260,8 +260,9 @@ class LocalNotificationService {
         });
 
         // Check if opened from completely terminated state
-        final initialMessage =
-            await FirebaseMessaging.instance.getInitialMessage();
+        final initialMessage = await FirebaseMessaging.instance
+            .getInitialMessage()
+            .timeout(const Duration(seconds: 3), onTimeout: () => null);
         if (initialMessage != null) {
           final route = initialMessage.data['route']?.toString();
           final table = initialMessage.data['table']?.toString();

@@ -4777,10 +4777,10 @@ class TimetableSidebarSkeleton extends StatelessWidget {
           Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0EEFA),
+              color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: const Color(0xFF8B5CF6).withOpacity(0.12),
+                color: const Color(0xFFE2E8F0),
               ),
             ),
             child: Column(
@@ -4949,7 +4949,7 @@ class TimetableGridSkeleton extends StatelessWidget {
                 Container(
                   height: 36,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF8B5CF6).withOpacity(0.06),
+                    color: const Color(0xFFF8FAFC),
                     border: const Border(
                       bottom: BorderSide(color: gridLineColor, width: 2),
                     ),
@@ -4995,7 +4995,7 @@ class TimetableGridSkeleton extends StatelessWidget {
                           width: dayColumnWidth,
                           height: cellHeight,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF8B5CF6).withOpacity(0.04),
+                            color: const Color(0xFFF8FAFC),
                             border: const Border(
                               right: BorderSide(color: gridLineColor, width: 2),
                             ),
@@ -5032,10 +5032,10 @@ class TimetableGridSkeleton extends StatelessWidget {
                                       vertical: 8,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFF5F3FF),
+                                      color: const Color(0xFFF8FAFC),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
-                                        color: const Color(0xFFE9D5FF),
+                                        color: const Color(0xFFE2E8F0),
                                       ),
                                     ),
                                     child: Column(
