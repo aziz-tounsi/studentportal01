@@ -161,9 +161,11 @@ class LocalNotificationService {
       // 2. Initialize Local Notifications Plugin
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
       const iosInit = DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
+        // Never prompt before runApp (blocks the iOS launch screen);
+        // MainShellScreen calls requestPermissions() once the UI is visible.
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
         defaultPresentAlert: true,
         defaultPresentSound: true,
         defaultPresentBadge: true,

@@ -543,7 +543,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       _queuedReload = false;
       _activeLoadFuture = _performLoadUserData(silent: silent);
       try {
-        await _activeLoadFuture!.timeout(const Duration(seconds: 25));
+        await _activeLoadFuture!.timeout(const Duration(seconds: 15));
       } on TimeoutException {
         debugPrint('AuthProvider: user load timed out; releasing startup guard');
         if (!state.accessVerified && !_disposed) {
