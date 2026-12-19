@@ -1,6 +1,5 @@
 // ignore_for_file: unused_element, unused_field
 
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/arabic_typography.dart';
@@ -943,7 +942,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
       overshootScale: 1.05,
       onTap: () => _showImageViewer(imageUrls, 0),
       child: Container(
-        height: 160,
+        height: 152,
         width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
@@ -964,13 +963,14 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              SkeletonNetworkImage(
+              BlurredBackdropNetworkImage(
                 imageUrl: firstImageUrl,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: 160,
-                placeholderHeight: 160,
-                showPlaceholderIcon: true,
+                height: 152,
+                borderRadius: BorderRadius.circular(15),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: Colors.grey[100],
                   child: Column(
@@ -1107,12 +1107,15 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
         },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: GlassEffectHelper.adaptiveBlur(
+            sigmaX: 20,
+            sigmaY: 20,
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.85),
+                color: GlassEffectHelper.supportsExpensiveLiveBlur
+                    ? Colors.white.withValues(alpha: 0.85)
+                    : Colors.white.withValues(alpha: 0.94),
                 borderRadius: BorderRadius.circular(28),
                 border: Border.all(
                   color: Colors.white.withValues(alpha: 0.6),
@@ -1512,32 +1515,27 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
         overshootScale: 1.05,
         delayNavigation: false,
         onTap: () => _showImageViewer([url], 0),
-        child: ClipRRect(
+        child: BlurredBackdropNetworkImage(
+          imageUrl: url,
+          height: 210,
           borderRadius: BorderRadius.circular(16),
-          child: SkeletonNetworkImage(
-            imageUrl: url,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            placeholderHeight: 200,
-            borderRadius: BorderRadius.circular(16),
-            showPlaceholderIcon: true,
-            errorBuilder: (context, error, stackTrace) => Container(
-              height: 100,
-              decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.broken_image, color: Colors.grey[400]),
-                  const SizedBox(width: 8),
-                  Text(
-                    l10n.imageUnavailable,
-                    style: TextStyle(color: Colors.grey[500]),
-                  ),
-                ],
-              ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          errorBuilder: (context, error, stackTrace) => Container(
+            height: 100,
+            decoration: BoxDecoration(
+              color: Colors.grey[100],
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.broken_image, color: Colors.grey[400]),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.imageUnavailable,
+                  style: TextStyle(color: Colors.grey[500]),
+                ),
+              ],
             ),
           ),
         ),

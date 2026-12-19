@@ -5,6 +5,7 @@ import 'package:student_portal/core/services/notification_service.dart';
 import 'package:student_portal/core/utils/bidi_text_helper.dart';
 import 'package:student_portal/data/models/document_model.dart';
 import 'package:student_portal/presentation/widgets/adaptive_glass.dart';
+import 'package:student_portal/presentation/widgets/skeleton_network_image.dart';
 
 void main() {
   group('BidiTextHelper', () {
@@ -215,6 +216,35 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+  });
+
+  group('BlurredBackdropNetworkImage card preview', () {
+    testWidgets('uses ImageFiltered blurred background and BoxFit.contain for full uncropped display', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 340,
+                child: BlurredBackdropNetworkImage(
+                  imageUrl: 'https://example.com/poster.png',
+                  height: 152,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(BlurredBackdropNetworkImage), findsOneWidget);
+      expect(find.byType(ImageFiltered), findsOneWidget);
+
+      final fg = tester.widget<SkeletonNetworkImage>(
+        find.byType(SkeletonNetworkImage),
+      );
+      expect(fg.fit, BoxFit.contain);
+      expect(fg.height, 152);
     });
   });
 }

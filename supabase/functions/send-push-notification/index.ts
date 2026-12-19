@@ -339,8 +339,9 @@ serve(async (req: Request) => {
       );
     }
 
-    // Deduplicate identical push bursts (e.g. legacy client call + DB trigger) within 10s
-    const rawDedup = `${effectiveTitle}|${effectiveBody}|${route}|${[...scopedUserIds].sort().join(",")}`;
+    // Deduplicate identical push bursts (e.g. legacy client call + DB trigger) within 10s.
+    // Including effectiveImageUrl allows an image attachment added immediately after INSERT to upgrade the push.
+    const rawDedup = `${effectiveTitle}|${effectiveBody}|${route}|${effectiveImageUrl ?? ""}|${[...scopedUserIds].sort().join(",")}`;
     const digestBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawDedup));
     const dedupHash = Array.from(new Uint8Array(digestBuf))
       .map((b) => b.toString(16).padStart(2, "0"))
@@ -394,6 +395,11 @@ serve(async (req: Request) => {
       }
     }
 
+    const androidNotificationTag =
+      stringData.table && stringData.record_id
+        ? `${stringData.table}_${stringData.record_id}`
+        : undefined;
+
     let sentCount = 0;
     let failedCount = 0;
     const staleTokenIds: string[] = [];
@@ -433,6 +439,7 @@ serve(async (req: Request) => {
                       notification_priority: "PRIORITY_MAX",
                       visibility: "PUBLIC",
                       click_action: "FLUTTER_NOTIFICATION_CLICK",
+                      ...(androidNotificationTag ? { tag: androidNotificationTag } : {}),
                       ...(effectiveImageUrl ? { image: effectiveImageUrl } : {}),
                     },
                   },

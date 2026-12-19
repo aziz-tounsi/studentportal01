@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
@@ -115,5 +116,83 @@ class SkeletonNetworkImage extends StatelessWidget {
       );
     }
     return imageWidget;
+  }
+}
+
+/// Renders the entire image with [BoxFit.contain] (scaled down to fit cleanly
+/// inside [height] without cropping any part of its content) while filling any
+/// surrounding space with a smooth, GPU-cached blur of the same picture.
+class BlurredBackdropNetworkImage extends StatelessWidget {
+  final String imageUrl;
+  final double height;
+  final BorderRadius borderRadius;
+  final EdgeInsetsGeometry contentPadding;
+  final bool showPlaceholderIcon;
+  final Widget Function(BuildContext, Object, StackTrace?)? errorBuilder;
+
+  const BlurredBackdropNetworkImage({
+    super.key,
+    required this.imageUrl,
+    this.height = 152,
+    this.borderRadius = const BorderRadius.all(Radius.circular(15)),
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    this.showPlaceholderIcon = true,
+    this.errorBuilder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Low-res decoded backdrop blurred once inside RepaintBoundary for 60fps scroll
+            RepaintBoundary(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 22,
+                  sigmaY: 22,
+                  tileMode: TileMode.clamp,
+                ),
+                child: Transform.scale(
+                  scale: 1.08,
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 96,
+                    memCacheHeight: 96,
+                    fadeInDuration: const Duration(milliseconds: 120),
+                    placeholder: (_, _) => const SizedBox.shrink(),
+                    errorWidget: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ),
+            // Subtle scrim so foreground image edges stand out cleanly
+            Container(color: Colors.black.withValues(alpha: 0.14)),
+            // Uncropped contained image showing 100% of its content
+            Padding(
+              padding: contentPadding,
+              child: Center(
+                child: SkeletonNetworkImage(
+                  imageUrl: imageUrl,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: height,
+                  placeholderHeight: height,
+                  borderRadius: BorderRadius.circular(10),
+                  showPlaceholderIcon: showPlaceholderIcon,
+                  errorBuilder: errorBuilder,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

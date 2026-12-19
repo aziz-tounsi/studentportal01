@@ -682,7 +682,7 @@ class LocalNotificationService {
       }
       final response = await http
           .get(uri)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
         await file.writeAsBytes(response.bodyBytes, flush: true);
         return file.path;
@@ -734,7 +734,7 @@ class LocalNotificationService {
                   largeIcon: FilePathAndroidBitmap(localImagePath),
                   contentTitle: title,
                   summaryText: body,
-                  hideExpandedLargeIcon: false,
+                  hideExpandedLargeIcon: true,
                 )
               : null;
 

@@ -363,59 +363,7 @@ class _RealtimeNotificationWrapperState
         },
       );
 
-      // 3. Student personal announcements (Messages ciblés)
-      _globalRealtimeChannel?.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'announcements_student',
-        callback: (payload) {
-          if (!mounted) return;
-          final isDelete = payload.eventType == PostgresChangeEvent.delete;
-          final record = isDelete ? payload.oldRecord : payload.newRecord;
-          final recId = record['id']?.toString();
-          final recStudentId = record['student_id']?.toString() ??
-              (record['payload'] is Map ? record['payload']['target_student_id']?.toString() : null);
-          if (recStudentId != null && recStudentId.isNotEmpty && recStudentId != userId) {
-            return;
-          }
-          if (isDelete && (recStudentId == null || recStudentId.isEmpty)) {
-            final knownClass = ref.read(classMessagesProvider).valueOrNull ?? const [];
-            final knownGlobal = ref.read(globalAnnouncementsProvider).valueOrNull ?? const [];
-            final found = recId != null &&
-                (knownClass.any((m) => m.id == recId) ||
-                    knownGlobal.any((a) => a.id == recId));
-            if (!found) return;
-          }
-
-          debugPrint('Realtime Shell: announcements_student updated -> refreshing');
-          ref.invalidate(classMessagesProvider);
-          ref.invalidate(globalAnnouncementsProvider);
-
-          if (payload.eventType == PostgresChangeEvent.insert) {
-            final title = record['title']?.toString().trim().isNotEmpty == true
-                ? record['title']!.toString().trim()
-                : 'Nouveau message personnel';
-            final body = record['body']?.toString().trim() ?? '';
-            final message = body.isNotEmpty ? body : 'Nouveau message disponible';
-            final route = recId != null && recId.isNotEmpty ? '/messages?id=$recId' : '/messages';
-            final dedupKey = recId != null && recId.isNotEmpty ? 'announcements_student:$recId' : null;
-
-            if (recId != null) _markAsAlerted(userId, recId);
-
-            LocalNotificationService.showNotification(
-              id: LocalNotificationService.stableNotificationId(
-                  dedupKey ?? '$title|$message|$route'),
-              title: title,
-              body: message,
-              routePayload: route,
-              dedupKey: dedupKey,
-              imageUrl: _extractAnnouncementImageUrl(record),
-            );
-          }
-        },
-      );
-
-      // 4. Suggestions & Replies (suggestionsProvider handles its own filtered channel;
+      // 3. Suggestions & Replies (suggestionsProvider handles its own filtered channel;
       // shell listener only verifies replies belong to this student to fire OS notification)
       _globalRealtimeChannel?.onPostgresChanges(
         event: PostgresChangeEvent.insert,

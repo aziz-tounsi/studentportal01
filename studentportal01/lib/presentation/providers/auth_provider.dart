@@ -1073,13 +1073,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
         try {
           final schoolResp = await _supabase
               .from('schools')
-              .select('id, name, logo_url, address, phone, email, code, primary_color, secondary_color, is_active, status, created_at')
+              .select('id, name, logo_url, address, phone, email, code, primary_color, secondary_color, is_active, created_at')
               .eq('id', user.schoolId!)
               .maybeSingle();
           if (schoolResp != null) {
             final isActiveSchool = schoolResp['is_active'] as bool? ?? true;
-            final status = schoolResp['status']?.toString();
-            if (!isActiveSchool || status == 'suspended' || status == 'inactive') {
+            if (!isActiveSchool) {
               schoolSuspended = true;
             }
             school = SchoolModel.fromJson({
