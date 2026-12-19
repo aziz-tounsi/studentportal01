@@ -40,10 +40,7 @@ class SkeletonNetworkImage extends StatelessWidget {
       key: const ValueKey('skeleton_image_placeholder'),
       width: width ?? placeholderWidth ?? double.infinity,
       height: height ?? placeholderHeight,
-      decoration: BoxDecoration(
-        color: baseColor,
-        borderRadius: borderRadius,
-      ),
+      decoration: BoxDecoration(color: baseColor, borderRadius: borderRadius),
       child: Shimmer.fromColors(
         baseColor: baseColor,
         highlightColor: highlightColor,
@@ -90,11 +87,15 @@ class SkeletonNetworkImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
-    final memW = (width != null && width!.isFinite && width! > 0)
-        ? (width! * dpr).round().clamp(64, 1440)
-        : 900;
-    final memH = (height != null && height!.isFinite && height! > 0)
-        ? (height! * dpr).round().clamp(64, 1440)
+    final hasFiniteW = width != null && width!.isFinite && width! > 0;
+    final hasFiniteH = height != null && height!.isFinite && height! > 0;
+    // Never constrain both memCacheWidth and memCacheHeight at the same time,
+    // or ResizeImage will squash/stretch rectangular images before BoxFit runs.
+    final int? memW = hasFiniteW
+        ? (width! * dpr).round().clamp(128, 1440)
+        : (hasFiniteH ? null : 900);
+    final int? memH = (!hasFiniteW && hasFiniteH)
+        ? (height! * dpr).round().clamp(128, 1440)
         : null;
 
     final imageWidget = CachedNetworkImage(
@@ -110,22 +111,22 @@ class SkeletonNetworkImage extends StatelessWidget {
     );
 
     if (borderRadius != null) {
-      return ClipRRect(
-        borderRadius: borderRadius!,
-        child: imageWidget,
-      );
+      return ClipRRect(borderRadius: borderRadius!, child: imageWidget);
     }
     return imageWidget;
   }
 }
 
-/// Renders the entire image with [BoxFit.contain] (scaled down to fit cleanly
-/// inside [height] without cropping any part of its content) while filling any
-/// surrounding space with a smooth, GPU-cached blur of the same picture.
+/// Shows the ENTIRE image centered with its original proportions
+/// ([BoxFit.contain], never cropped, stretched, or distorted) and fills any
+/// remaining space (left/right for tall images, top/bottom for wide ones) with
+/// an enlarged, blurred copy of the same picture. Works for any dimensions.
 class BlurredBackdropNetworkImage extends StatelessWidget {
   final String imageUrl;
   final double height;
   final BorderRadius borderRadius;
+
+  /// Kept for API compatibility; the image is fitted edge-to-edge.
   final EdgeInsetsGeometry contentPadding;
   final bool showPlaceholderIcon;
   final Widget Function(BuildContext, Object, StackTrace?)? errorBuilder;
@@ -135,13 +136,17 @@ class BlurredBackdropNetworkImage extends StatelessWidget {
     required this.imageUrl,
     this.height = 152,
     this.borderRadius = const BorderRadius.all(Radius.circular(15)),
-    this.contentPadding = const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    this.contentPadding = EdgeInsets.zero,
     this.showPlaceholderIcon = true,
     this.errorBuilder,
   });
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    // Constrain ONLY the height when decoding so the original aspect ratio is preserved.
+    final memH = (height * dpr).round().clamp(256, 1200);
+
     return SizedBox(
       height: height,
       width: double.infinity,
@@ -150,45 +155,68 @@ class BlurredBackdropNetworkImage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Low-res decoded backdrop blurred once inside RepaintBoundary for 60fps scroll
-            RepaintBoundary(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: 22,
-                  sigmaY: 22,
-                  tileMode: TileMode.clamp,
-                ),
-                child: Transform.scale(
-                  scale: 1.08,
-                  child: CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 96,
-                    memCacheHeight: 96,
-                    fadeInDuration: const Duration(milliseconds: 120),
-                    placeholder: (_, _) => const SizedBox.shrink(),
-                    errorWidget: (_, _, _) => const SizedBox.shrink(),
+            // Enlarged, blurred copy of the same image filling the empty sides.
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: 24,
+                    sigmaY: 24,
+                    tileMode: TileMode.clamp,
+                  ),
+                  child: Transform.scale(
+                    scale: 1.25,
+                    child: CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      memCacheWidth: 160, // single-axis decode keeps aspect ratio
+                      fadeInDuration: const Duration(milliseconds: 120),
+                      placeholder: (_, _) =>
+                          Container(color: const Color(0xFFE5E7EB)),
+                      errorWidget: (_, _, _) =>
+                          Container(color: const Color(0xFFE5E7EB)),
+                    ),
                   ),
                 ),
               ),
             ),
-            // Subtle scrim so foreground image edges stand out cleanly
-            Container(color: Colors.black.withValues(alpha: 0.14)),
-            // Uncropped contained image showing 100% of its content
-            Padding(
-              padding: contentPadding,
-              child: Center(
-                child: SkeletonNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  height: height,
-                  placeholderHeight: height,
-                  borderRadius: BorderRadius.circular(10),
-                  showPlaceholderIcon: showPlaceholderIcon,
-                  errorBuilder: errorBuilder,
+            // Gentle scrim so light edges stand out cleanly against the blurred fill.
+            Container(color: Colors.black.withValues(alpha: 0.06)),
+            // Full original image, centered, proportions preserved, zero crop.
+            CachedNetworkImage(
+              imageUrl: imageUrl,
+              fit: BoxFit.contain,
+              alignment: Alignment.center,
+              width: double.infinity,
+              height: height,
+              memCacheHeight: memH,
+              fadeInDuration: const Duration(milliseconds: 140),
+              placeholder: (_, _) => Shimmer.fromColors(
+                baseColor: const Color(0xFFD1D5DB),
+                highlightColor: const Color(0xFFF3F4F6),
+                child: Container(
+                  color: const Color(0xFFD1D5DB),
+                  child: showPlaceholderIcon
+                      ? Center(
+                          child: Icon(
+                            Icons.image_outlined,
+                            size: 28,
+                            color: Colors.white.withValues(alpha: 0.75),
+                          ),
+                        )
+                      : null,
                 ),
               ),
+              errorWidget: (ctx, _, err) => errorBuilder != null
+                  ? errorBuilder!(ctx, err, null)
+                  : Center(
+                      child: Icon(
+                        Icons.broken_image_rounded,
+                        size: 28,
+                        color: Colors.grey[400],
+                      ),
+                    ),
             ),
           ],
         ),

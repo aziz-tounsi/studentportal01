@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,8 +168,8 @@ void main() {
     });
   });
 
-  group('GlassEffectHelper Android performance policy', () {
-    testWidgets('skips zero-sigma ImageFiltered and disables heavy BackdropFilter on Android', (tester) async {
+  group('GlassEffectHelper global frosted blur policy', () {
+    testWidgets('skips zero-sigma ImageFiltered and preserves live blur on Android', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
         await tester.pumpWidget(
@@ -192,8 +193,9 @@ void main() {
             ),
           ),
         );
-        expect(find.byType(ImageFiltered), findsNothing);
-        expect(find.byType(BackdropFilter), findsNothing);
+        // Zero-sigma skips ImageFiltered; non-zero sigma keeps real blur on Android
+        expect(find.byType(ImageFiltered), findsOneWidget);
+        expect(find.byType(BackdropFilter), findsOneWidget);
         expect(find.text('android-card'), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
@@ -220,7 +222,7 @@ void main() {
   });
 
   group('BlurredBackdropNetworkImage card preview', () {
-    testWidgets('uses ImageFiltered blurred background and BoxFit.contain for full uncropped display', (tester) async {
+    testWidgets('uses enlarged blurred backdrop and centered uncropped BoxFit.contain foreground', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -240,11 +242,24 @@ void main() {
       expect(find.byType(BlurredBackdropNetworkImage), findsOneWidget);
       expect(find.byType(ImageFiltered), findsOneWidget);
 
-      final fg = tester.widget<SkeletonNetworkImage>(
-        find.byType(SkeletonNetworkImage),
-      );
+      final images = tester
+          .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+          .toList();
+      expect(images.length, 2);
+
+      // Enlarged blurred cover background with single-axis cache decode
+      final bg = images[0];
+      expect(bg.fit, BoxFit.cover);
+      expect(bg.memCacheWidth, isNotNull);
+      expect(bg.memCacheHeight, isNull);
+
+      // Centered full-content foreground with single-axis cache decode (never distorts proportions)
+      final fg = images[1];
       expect(fg.fit, BoxFit.contain);
+      expect(fg.alignment, Alignment.center);
       expect(fg.height, 152);
+      expect(fg.memCacheWidth, isNull);
+      expect(fg.memCacheHeight, isNotNull);
     });
   });
 }

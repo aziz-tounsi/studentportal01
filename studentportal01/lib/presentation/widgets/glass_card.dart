@@ -63,16 +63,15 @@ class GlassCard extends StatelessWidget {
             child: AdaptiveGlassContainer(
               borderRadius: BorderRadius.circular(cardRadius),
               blurSigma: 20,
-              tintColor: Colors.white.withValues(alpha: 0.80),
-              secondaryTintColor: Colors.white.withValues(alpha: 0.72),
+              tintColor: Colors.white.withValues(alpha: 0.8),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.65),
+                color: Colors.white.withValues(alpha: 0.5),
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 18 * scale,
+                  blurRadius: 20 * scale,
                   offset: Offset(0, 6 * scale),
                 ),
               ],

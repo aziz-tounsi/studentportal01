@@ -967,10 +967,6 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                 imageUrl: firstImageUrl,
                 height: 152,
                 borderRadius: BorderRadius.circular(15),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: Colors.grey[100],
                   child: Column(
@@ -987,25 +983,26 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   ),
                 ),
               ),
-              // Gradient overlay at bottom
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 48,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.4),
-                        Colors.transparent,
-                      ],
+              // Gradient overlay at bottom only when multi-image badge is displayed
+              if (count > 1)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 48,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.4),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               // Fullscreen zoom indicator on top right
               Positioned(
                 top: 8,
@@ -1519,7 +1516,6 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
           imageUrl: url,
           height: 210,
           borderRadius: BorderRadius.circular(16),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           errorBuilder: (context, error, stackTrace) => Container(
             height: 100,
             decoration: BoxDecoration(

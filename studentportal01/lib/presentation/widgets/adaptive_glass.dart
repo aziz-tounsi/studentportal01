@@ -1,5 +1,4 @@
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Platform-adaptive frosted glass & blur performance policy.
@@ -14,11 +13,9 @@ import 'package:flutter/material.dart';
 class GlassEffectHelper {
   GlassEffectHelper._();
 
-  static bool get supportsExpensiveLiveBlur {
-    if (kIsWeb) return false;
-    return defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-  }
+  /// Live blur is enabled on every platform to keep the original frosted
+  /// glass look across the whole app (iOS, Android, web).
+  static bool get supportsExpensiveLiveBlur => true;
 
   /// Wraps [child] in a `BackdropFilter` only on platforms where live
   /// multi-pass readback is fast (`supportsExpensiveLiveBlur`) AND [sigma] > 0.25.

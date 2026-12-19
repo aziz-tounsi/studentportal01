@@ -224,8 +224,8 @@ class _BubbleNavBarState extends ConsumerState<BubbleNavBar>
         child: ClipRRect(
           borderRadius: BorderRadius.circular(barHeight / 2),
           child: GlassEffectHelper.adaptiveBlur(
-            sigmaX: 28,
-            sigmaY: 28,
+            sigmaX: 40,
+            sigmaY: 40,
             child: Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
@@ -244,7 +244,7 @@ class _BubbleNavBarState extends ConsumerState<BubbleNavBar>
                 ),
                 borderRadius: BorderRadius.circular(barHeight / 2),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.92),
+                  color: Colors.white.withValues(alpha: 0.90),
                   width: 1.2,
                 ),
               ),
